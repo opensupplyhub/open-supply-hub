@@ -203,6 +203,39 @@ def only_countries(rows, codes):
     return [r for r in rows if r.get("country") in codes]
 
 
+PLACEHOLDER_MODES = ("keep", "drop", "drop-identical")
+
+
+def placeholder_kind(row):
+    """Say whether a labeled pair is a placeholder: a confirmed pair whose recorded confidence is exactly 1.000. Those are not matcher
+    scores. The system stamps 1.0 on a match a person made directly: a moderator confirming a match, an administrator moving or
+    splitting an item, or a new facility created from an item once every candidate was rejected. Returns None for an ordinary
+    pair, "identical" for a placeholder whose cleaned item and facility text are the same (usually a facility created from the
+    item itself), and "different" for one whose text differs (a person linked the item to an existing facility)."""
+    if row["label"] != 1 or abs(row["confidence"] - 1.0) > 1e-9:
+        return None
+    return "identical" if row["left"] == row["right"] else "different"
+
+
+def drop_placeholders(rows, mode, share=None):
+    """Remove placeholder matches from a pool of pairs. mode "keep" keeps them all, "drop" removes every one, "drop-identical" removes
+    only those whose item and facility text are the same. With a share (0 to 1), placeholders are then thinned, in a fixed order, so
+    they are at most that fraction of the remaining matches. Returns the new list; nothing is changed in place."""
+    if mode not in PLACEHOLDER_MODES:
+        raise ValueError(f"placeholders must be one of {PLACEHOLDER_MODES}")
+    kept = [r for r in rows if not (mode == "drop" and placeholder_kind(r))
+            and not (mode == "drop-identical" and placeholder_kind(r) == "identical")]
+    if share is not None:
+        ph = [r for r in kept if placeholder_kind(r)]
+        other_matches = sum(1 for r in kept if r["label"] == 1 and not placeholder_kind(r))
+        allowed = int(share * other_matches / (1 - share)) if share < 1 else len(ph)
+        ph.sort(key=lambda r: r["match_id"])
+        random.Random(SEED).shuffle(ph)
+        drop = {id(r) for r in ph[allowed:]}
+        kept = [r for r in kept if id(r) not in drop]
+    return kept
+
+
 def curate(rows, per_class, hard_share, per_match=None, per_distinct=None, use_surprise=True):
     """Oversample the hard classes; return the selected training pairs.
 
@@ -279,6 +312,11 @@ def main(argv=None):
     p.add_argument("--auto-size", action="store_true",
                    help="shrink --per-class to what the (filtered) pool can supply in BOTH classes, so a "
                         "small region still gets balanced classes")
+    p.add_argument("--placeholders", choices=PLACEHOLDER_MODES, default="keep",
+                   help="what to do with matches whose recorded confidence is exactly 1.000 (made by a person, not scored by the "
+                        "matcher): keep them (default), drop them all, or drop only those with identical item and facility text")
+    p.add_argument("--placeholder-share", type=float,
+                   help="keep placeholder matches, but thin them to at most this fraction of the match pool (0 to 1)")
     p.add_argument("--no-surprise", action="store_true",
                    help="pick hard pairs by lookalike names only, not by whether the recorded production score "
                         "disagreed with the human")
@@ -299,6 +337,7 @@ def main(argv=None):
         pool = [r for r in rows if r["train"]]
         per_class = min(per_class, sum(r["label"] == 1 for r in pool), sum(r["label"] == 0 for r in pool))
         print(f"auto size             : {per_class} per class")
+    rows = drop_placeholders(rows, args.placeholders, args.placeholder_share)
     train, selected = curate(rows, per_class, args.hard_share, args.per_match, args.per_distinct,
                              use_surprise=not args.no_surprise)
 
@@ -308,6 +347,8 @@ def main(argv=None):
     print(f"pairs read            : {len(rows)}")
     print(f"train half (by hash)  : {len(train)}")
     print(f"selected              : {len(match)} match / {len(distinct)} distinct")
+    print(f"  placeholder matches : {sum(1 for r in selected if placeholder_kind(r))} "
+          f"({sum(1 for r in selected if placeholder_kind(r) == 'identical')} with identical text)")
     print(f"  lookalike (probe)   : {sum(1 for r in selected if r['probe'])}")
     print(f"  model/human dispute : {sum(1 for r in selected if r['surprise'])}")
     if args.eval_set:

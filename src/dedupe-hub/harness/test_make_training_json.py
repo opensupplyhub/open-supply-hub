@@ -4,7 +4,7 @@ import os
 import tempfile
 import unittest
 
-from make_training_json import curate, eval_overlap, only_countries, parse_countries
+from make_training_json import curate, drop_placeholders, eval_overlap, only_countries, parse_countries, placeholder_kind
 
 
 class EvalOverlapTest(unittest.TestCase):
@@ -63,6 +63,56 @@ class CurateMixTest(unittest.TestCase):
         """per_match and per_distinct set each class's size on its own."""
         _, selected = curate(self._rows(), 20, 2.0 / 3.0, per_match=10, per_distinct=40)
         self.assertEqual(self._counts(selected), (10, 40))
+
+
+class PlaceholderTest(unittest.TestCase):
+    """Matches stamped with a confidence of exactly 1.000 are made by a person, not scored by the matcher."""
+
+    def _row(self, mid, label, confidence, same_text):
+        """One pair with a label, a recorded confidence, and item and facility text that are the same or different."""
+        left = {"name": "acme", "address": "1 main st", "country": "tr"}
+        right = dict(left) if same_text else {"name": "other", "address": "2 high st", "country": "tr"}
+        return {"match_id": str(mid), "label": label, "confidence": confidence, "left": left, "right": right, "train": True}
+
+    def test_kinds(self):
+        """A confirmed pair at 1.000 is "identical" or "different" by its text; any other pair is not a placeholder."""
+        self.assertEqual(placeholder_kind(self._row(1, 1, 1.0, True)), "identical")
+        self.assertEqual(placeholder_kind(self._row(2, 1, 1.0, False)), "different")
+        self.assertIsNone(placeholder_kind(self._row(3, 1, 0.62, True)))
+        self.assertIsNone(placeholder_kind(self._row(4, 0, 1.0, False)))
+
+    def _pool(self):
+        """Ten ordinary matches, five identical-text placeholders, five different-text placeholders and ten non-matches."""
+        rows = [self._row(i, 1, 0.6, False) for i in range(10)]
+        rows += [self._row(100 + i, 1, 1.0, True) for i in range(5)]
+        rows += [self._row(200 + i, 1, 1.0, False) for i in range(5)]
+        rows += [self._row(300 + i, 0, 0.4, False) for i in range(10)]
+        return rows
+
+    def test_drop_removes_every_placeholder(self):
+        """"drop" leaves no placeholder and keeps the other matches and every non-match."""
+        kept = drop_placeholders(self._pool(), "drop")
+        self.assertEqual((sum(1 for r in kept if placeholder_kind(r)), len(kept)), (0, 20))
+
+    def test_drop_identical_keeps_the_different_text_ones(self):
+        """"drop-identical" removes only the placeholders whose item and facility text are the same."""
+        kept = drop_placeholders(self._pool(), "drop-identical")
+        self.assertEqual(sorted(placeholder_kind(r) for r in kept if placeholder_kind(r)), ["different"] * 5)
+
+    def test_keep_changes_nothing(self):
+        """"keep" returns every pair."""
+        self.assertEqual(len(drop_placeholders(self._pool(), "keep")), 30)
+
+    def test_share_thins_placeholders_to_a_fraction_of_the_matches(self):
+        """With a share of 0.2 and ten ordinary matches, at most two placeholders remain (2 of 12 is under a fifth)."""
+        kept = drop_placeholders(self._pool(), "keep", share=0.2)
+        self.assertLessEqual(sum(1 for r in kept if placeholder_kind(r)), 2)
+        self.assertEqual(sum(1 for r in kept if r["label"] == 1 and not placeholder_kind(r)), 10)
+
+    def test_unknown_mode_is_refused(self):
+        """A mode that is not keep, drop or drop-identical raises a clear error."""
+        with self.assertRaises(ValueError):
+            drop_placeholders(self._pool(), "sometimes")
 
 
 class CountryFilterTest(unittest.TestCase):

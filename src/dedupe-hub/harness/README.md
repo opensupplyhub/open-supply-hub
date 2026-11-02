@@ -73,6 +73,11 @@ Options that shape the page:
 
 The page says which test is judging the verdicts and dims the settings that test does not use. `analysis/` in the handback bundle has the scripts that read a page and print the numbers used in the write-up.
 
+Training-set option for matches a person made directly: a confirmed pair recorded at confidence exactly 1.000 is not a matcher score
+(a moderator or administrator linked or moved an item, or a new facility was created from an item once every candidate was rejected).
+`make_training_json.py --placeholders drop` removes them from the pool, `--placeholders drop-identical` removes only those whose item and
+facility text are identical, and `--placeholder-share 0.10` thins them to at most 10% of the match pool.
+
 ## Inputs
 
 A labeled-pairs CSV, one row per adjudication:
