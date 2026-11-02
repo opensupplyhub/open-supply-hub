@@ -45,6 +45,10 @@
 --
 --   psql -v per_country=4000 -f extract_labels.sql
 
+-- match_type is how the pair was created (results ->> 'match_type'). A confirmed pair with a confidence of exactly 1.000 is not a matcher
+-- score: it was made by a person or by the system on a person's behalf (all_potential_matches_rejected, moderation_event_confirmed_match,
+-- moved_by_administator, split_by_administator). The harness reads this column to keep those out of the training pool.
+
 \set per_country :per_country
 
 copy (
@@ -53,6 +57,7 @@ copy (
             m.id              as match_id,
             m.status,
             m.confidence,
+            m.results ->> 'match_type'                       as match_type,
             i.country_code,
             coalesce(nullif(i.clean_name, ''), i.name)       as item_clean_name,
             i.name                                           as item_name,
@@ -78,7 +83,7 @@ copy (
     select
         match_id, status, confidence,
         item_clean_name, item_name, item_clean_address, item_address, item_country,
-        fac_name, fac_address, fac_country
+        fac_name, fac_address, fac_country, match_type
     from adjudicated
     where rn <= :per_country
 ) to stdout with csv header;

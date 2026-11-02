@@ -109,6 +109,23 @@ class PlaceholderTest(unittest.TestCase):
         self.assertLessEqual(sum(1 for r in kept if placeholder_kind(r)), 2)
         self.assertEqual(sum(1 for r in kept if r["label"] == 1 and not placeholder_kind(r)), 10)
 
+    def test_match_type_decides_when_the_file_has_it(self):
+        """With a match_type, only the four person-made types are placeholders, whatever the confidence, and the type name is returned."""
+        row = self._row(1, 1, 0.5, False)
+        row["match_type"] = "moderation_event_confirmed_match"
+        self.assertEqual(placeholder_kind(row), "moderation_event_confirmed_match")
+        row["match_type"] = "single_gazetteer_match"
+        row["confidence"] = 1.0
+        self.assertIsNone(placeholder_kind(row))
+
+    def test_drop_identical_drops_the_new_facility_type_when_known(self):
+        """"drop-identical" removes all_potential_matches_rejected rows, and keeps moderation-event ones, when the file has the type."""
+        new_facility = self._row(1, 1, 1.0, False)
+        new_facility["match_type"] = "all_potential_matches_rejected"
+        moderated = self._row(2, 1, 1.0, False)
+        moderated["match_type"] = "moderation_event_confirmed_match"
+        self.assertEqual([r["match_id"] for r in drop_placeholders([new_facility, moderated], "drop-identical")], ["2"])
+
     def test_unknown_mode_is_refused(self):
         """A mode that is not keep, drop or drop-identical raises a clear error."""
         with self.assertRaises(ValueError):

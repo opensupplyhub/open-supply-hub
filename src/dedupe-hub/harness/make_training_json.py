@@ -182,6 +182,7 @@ def load_pairs(path):
                 "left": left,
                 "right": right,
                 "confidence": conf,
+                "match_type": (r.get("match_type") or "").strip(),
                 "country": (r.get("item_country") or r.get("fac_country") or "").strip().lower(),
                 "train": stable_train_half(mid),
             })
@@ -206,25 +207,38 @@ def only_countries(rows, codes):
 PLACEHOLDER_MODES = ("keep", "drop", "drop-identical")
 
 
+HUMAN_MATCH_TYPES = ("all_potential_matches_rejected", "moderation_event_confirmed_match",
+                     "moved_by_administator", "split_by_administator")
+NEW_FACILITY_TYPE = "all_potential_matches_rejected"
+
+
 def placeholder_kind(row):
-    """Say whether a labeled pair is a placeholder: a confirmed pair whose recorded confidence is exactly 1.000. Those are not matcher
-    scores. The system stamps 1.0 on a match a person made directly: a moderator confirming a match, an administrator moving or
-    splitting an item, or a new facility created from an item once every candidate was rejected. Returns None for an ordinary
-    pair, "identical" for a placeholder whose cleaned item and facility text are the same (usually a facility created from the
-    item itself), and "different" for one whose text differs (a person linked the item to an existing facility)."""
-    if row["label"] != 1 or abs(row["confidence"] - 1.0) > 1e-9:
+    """Say whether a labeled pair is a placeholder: a confirmed pair that was made by a person, or by the system on a person's behalf,
+    and so carries a recorded confidence of exactly 1.000 instead of a matcher score (a moderator approving or linking an item, an
+    administrator moving or splitting one, or a new facility created from an item once every candidate was rejected).
+    When the pairs file has a match_type column the type decides: it is those four types (HUMAN_MATCH_TYPES) and the function returns the
+    type name. Without it the confidence decides, and the function returns "identical" for a placeholder whose cleaned item and facility
+    text are the same (usually a facility created from the item itself) and "different" for one whose text differs. None means an
+    ordinary pair."""
+    if row["label"] != 1:
+        return None
+    match_type = row.get("match_type") or ""
+    if match_type:
+        return match_type if match_type in HUMAN_MATCH_TYPES else None
+    if abs(row["confidence"] - 1.0) > 1e-9:
         return None
     return "identical" if row["left"] == row["right"] else "different"
 
 
 def drop_placeholders(rows, mode, share=None):
     """Remove placeholder matches from a pool of pairs. mode "keep" keeps them all, "drop" removes every one, "drop-identical" removes
-    only those whose item and facility text are the same. With a share (0 to 1), placeholders are then thinned, in a fixed order, so
+    only the new-facility ones (match type all_potential_matches_rejected when the file has a match_type column, otherwise those whose
+    item and facility text are the same). With a share (0 to 1), placeholders are then thinned, in a fixed order, so
     they are at most that fraction of the remaining matches. Returns the new list; nothing is changed in place."""
     if mode not in PLACEHOLDER_MODES:
         raise ValueError(f"placeholders must be one of {PLACEHOLDER_MODES}")
     kept = [r for r in rows if not (mode == "drop" and placeholder_kind(r))
-            and not (mode == "drop-identical" and placeholder_kind(r) == "identical")]
+            and not (mode == "drop-identical" and placeholder_kind(r) in ("identical", NEW_FACILITY_TYPE))]
     if share is not None:
         ph = [r for r in kept if placeholder_kind(r)]
         other_matches = sum(1 for r in kept if r["label"] == 1 and not placeholder_kind(r))
@@ -348,7 +362,7 @@ def main(argv=None):
     print(f"train half (by hash)  : {len(train)}")
     print(f"selected              : {len(match)} match / {len(distinct)} distinct")
     print(f"  placeholder matches : {sum(1 for r in selected if placeholder_kind(r))} "
-          f"({sum(1 for r in selected if placeholder_kind(r) == 'identical')} with identical text)")
+          f"({sum(1 for r in selected if placeholder_kind(r) in ('identical', NEW_FACILITY_TYPE))} new-facility)")
     print(f"  lookalike (probe)   : {sum(1 for r in selected if r['probe'])}")
     print(f"  model/human dispute : {sum(1 for r in selected if r['surprise'])}")
     if args.eval_set:
