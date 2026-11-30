@@ -601,6 +601,61 @@ class ApiLimitAdmin(admin.ModelAdmin):
             return []
 
 
+class ApiBlockAdmin(SimpleHistoryAdmin):
+    """Admin for API blocks.
+
+    Blocks were previously reachable only through the dashboard, which
+    times out when fetching every block (OSDEV-961), so a moderator had
+    no practical way to see why a contributor was blocked or to clear it.
+    """
+    autocomplete_fields = ('contributor', )
+    list_display = ('contributor', 'active', 'until', 'limit', 'actual',
+                    'grace_limit', 'created_at')
+    list_filter = ('active', )
+    search_fields = ('contributor__name', 'contributor__admin__email')
+    history_list_display = ('contributor', 'active', 'limit', 'actual',
+                            'grace_limit', 'until')
+    fieldsets = (
+        (None, {
+            'fields': ('contributor', 'active', 'until', 'limit', 'actual'),
+            'description': (
+                'Unticking <b>active</b> on its own is usually not enough. '
+                'If the contributor has no API limit, the hourly '
+                '<code>check_api_limits</code> job re-blocks them, because '
+                'deleting an API limit is the documented way to switch API '
+                'access off. Add the API limit first, then clear the block.'
+            ),
+        }),
+        ('Limit override', {
+            'fields': ('grace_limit', 'grace_created_by', 'grace_reason'),
+            'description': (
+                'An ad-hoc increase in the limit. Set above both '
+                '<b>limit</b> and <b>actual</b> to stop the hourly job '
+                're-activating this block.'
+            ),
+        }),
+        ('Timestamps', {
+            'fields': ('created_at', 'updated_at'),
+        }),
+    )
+
+    def get_readonly_fields(self, request, obj=None):
+        # grace_created_by is stamped in save_model. The model declares it
+        # null but not blank, so leaving it editable would make the admin
+        # form demand a user before a block could be saved at all.
+        readonly = ['created_at', 'updated_at', 'grace_created_by']
+        if obj:
+            readonly.append('contributor')
+        return readonly
+
+    def save_model(self, request, obj, form, change):
+        if obj.grace_limit is None:
+            obj.grace_created_by = None
+        elif 'grace_limit' in form.changed_data:
+            obj.grace_created_by = request.user
+        super().save_model(request, obj, form, change)
+
+
 class FacilityDownloadLimitAdmin(admin.ModelAdmin):
     list_display = ('user',
                     'free_download_records',
@@ -819,6 +874,7 @@ admin_site.register(Switch, SwitchAdmin)
 admin_site.register(Group)
 admin_site.register(models.RequestLog, RequestLogAdmin)
 admin_site.register(models.ApiLimit, ApiLimitAdmin)
+admin_site.register(models.ApiBlock, ApiBlockAdmin)
 admin_site.register(models.Sector, SectorAdmin)
 admin_site.register(SectorGroup, SectorGroupAdmin)
 admin_site.register(models.FacilityDownloadLimit, FacilityDownloadLimitAdmin)
