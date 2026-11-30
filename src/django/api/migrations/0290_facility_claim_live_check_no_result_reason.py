@@ -14,6 +14,12 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        # Give up rather than queue behind an open transaction on the
+        # table, which would hold every later query behind this one.
+        migrations.RunSQL(
+            sql="SET LOCAL lock_timeout = '5s';",
+            reverse_sql=migrations.RunSQL.noop,
+        ),
         migrations.AddField(
             model_name='facilityclaimlivecheck',
             name='no_result_reason',
