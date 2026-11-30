@@ -19,6 +19,8 @@ from api.moderation_event_actions.approval.add_production_location \
     import AddProductionLocation
 from api.moderation_event_actions.approval.update_production_location \
     import UpdateProductionLocation
+from api.partner_data_file_upload.parsing.parser \
+    import PartnerFieldSheetParser
 from django.db import transaction
 import string
 import secrets
@@ -39,6 +41,59 @@ class AddProductionLocationWithOsID(AddProductionLocation):
 
 
 logger = logging.getLogger(__name__)
+
+# Columns this command maps into raw_data itself, plus the sheet's own
+# bookkeeping columns. Anything else is offered to the contributor's
+# partner fields.
+CORE_COLUMNS = frozenset({
+    "os_id",
+    "rba_id",
+    "name",
+    "address",
+    "country",
+    "lat",
+    "lng",
+    "sector",
+    "facility_type",
+    "processing_type",
+    "product_type",
+    "parent_company_os_id",
+    "error",
+})
+
+
+def build_partner_field_raw_data(record, partner_field_columns, fields):
+    """Return the nested partner-field values for one row.
+
+    Flattened sheet columns (``gleif_lei_site_lei``) become the nested
+    shape the moderation event expects (``{"gleif_lei": {"site_lei": ...}}``),
+    reusing the same parser the partner data file upload uses so both
+    routes agree on column naming and cell parsing.
+    """
+    if not partner_field_columns:
+        return {}
+
+    mappings = {}
+
+    for column in partner_field_columns:
+        mapping = PartnerFieldSheetParser.match_column(column, fields)
+
+        if mapping is not None:
+            mappings[column] = mapping
+
+    if not mappings:
+        return {}
+
+    # build_patch_raw_data rejects a row with no partner values at all,
+    # which is legitimate here: a sheet may carry partner columns that are
+    # empty for some rows, and those rows still have core fields to load.
+    if all(
+        PartnerFieldSheetParser.is_cell_empty(record.get(column))
+        for column in mappings
+    ):
+        return {}
+
+    return PartnerFieldSheetParser.build_patch_raw_data(record, mappings)
 
 
 class Command(BaseCommand):
@@ -162,6 +217,35 @@ class Command(BaseCommand):
 
         if not columns:
             raise ValueError("No columns specified for data loading.")
+
+        # Columns the command does not handle itself are offered to the
+        # contributor's partner fields. Inactive fields are included so a
+        # partner can be loaded before their field goes live, matching the
+        # v1 API (see PermissionProcessor).
+        partner_field_columns = [
+            col for col in columns if col not in CORE_COLUMNS
+        ]
+        contributor_partner_fields = list(
+            contributor.all_partner_fields_including_inactive
+        )
+
+        if partner_field_columns:
+            unmatched = [
+                col for col in partner_field_columns
+                if PartnerFieldSheetParser.match_column(
+                    col, contributor_partner_fields
+                ) is None
+            ]
+
+            if unmatched:
+                raise ValueError(
+                    "Unknown columns, or columns the contributor is not "
+                    f"authorized to write: {','.join(sorted(unmatched))}"
+                )
+
+            logger.info(
+                f"Partner field columns: '{','.join(partner_field_columns)}'"
+            )
 
         SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
 
@@ -320,6 +404,12 @@ class Command(BaseCommand):
                 raw_data["parent_company_os_id"] = [
                     p_id.strip() for p_id in pc_os_id
                 ]
+
+            raw_data.update(
+                build_partner_field_raw_data(
+                    record, partner_field_columns, contributor_partner_fields
+                )
+            )
 
             me_creator = ModerationEventCreator(
                 LocationContribution(),
