@@ -793,6 +793,16 @@ variable "dedupe_hub_live" {
   default = false
 }
 
+variable "similarity_scoring_enabled" {
+  type    = bool
+  default = false
+}
+
+variable "similarity_decision_enabled" {
+  type    = bool
+  default = false
+}
+
 variable "dedupe_hub_name" {
 }
 variable "dedupe_hub_version" {

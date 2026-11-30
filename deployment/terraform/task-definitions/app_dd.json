@@ -25,6 +25,8 @@
         { "name": "TOPIC_DEDUPE_BASIC_NAME", "value": "${topic_dedup_basic_name}" },
         { "name": "SECURITY_PROTOCOL", "value": "${security_protocol}" },
         { "name": "DEDUPE_HUB_LIVE", "value": "${dedupe_hub_live}" },
+        { "name": "SIMILARITY_SCORING_ENABLED", "value": "${similarity_scoring_enabled}" },
+        { "name": "SIMILARITY_DECISION_ENABLED", "value": "${similarity_decision_enabled}" },
         { "name": "DEDUPE_HUB_NAME", "value": "${dedupe_hub_name}" },
         { "name": "DEDUPE_HUB_VERSION", "value": "${dedupe_hub_version}" },
         { "name": "CLAIMS_AUTOMATION_ACCOUNT_EMAIL", "value": "${claims_automation_account_email}" },
