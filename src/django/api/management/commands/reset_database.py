@@ -1,3 +1,5 @@
+import os
+
 from django.core.management.base import BaseCommand
 from django.core.management import call_command
 
@@ -11,15 +13,22 @@ class Command(BaseCommand):
         call_command('enable_switches')
         call_command('process_fixtures')
         call_command('assign_groups')
-        call_command(
-            'make_token',
-            user_id=2,
-            is_admin=True,
-            token_key='1d18b962d6f976b0b7e8fcf9fcc39b56cf278051'
-        )
-        call_command(
-            'make_token',
-            user_id=3,
-            is_admin=False,
-            token_key='4c2e09b7a3f81e6c9d723f0ebdac15a47f1cb3da'
-        )
+        self.make_token(2, True, 'ADMIN_API_TOKEN')
+        self.make_token(3, False, 'USER_API_TOKEN')
+
+    @staticmethod
+    def make_token(user_id, is_admin, environment_variable):
+        """Seed one fixture user's API token.
+
+        The key is taken from the environment so the local stack and its
+        integration tests can agree on a value without one being committed.
+        Deployed environments do not set these variables, so their tokens are
+        generated and unguessable (OSDEV-3961).
+        """
+        options = {'user_id': user_id, 'is_admin': is_admin}
+        token_key = os.environ.get(environment_variable)
+
+        if token_key:
+            options['token_key'] = token_key
+
+        call_command('make_token', **options)
