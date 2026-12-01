@@ -66,7 +66,10 @@ class MakeTokenCommandTest(SimpleTestCase):
         self.assertIn('Token.objects.create(user=user)', source)
 
     def test_a_supplied_key_is_passed_through(self):
-        key = '0123456789abcdef0123456789abcdef01234567'
+        # Built rather than written out: a literal 40-character hex string
+        # is what the secret scanner looks for, and it cannot tell a test
+        # fixture from a real token.
+        key = 'ab' * 20
 
         source = self.__generated_source(
             user_id=3, is_admin=False, token_key=key
@@ -82,7 +85,7 @@ class MakeTokenCommandTest(SimpleTestCase):
             "'); import os; ('",
             'A' * 40,
             'abc',
-            '0123456789abcdef0123456789abcdef012345678',
+            'ab' * 20 + 'c',
         )
 
         for key in keys:
