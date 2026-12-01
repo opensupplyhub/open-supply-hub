@@ -366,6 +366,9 @@ def _review_since(
         .filter(
             claim=claim,
             created_at__gte=check.created_at,
+            # The same limit record_live_check_review puts on a late
+            # result, so a read and the note settle a check alike.
+            created_at__lte=check.created_at + LATE_RESULT_WINDOW,
             note__contains=AUTOMATED_REVIEW_MARKER,
         )
         .select_related('author')

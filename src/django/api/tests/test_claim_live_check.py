@@ -1498,6 +1498,21 @@ class ClaimLiveCheckEmailTest(ClaimLiveCheckTestBase):
         self.assertEqual(check.status, UNAVAILABLE)
         self.assertIsNone(check.emailed_at)
 
+    def test_read_after_the_late_window_does_not_settle_from_the_note(self):
+        self.start()
+        self.age_checks(LATE_RESULT_WINDOW.total_seconds() + 60)
+        # The note was not recorded when it was posted, so only the
+        # claimant's next read could act on it.
+        self.post_review(review_block([CHECK_ADDRESS]))
+
+        with self.captureOnCommitCallbacks(execute=True):
+            state = self.poll()
+
+        self.assertEqual(state['status'], UNAVAILABLE)
+        self.assertEqual(state['fixes'], [])
+        self.assertEqual(mail.outbox, [])
+        self.assertIsNone(self.checks().get().emailed_at)
+
     def test_pass_sends_only_the_existing_approval_email(self):
         self.start()
 
