@@ -219,7 +219,7 @@ describe('ClaimLiveCheck component', () => {
 
         expect(fact()).toHaveAttribute('aria-live', 'off');
         expect(fact()).toHaveTextContent(
-            'About this location4 organisations have shared data about Example Textiles on Open Supply Hub.',
+            'About this location4 organizations have shared data about Example Textiles on Open Supply Hub.',
         );
 
         await advance(FACT_INTERVAL_MS);
@@ -236,7 +236,7 @@ describe('ClaimLiveCheck component', () => {
         expect(fact()).toHaveTextContent('About this location');
     });
 
-    test('one organisation is written in the singular', async () => {
+    test('one organization is written in the singular', async () => {
         const { getByTestId } = renderCheck({
             name: 'Example Textiles',
             contributors: [{ id: 1, name: 'Example Brand' }],
@@ -244,7 +244,7 @@ describe('ClaimLiveCheck component', () => {
         await flush();
 
         expect(getByTestId('claim-live-check-fact')).toHaveTextContent(
-            '1 organisation has shared data about Example Textiles on Open Supply Hub.',
+            '1 organization has shared data about Example Textiles on Open Supply Hub.',
         );
     });
 
