@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { object, shape, string } from 'prop-types';
 import Tooltip from '@material-ui/core/Tooltip';
 import Typography from '@material-ui/core/Typography';
@@ -32,11 +32,14 @@ let nextTooltipId = 0;
  *  - hover opens after a short rest on the chip and closes when the
  *    pointer has left both the chip and the tooltip, so the suggestions
  *    link inside it can be clicked;
- *  - focus opens at once; Enter or Space also moves focus to the link
- *    (the popper is portaled, so Tab alone would not reach it); Escape
- *    closes and returns focus to the chip;
- *  - a tap opens at once (there is no hover on touch) and a tap or click
+ *  - the chip is a disclosure button: focus alone does not open it,
+ *    Enter or Space opens it and moves focus to the link (the popper is
+ *    portaled, so Tab alone would not reach it), Tab or Shift+Tab from
+ *    the link and Escape close it and return focus to the chip;
+ *  - a tap opens at once (there is no hover on touch), and a press
  *    anywhere outside the chip and the tooltip closes.
+ * Escape, the outside press and the one-open-at-a-time rule come from
+ * `useInteractiveTooltip`.
  *
  * A click on the suggestions link sends the
  * LOCATION_PARTNER_BETA_FEEDBACK_LINK_CLICK analytics event when
@@ -55,101 +58,37 @@ const BetaChipWithWhyBetaTooltip = ({ classes, gaSpotlightContext }) => {
 
     const {
         open,
-        setOpen,
-        clearCloseTimer,
-        clearOpenTimer,
+        openNow,
+        closeNow,
+        isInPopper,
+        pressInPopperRef,
         handleTriggerEnter,
         handleTriggerLeave,
         handlePopperEnter,
-    } = useInteractiveTooltip({ enterDelayMs: WHY_BETA_ENTER_DELAY_MS });
+    } = useInteractiveTooltip({
+        enterDelayMs: WHY_BETA_ENTER_DELAY_MS,
+        popperId: tooltipIdRef.current,
+        triggerRef,
+    });
 
-    const openNow = useCallback(() => {
-        clearOpenTimer();
-        clearCloseTimer();
-        setOpen(true);
-    }, [clearCloseTimer, clearOpenTimer, setOpen]);
-
-    const closeNow = useCallback(() => {
-        clearOpenTimer();
-        clearCloseTimer();
-        setOpen(false);
-    }, [clearCloseTimer, clearOpenTimer, setOpen]);
-
-    // Set while a press (mouse or touch) that started inside the tooltip is
-    // in progress: the press blurs the chip, and that blur must not close
-    // the tooltip under the press (Safari gives such a blur no
-    // relatedTarget, so the flag is the only tell).
-    const pressInContentRef = useRef(false);
     // Set by Enter or Space on the chip: once the tooltip is open, move
-    // focus to its link, since the popper is portaled to the end of the
-    // body and Tab would not reach it otherwise. The counter re-runs the
-    // focus effect when the tooltip was already open.
+    // focus to its link. The counter re-runs the focus effect when the
+    // tooltip was already open.
     const focusLinkOnOpenRef = useRef(false);
     const [focusLinkRequest, setFocusLinkRequest] = useState(0);
-    // Set while Escape returns focus to the chip, so that focus does not
-    // reopen the tooltip it just closed.
-    const ignoreNextFocusRef = useRef(false);
-
-    // `node` is an event target or relatedTarget: a DOM node or null.
-    const isInContent = node => !!node && !!contentRef.current?.contains(node);
-
-    const focusTrigger = useCallback(() => {
-        if (!triggerRef.current) {
-            return;
-        }
-        ignoreNextFocusRef.current = true;
-        triggerRef.current.focus();
-        ignoreNextFocusRef.current = false;
-    }, []);
-
-    // While open: Escape closes wherever focus is (the chip, or the link
-    // inside the tooltip) and hands focus back to the chip; a press outside
-    // the chip and the tooltip closes, which is the only way to dismiss it
-    // on a touch screen.
-    useEffect(() => {
-        if (!open) {
-            return undefined;
-        }
-        const handleKeyDown = event => {
-            if (event.key === 'Escape' || event.key === 'Esc') {
-                const focusWasInContent = isInContent(document.activeElement);
-                closeNow();
-                if (focusWasInContent) {
-                    focusTrigger();
-                }
-            }
-        };
-        const handlePressStart = event => {
-            if (isInContent(event.target)) {
-                pressInContentRef.current = true;
-                return;
-            }
-            if (!triggerRef.current?.contains(event.target)) {
-                closeNow();
-            }
-        };
-        const handlePressEnd = () => {
-            pressInContentRef.current = false;
-        };
-        document.addEventListener('keydown', handleKeyDown);
-        document.addEventListener('mousedown', handlePressStart);
-        document.addEventListener('touchstart', handlePressStart);
-        document.addEventListener('mouseup', handlePressEnd);
-        document.addEventListener('touchend', handlePressEnd);
-        return () => {
-            document.removeEventListener('keydown', handleKeyDown);
-            document.removeEventListener('mousedown', handlePressStart);
-            document.removeEventListener('touchstart', handlePressStart);
-            document.removeEventListener('mouseup', handlePressEnd);
-            document.removeEventListener('touchend', handlePressEnd);
-            pressInContentRef.current = false;
-        };
-    }, [open, closeNow, focusTrigger]);
+    // Set when the finger moves during a touch on the chip: that is a
+    // scroll, not a tap.
+    const touchMovedRef = useRef(false);
 
     // The popper mounts a tick after `open` turns true, so the focus move
-    // Enter or Space asked for waits for it.
+    // Enter or Space asked for waits for it. A close in between drops the
+    // request, so a later hover or tap does not pull focus into the link.
     useEffect(() => {
-        if (!open || !focusLinkOnOpenRef.current) {
+        if (!open) {
+            focusLinkOnOpenRef.current = false;
+            return undefined;
+        }
+        if (!focusLinkOnOpenRef.current) {
             return undefined;
         }
         const timer = setTimeout(() => {
@@ -158,6 +97,8 @@ const BetaChipWithWhyBetaTooltip = ({ classes, gaSpotlightContext }) => {
         }, 0);
         return () => clearTimeout(timer);
     }, [open, focusLinkRequest]);
+
+    const focusTrigger = () => triggerRef.current?.focus();
 
     const handleTriggerMouseEnter = () => {
         // Coming back from the tooltip onto the chip: it is already open,
@@ -169,14 +110,11 @@ const BetaChipWithWhyBetaTooltip = ({ classes, gaSpotlightContext }) => {
         }
     };
 
-    const handleTriggerFocus = () => {
-        if (!ignoreNextFocusRef.current) {
-            openNow();
-        }
-    };
-
+    // Tabbing off the chip closes it, unless focus is moving into the
+    // tooltip or a press inside the tooltip caused the blur (Safari gives
+    // such a blur no relatedTarget).
     const handleTriggerBlur = event => {
-        if (isInContent(event.relatedTarget) || pressInContentRef.current) {
+        if (isInPopper(event.relatedTarget) || pressInPopperRef.current) {
             return;
         }
         handleTriggerLeave();
@@ -191,14 +129,40 @@ const BetaChipWithWhyBetaTooltip = ({ classes, gaSpotlightContext }) => {
         }
     };
 
-    // Tabbing out of the link, forwards or back to the chip, closes it
-    // unless focus lands back on the chip (which keeps it open).
+    // iOS Safari does not promise a click on an element that is not a
+    // link or control, so a tap is handled from its touch events as well.
+    const handleTriggerTouchStart = () => {
+        touchMovedRef.current = false;
+    };
+    const handleTriggerTouchMove = () => {
+        touchMovedRef.current = true;
+    };
+    const handleTriggerTouchEnd = () => {
+        if (!touchMovedRef.current) {
+            openNow();
+        }
+    };
+
+    // The tooltip sits at the end of the document, so Tab from the link
+    // would run off the page and Shift+Tab would land before the popper.
+    // Both close it and put focus back on the chip instead.
+    const handleLinkKeyDown = event => {
+        if (event.key === 'Tab') {
+            event.preventDefault();
+            closeNow();
+            focusTrigger();
+        }
+    };
+
+    // Focus leaving the link some other way closes the tooltip, unless it
+    // lands on the chip or inside the tooltip, or a press inside the
+    // tooltip caused the blur.
     const handleLinkBlur = event => {
         const { relatedTarget } = event;
         if (
             relatedTarget === triggerRef.current ||
-            isInContent(relatedTarget) ||
-            pressInContentRef.current
+            isInPopper(relatedTarget) ||
+            pressInPopperRef.current
         ) {
             return;
         }
@@ -231,6 +195,7 @@ const BetaChipWithWhyBetaTooltip = ({ classes, gaSpotlightContext }) => {
                 href={WHY_BETA_LINK_HREF}
                 className={classes.link}
                 onClick={handleSuggestionsClick}
+                onKeyDown={handleLinkKeyDown}
                 onBlur={handleLinkBlur}
             >
                 {WHY_BETA_LINK_TEXT}
@@ -260,13 +225,14 @@ const BetaChipWithWhyBetaTooltip = ({ classes, gaSpotlightContext }) => {
                 role="button"
                 tabIndex={0}
                 aria-expanded={open}
-                aria-controls={open ? tooltipIdRef.current : undefined}
                 onMouseEnter={handleTriggerMouseEnter}
                 onMouseLeave={handleTriggerLeave}
-                onFocus={handleTriggerFocus}
                 onBlur={handleTriggerBlur}
                 onClick={openNow}
                 onKeyDown={handleTriggerKeyDown}
+                onTouchStart={handleTriggerTouchStart}
+                onTouchMove={handleTriggerTouchMove}
+                onTouchEnd={handleTriggerTouchEnd}
                 data-testid="why-beta-chip"
             >
                 <BetaChip />

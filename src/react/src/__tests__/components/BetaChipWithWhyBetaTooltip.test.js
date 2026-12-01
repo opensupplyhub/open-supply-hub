@@ -191,32 +191,33 @@ describe('BetaChipWithWhyBetaTooltip component (OSDEV-3940)', () => {
         expect(sendLocationPartnerBetaFeedbackLinkClick).not.toHaveBeenCalled();
     });
 
-    test('focus opens the tooltip at once and Escape closes it', () => {
+    test('the chip is a disclosure button: focus alone does not open it, Enter does, Escape closes', () => {
         renderWithProviders(<BetaChipWithWhyBetaTooltip />);
 
         expect(chip()).toHaveAttribute('tabindex', '0');
         expect(chip()).toHaveAttribute('role', 'button');
         expect(chip()).toHaveAttribute('aria-expanded', 'false');
 
-        fireEvent.focus(chip());
+        chip().focus();
+        expect(tooltip()).not.toBeInTheDocument();
+        expect(chip()).toHaveAttribute('aria-expanded', 'false');
+
+        fireEvent.keyDown(chip(), { key: 'Enter' });
         expect(tooltip()).toBeInTheDocument();
         expect(chip()).toHaveAttribute('aria-expanded', 'true');
-        expect(chip()).toHaveAttribute(
-            'aria-controls',
-            chip().getAttribute('aria-describedby'),
-        );
+        // The tooltip relationship is aria-describedby (set by
+        // Material-UI), not aria-controls.
+        expect(chip()).toHaveAttribute('aria-describedby', expect.any(String));
+        expect(chip()).not.toHaveAttribute('aria-controls');
 
         fireEvent.keyDown(document, { key: 'Escape' });
         advance(EXIT_MS);
         expect(tooltip()).not.toBeInTheDocument();
         expect(chip()).toHaveAttribute('aria-expanded', 'false');
-
-        // Enter reopens it after an Escape while the chip keeps focus.
-        fireEvent.keyDown(chip(), { key: 'Enter' });
-        expect(tooltip()).toBeInTheDocument();
+        expect(document.activeElement).toBe(chip());
     });
 
-    test('Enter moves focus to the link, tabbing away closes, Escape returns focus to the chip', () => {
+    test('Enter moves focus to the link, Escape and Tab from the link return focus to the chip', () => {
         renderWithProviders(
             <div>
                 <button type="button">Elsewhere</button>
@@ -225,8 +226,6 @@ describe('BetaChipWithWhyBetaTooltip component (OSDEV-3940)', () => {
         );
 
         chip().focus();
-        expect(tooltip()).toBeInTheDocument();
-
         fireEvent.keyDown(chip(), { key: 'Enter' });
         advance(0);
         expect(document.activeElement).toBe(suggestionsLink());
@@ -243,14 +242,70 @@ describe('BetaChipWithWhyBetaTooltip component (OSDEV-3940)', () => {
         advance(EXIT_MS);
         expect(tooltip()).not.toBeInTheDocument();
 
-        // Tabbing out of the link closes.
+        // Space opens again; Tab from the link closes and returns focus to
+        // the chip rather than running off the end of the document.
         fireEvent.keyDown(chip(), { key: ' ' });
         advance(0);
         expect(document.activeElement).toBe(suggestionsLink());
+        // fireEvent returns false when the handler prevented the default
+        // move.
+        expect(fireEvent.keyDown(suggestionsLink(), { key: 'Tab' })).toBe(
+            false,
+        );
+        expect(document.activeElement).toBe(chip());
+        advance(EXIT_MS);
+        expect(tooltip()).not.toBeInTheDocument();
+
+        // Shift+Tab does the same.
+        fireEvent.keyDown(chip(), { key: 'Enter' });
+        advance(0);
+        fireEvent.keyDown(suggestionsLink(), { key: 'Tab', shiftKey: true });
+        expect(document.activeElement).toBe(chip());
+        advance(EXIT_MS);
+        expect(tooltip()).not.toBeInTheDocument();
+
+        // Focus leaving the link any other way closes it too.
+        fireEvent.keyDown(chip(), { key: 'Enter' });
+        advance(0);
         const elsewhere = screen.getByRole('button', { name: 'Elsewhere' });
         fireEvent.blur(suggestionsLink(), { relatedTarget: elsewhere });
         advance(EXIT_MS);
         expect(tooltip()).not.toBeInTheDocument();
+    });
+
+    test('tabbing off the chip closes the tooltip', () => {
+        renderWithProviders(
+            <div>
+                <BetaChipWithWhyBetaTooltip />
+                <button type="button">Next</button>
+            </div>,
+        );
+
+        chip().focus();
+        fireEvent.click(chip());
+        expect(tooltip()).toBeInTheDocument();
+
+        fireEvent.blur(chip(), {
+            relatedTarget: screen.getByRole('button', { name: 'Next' }),
+        });
+        advance(LEAVE_TRIGGER_DELAY_MS + EXIT_MS);
+        expect(tooltip()).not.toBeInTheDocument();
+    });
+
+    test('a close before the focus move drops the request, so a later hover does not pull focus into the link', () => {
+        renderWithProviders(<BetaChipWithWhyBetaTooltip />);
+
+        chip().focus();
+        fireEvent.keyDown(chip(), { key: 'Enter' });
+        // Closed before the focus move (a tick later) could run.
+        fireEvent.keyDown(document, { key: 'Escape' });
+        advance(EXIT_MS);
+        expect(tooltip()).not.toBeInTheDocument();
+
+        hoverChip();
+        advance(0);
+        expect(tooltip()).toBeInTheDocument();
+        expect(document.activeElement).not.toBe(suggestionsLink());
     });
 
     test('a press on the link after the chip was clicked does not close it', () => {
@@ -273,6 +328,26 @@ describe('BetaChipWithWhyBetaTooltip component (OSDEV-3940)', () => {
         expect(tooltip()).toBeInTheDocument();
     });
 
+    test("a press on the tooltip's padding, outside the text, keeps it open", () => {
+        renderWithProviders(<BetaChipWithWhyBetaTooltip />);
+
+        chip().focus();
+        fireEvent.click(chip());
+        // The padded card is the Material-UI element around the content.
+        const card = tooltip().parentElement;
+        expect(card).not.toBe(popper());
+
+        fireEvent.mouseDown(card);
+        fireEvent.blur(chip(), { relatedTarget: null });
+        advance(LEAVE_TRIGGER_DELAY_MS + EXIT_MS);
+        expect(tooltip()).toBeInTheDocument();
+        fireEvent.mouseUp(card);
+
+        fireEvent.touchStart(card);
+        advance(EXIT_MS);
+        expect(tooltip()).toBeInTheDocument();
+    });
+
     test('a tap on the chip opens the tooltip and a press elsewhere closes it', () => {
         renderWithProviders(
             <div>
@@ -281,7 +356,10 @@ describe('BetaChipWithWhyBetaTooltip component (OSDEV-3940)', () => {
             </div>,
         );
 
-        fireEvent.click(chip());
+        // A tap is handled from its touch events, since iOS Safari does
+        // not promise a click on a span.
+        fireEvent.touchStart(chip());
+        fireEvent.touchEnd(chip());
         expect(tooltip()).toBeInTheDocument();
 
         // A press inside the tooltip (on its link) leaves it open.
@@ -294,5 +372,35 @@ describe('BetaChipWithWhyBetaTooltip component (OSDEV-3940)', () => {
         fireEvent.touchStart(screen.getByText('Elsewhere'));
         advance(EXIT_MS);
         expect(tooltip()).not.toBeInTheDocument();
+        expect(chip()).not.toHaveAttribute('aria-describedby');
+
+        // A touch that moves is a scroll, not a tap.
+        fireEvent.touchStart(chip());
+        fireEvent.touchMove(chip());
+        fireEvent.touchEnd(chip());
+        expect(chip()).not.toHaveAttribute('aria-describedby');
+    });
+
+    test('only one tooltip is open at a time', () => {
+        renderWithProviders(
+            <div>
+                <BetaChipWithWhyBetaTooltip />
+                <BetaChipWithWhyBetaTooltip />
+            </div>,
+        );
+        const [first, second] = screen.getAllByTestId('why-beta-chip');
+
+        // Opened from the keyboard, the first chip gets no mouseleave when
+        // the pointer goes to the second.
+        first.focus();
+        fireEvent.keyDown(first, { key: 'Enter' });
+        expect(first).toHaveAttribute('aria-describedby', expect.any(String));
+
+        fireEvent.mouseEnter(second);
+        advance(WHY_BETA_ENTER_DELAY_MS);
+        expect(second).toHaveAttribute('aria-describedby', expect.any(String));
+        expect(first).not.toHaveAttribute('aria-describedby');
+        advance(EXIT_MS);
+        expect(screen.getAllByTestId('why-beta-tooltip')).toHaveLength(1);
     });
 });
