@@ -8,6 +8,7 @@ from waffle.testutils import override_switch
 
 from django.contrib.gis.geos import Point
 from django.core import mail
+from django.db import connection
 from django.test import SimpleTestCase, override_settings
 from django.utils import timezone
 
@@ -736,15 +737,22 @@ class ClaimLiveCheckFailOpenTest(ClaimLiveCheckTestBase):
 
     def test_review_is_requested_only_after_the_check_is_recorded(self):
         seen = []
+        # The test itself runs in a transaction, so the row is visible
+        # to the trigger either way. The view's atomic block shows as
+        # one more savepoint while it is open, which is what tells a
+        # request made after the block from one made inside it.
+        savepoints = len(connection.savepoint_ids)
         self.trigger.side_effect = (
             lambda claim_id, check_id: (
-                seen.append(self.checks().count()) or True
+                seen.append(
+                    (self.checks().count(), len(connection.savepoint_ids))
+                ) or True
             )
         )
 
         self.assertEqual(self.start()['status'], CHECKING)
 
-        self.assertEqual(seen, [1])
+        self.assertEqual(seen, [(1, savepoints)])
 
     def test_unexpected_error_on_read_is_answered_as_unavailable(self):
         self.start()
@@ -1302,6 +1310,20 @@ class ClaimLiveCheckEmailTest(ClaimLiveCheckTestBase):
         )
         self.assertIn('localhost:6543/claimed/pending/', mail.outbox[0].body)
         self.trigger.assert_not_called()
+
+    def test_plain_text_email_does_not_escape_the_location_name(self):
+        Facility.objects.filter(pk=self.facility.pk).update(
+            name="Smith & Sons' Mill"
+        )
+        self.start()
+
+        self.pipeline_posts(review_block([CHECK_ADDRESS]))
+
+        email = mail.outbox[0]
+        self.assertIn("Smith & Sons' Mill", email.body)
+        self.assertNotIn('&amp;', email.body)
+        self.assertNotIn('&#x27;', email.body)
+        self.assertIn('Smith &amp; Sons', email.alternatives[0][0])
 
     def test_held_for_an_unknown_reason_emails_a_neutral_line(self):
         self.start()

@@ -35,6 +35,11 @@ AUTOMATED_REVIEW_MARKER = '--- machine-readable, do not edit ---'
 AUTOMATED_REVIEW_KIND = 'automated_review'
 AUTOMATED_REVIEW_VERSION = 1
 
+# The only characters JSON allows around a value. str.strip() with no
+# argument also removes other Unicode whitespace, such as a
+# non-breaking space, which the dashboard's JSON.parse rejects.
+JSON_WHITESPACE = ' \t\r\n'
+
 DENIAL_TYPES = tuple(value for value, _ in FacilityClaim.DENIAL_TYPE_CHOICES)
 
 DENIED_LABELS = {
@@ -154,7 +159,7 @@ def _read_review_block(note: str) -> Optional[dict]:
         review, end = json.JSONDecoder().raw_decode(text)
     except ValueError:
         return None
-    if text[end:].strip() or not isinstance(review, dict):
+    if text[end:].strip(JSON_WHITESPACE) or not isinstance(review, dict):
         return None
     if (review.get('v') != AUTOMATED_REVIEW_VERSION
             or review.get('kind') != AUTOMATED_REVIEW_KIND):
