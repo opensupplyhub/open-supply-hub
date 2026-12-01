@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import {
+    arrayOf,
     func,
     object,
     shape,
@@ -30,7 +31,12 @@ import DialogTooltip from '../../../../Contribute/DialogTooltip';
 import FormFieldTitle from '../../../Shared/FormFieldTitle/FormFieldTitle';
 import ImportantNote from '../../../Shared/ImportantNote/ImportantNote';
 import findSelectedOption from '../utils';
+import {
+    formatVerificationOptionLabel,
+    verificationAriaLiveMessages,
+} from '../../../Shared/VerificationOptionLabel/VerificationOptionLabel';
 import InputErrorText from '../../../../Contribute/InputErrorText';
+import ClaimLiveCheckFieldFixes from '../../../../ClaimLiveCheck/ClaimLiveCheckFieldFixes';
 import { selectStyles } from '../../styles';
 import { CLAIM_PII_WARNING_TEXT } from '../../../../../util/constants';
 
@@ -43,6 +49,7 @@ const ContactInfoStep = ({
     errors,
     touched,
     userEmail,
+    liveCheckFixes,
 }) => {
     const isPublic = Boolean(formData.pointOfContactPubliclyVisible);
     const employmentOption = findSelectedOption(
@@ -100,6 +107,11 @@ const ContactInfoStep = ({
         urlFieldName = 'yourBusinessWebsite';
     }
 
+    // A live check fix about this proof is shown on the upload area
+    // when there is one, and on the selector otherwise.
+    const isEmploymentSelectFlagged =
+        Boolean(liveCheckFixes.employment) && !showDocumentUpload;
+
     const isEmploymentVerificationUrlError = !!(
         urlFieldName &&
         touched[urlFieldName] &&
@@ -131,6 +143,14 @@ const ContactInfoStep = ({
                         className={classes.textField}
                         placeholder="opensupplyhubuser@company.com"
                     />
+                    <Typography
+                        variant="body1"
+                        className={classes.fieldHelperText}
+                    >
+                        This is the email on your Open Supply Hub account and
+                        cannot be changed here. Claims from a work email are
+                        reviewed fastest.
+                    </Typography>
                 </div>
                 <div className={classes.fieldContainer}>
                     <FormFieldTitle
@@ -205,8 +225,8 @@ const ContactInfoStep = ({
                         variant="body1"
                         className={classes.sectionDescription}
                     >
-                        You need to select and provide one of the below items
-                        for employment verification.
+                        Select one item below. Documents are reviewed fastest.
+                        Links can take longer.
                     </Typography>
                     <StyledSelect
                         id="claimantEmploymentVerificationMethod"
@@ -214,6 +234,8 @@ const ContactInfoStep = ({
                         aria-label="Select employment verification option"
                         label={null}
                         options={EMPLOYMENT_VERIFICATION_OPTIONS}
+                        formatOptionLabel={formatVerificationOptionLabel}
+                        ariaLiveMessages={verificationAriaLiveMessages}
                         onBlur={() =>
                             handleBlur('claimantEmploymentVerificationMethod')
                         }
@@ -225,7 +247,8 @@ const ContactInfoStep = ({
                             )
                         }
                         styles={getSelectStyles(
-                            isEmploymentVerificationError,
+                            isEmploymentVerificationError ||
+                                isEmploymentSelectFlagged,
                             selectStyles,
                         )}
                         placeholder="Choose one"
@@ -241,6 +264,11 @@ const ContactInfoStep = ({
                                 />
                             </div>
                         )}
+                    {isEmploymentSelectFlagged && (
+                        <ClaimLiveCheckFieldFixes
+                            fixes={liveCheckFixes.employment}
+                        />
+                    )}
                 </div>
                 <div className={classes.fieldContainer}>
                     {showUrlInput && (
@@ -307,6 +335,10 @@ const ContactInfoStep = ({
                                         newFiles,
                                     )
                                 }
+                                flagged={Boolean(liveCheckFixes.employment)}
+                            />
+                            <ClaimLiveCheckFieldFixes
+                                fixes={liveCheckFixes.employment}
                             />
                             {touched.employmentVerificationDocuments &&
                                 errors.employmentVerificationDocuments && (
@@ -517,6 +549,7 @@ ContactInfoStep.defaultProps = {
     userEmail: null,
     errors: {},
     touched: {},
+    liveCheckFixes: {},
 };
 
 ContactInfoStep.propTypes = {
@@ -554,6 +587,11 @@ ContactInfoStep.propTypes = {
         yourBusinessWebsite: bool,
     }),
     userEmail: string,
+    // Live check fixes to mark, by field. Only the pending claim edit
+    // page passes them.
+    liveCheckFixes: shape({
+        employment: arrayOf(string),
+    }),
 };
 
 const mapStateToProps = ({
