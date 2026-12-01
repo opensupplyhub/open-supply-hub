@@ -1,28 +1,27 @@
 import COLOURS from '../../../../util/COLOURS';
 
-const whyBetaCardStyles = theme => {
+const whyBetaTooltipStyles = theme => {
     const spacing = theme.spacing.unit ?? 8;
     return Object.freeze({
-        root: Object.freeze({
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'flex-start',
-            // Set apart from the data fields above it, as in the mockup.
-            // This collapses with the section's own 16px between fields,
-            // so the larger value wins: 40px.
-            marginTop: spacing * 5,
+        // The chip itself stays the presentational Shared/BetaChip; this
+        // wrapper is the hover, focus and tap target around it. A help
+        // cursor is the only cue that it holds more (OSDEV-3940 decision).
+        trigger: Object.freeze({
+            display: 'inline-flex',
+            cursor: 'help',
+            borderRadius: 9999,
         }),
-        chip: Object.freeze({
-            marginBottom: spacing,
+        popper: Object.freeze({
+            opacity: 1,
         }),
-        card: Object.freeze({
-            // Indented under the chip, as in the mockup.
-            marginLeft: spacing * 2.5,
+        // The look of the "Why beta?" card this tooltip replaces.
+        tooltip: Object.freeze({
             backgroundColor: COLOURS.BETA_CARD_BG,
             color: COLOURS.WHITE,
             borderRadius: '8px',
             padding: `${spacing * 3}px`,
             maxWidth: '520px',
+            fontSize: '1rem',
         }),
         title: Object.freeze({
             color: COLOURS.WHITE,
@@ -47,4 +46,4 @@ const whyBetaCardStyles = theme => {
     });
 };
 
-export default whyBetaCardStyles;
+export default whyBetaTooltipStyles;
