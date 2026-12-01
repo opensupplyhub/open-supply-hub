@@ -48,8 +48,8 @@ export const getCheckingFacts = (locationName, contributorCount) => {
     }
     const text =
         contributorCount === 1
-            ? `1 organisation has shared data about ${name} on Open Supply Hub.`
-            : `${contributorCount} organisations have shared data about ${name} on Open Supply Hub.`;
+            ? `1 organization has shared data about ${name} on Open Supply Hub.`
+            : `${contributorCount} organizations have shared data about ${name} on Open Supply Hub.`;
     return [{ label: FACT_LABEL_LOCATION, text }, ...CHECKING_FACTS];
 };
 

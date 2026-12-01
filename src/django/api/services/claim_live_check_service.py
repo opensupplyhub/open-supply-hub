@@ -141,14 +141,22 @@ def _latest_check(
 def _checks_left(claim: FacilityClaim) -> int:
     if claim.status != FacilityClaimStatuses.PENDING:
         return 0
-    reasons = list(
+    checks = list(
         FacilityClaimLiveCheck.objects
         .filter(claim=claim)
-        .values_list('no_result_reason', flat=True)
+        .values_list('review_requested', 'no_result_reason')
     )
-    if len(reasons) >= MAX_LIVE_CHECK_ATTEMPTS:
+    if len(checks) >= MAX_LIVE_CHECK_ATTEMPTS:
         return 0
-    used = sum(1 for reason in reasons if reason not in NOT_REVIEWED_REASONS)
+    # Two kinds of check do not use up one of the claimant's checks:
+    # one whose review could not be requested (see request_review),
+    # which never reached the pipeline, and one the pipeline ended
+    # without reviewing the claim. A fault on our side must not spend
+    # them. MAX_LIVE_CHECK_ATTEMPTS above still bounds both.
+    used = sum(
+        1 for requested, reason in checks
+        if requested and reason not in NOT_REVIEWED_REASONS
+    )
     return max(0, MAX_LIVE_CHECKS_PER_CLAIM - used)
 
 
@@ -259,14 +267,17 @@ def _email_not_passed(
     request,
     claim: FacilityClaim,
     check: FacilityClaimLiveCheck,
+    status: str = FacilityClaimLiveCheckStatuses.NOT_PASSED,
 ) -> None:
     '''
     Email the result of a check that a read has just settled as
-    NOT_PASSED, unless it has been emailed already. The check row is
-    read again under a lock for that decision, so this and the
-    pipeline's note (record_live_check_review) can never both send the
-    email for one check. Never raises: the claimant is shown the result
-    on the page either way.
+    `status`, unless it has been emailed already. That is NOT_PASSED
+    with its fixes, or UNAVAILABLE for a claim the pipeline held for a
+    reason there is no fix line for, which is emailed without one. The
+    check row is read again under a lock for that decision, so this and
+    the pipeline's note (record_live_check_review) can never both send
+    the email for one check. Never raises: the claimant is shown the
+    result on the page either way.
     '''
     try:
         with transaction.atomic():
@@ -275,10 +286,7 @@ def _email_not_passed(
                 .select_for_update()
                 .get(pk=check.pk)
             )
-            not_passed = (
-                locked.status == FacilityClaimLiveCheckStatuses.NOT_PASSED
-            )
-            if not_passed and locked.emailed_at is None:
+            if locked.status == status and locked.emailed_at is None:
                 _email_result(request, claim, locked, list(locked.fixes))
     except Exception:
         logger.exception(
@@ -419,8 +427,17 @@ def _resolve(
             _email_not_passed(request, claim, check)
         else:
             # Held for a reason there is no preset line for. Saying
-            # nothing specific is better than guessing.
+            # nothing specific is better than guessing. The claimant is
+            # still emailed that a person will review the claim, as
+            # they are when the pipeline's note settles the check
+            # (record_live_check_review).
             _finish(check, FacilityClaimLiveCheckStatuses.UNAVAILABLE)
+            _email_not_passed(
+                request,
+                claim,
+                check,
+                FacilityClaimLiveCheckStatuses.UNAVAILABLE,
+            )
     elif _timed_out(check):
         _finish(check, FacilityClaimLiveCheckStatuses.UNAVAILABLE)
 

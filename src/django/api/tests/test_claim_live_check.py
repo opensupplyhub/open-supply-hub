@@ -237,6 +237,24 @@ class ClaimLiveCheckFixesTest(SimpleTestCase):
 class ClaimLiveReviewTriggerTest(SimpleTestCase):
     '''The one call the app makes to the pipeline.'''
 
+    def setUp(self):
+        # The client is kept for the life of the process, so each test
+        # starts without one and leaves none behind.
+        patcher = patch.object(claim_live_review_trigger, '_client', None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    @override_settings(CLAIMS_LIVE_REVIEW_FUNCTION=FUNCTION)
+    @patch.object(claim_live_review_trigger, 'boto3')
+    def test_client_is_built_once_and_reused(self, boto3):
+        boto3.client.return_value.invoke.return_value = {'StatusCode': 202}
+
+        self.assertTrue(trigger_live_review(42, 7))
+        self.assertTrue(trigger_live_review(43, 8))
+
+        self.assertEqual(boto3.client.call_count, 1)
+        self.assertEqual(boto3.client.return_value.invoke.call_count, 2)
+
     @override_settings(CLAIMS_LIVE_REVIEW_FUNCTION=FUNCTION)
     @patch.object(claim_live_review_trigger, 'boto3')
     def test_accepted_invocation_is_asynchronous_and_carries_claim_id(
@@ -685,6 +703,23 @@ class ClaimLiveCheckFailOpenTest(ClaimLiveCheckTestBase):
 
         self.assertEqual(self.start()['status'], CHECKING)
         self.assertEqual(self.checks().count(), 2)
+
+    def test_failed_trigger_does_not_use_up_a_check(self):
+        self.trigger.return_value = False
+        for _ in range(MAX_LIVE_CHECKS_PER_CLAIM):
+            state = self.start()
+            self.assertEqual(state['status'], UNAVAILABLE)
+            self.assertEqual(
+                state['checks_left'], MAX_LIVE_CHECKS_PER_CLAIM
+            )
+        self.trigger.return_value = True
+
+        state = self.start()
+
+        self.assertEqual(state['status'], CHECKING)
+        self.assertEqual(
+            state['checks_left'], MAX_LIVE_CHECKS_PER_CLAIM - 1
+        )
 
     def test_unexpected_error_on_start_is_answered_as_unavailable(self):
         with patch(
@@ -1211,6 +1246,31 @@ class ClaimLiveCheckEmailTest(ClaimLiveCheckTestBase):
         self.assertEqual(self.poll()['status'], NOT_PASSED)
         self.claimant_edits()
         self.assertEqual(self.start()['status'], CHECKING)
+
+    def test_held_for_an_unknown_reason_settled_by_a_read_is_emailed_once(
+        self,
+    ):
+        self.start()
+        # As above, the note was not recorded when it was posted, so
+        # the claimant's next read settles the check.
+        self.post_review(
+            review_block(decision='NOT_VALIDATED', reasoning={})
+        )
+
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.poll()['status'], UNAVAILABLE)
+            self.poll()
+
+        self.assertEqual(len(mail.outbox), 1)
+        email = mail.outbox[0]
+        self.assertEqual(email.subject, NOT_PASSED_SUBJECT)
+        self.assertIn(
+            'A person will review your claim, which can take much '
+            'longer.',
+            email.body,
+        )
+        self.assertNotIn('Fix this:', email.body)
+        self.assertIsNotNone(self.checks().get().emailed_at)
 
     def test_check_whose_review_was_never_requested_sends_nothing(self):
         self.trigger.return_value = False
