@@ -151,7 +151,7 @@ class Migration(migrations.Migration):
     """
 
     dependencies = [
-        ('api', '0284_zone_set_last_upload_sha256'),
+        ('api', '0288_add_claim_status_detail_fields'),
     ]
 
     operations = [

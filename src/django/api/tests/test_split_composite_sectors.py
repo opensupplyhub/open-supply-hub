@@ -15,8 +15,11 @@ from django.test import TestCase
 from importlib import import_module
 
 
+# Tracks the migration's filename, which changes whenever the branch is
+# renumbered onto a newer main. A stale name here is a module-level
+# ImportError, so the whole file fails to load rather than one test.
 migration = import_module(
-    'api.migrations.0285_split_composite_sectors'
+    'api.migrations.0289_split_composite_sectors'
 )
 
 
