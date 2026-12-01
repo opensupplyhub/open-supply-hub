@@ -39,4 +39,47 @@ export const formatVerificationOptionLabel = (option, { context }) =>
         option.label
     );
 
+const positionOf = (items, item) =>
+    items && items.length
+        ? `${items.indexOf(item) + 1} of ${items.length}`
+        : '';
+
+/**
+ * What a screen reader is told as the focus moves through a
+ * verification dropdown (react-select's `ariaLiveMessages`). The tag is
+ * only drawn, so without this it is never read out. react-select
+ * replaces its whole focus message with `onFocus`, so this keeps the
+ * library's own wording (react-select 4) and adds the tag after the
+ * label of an option that has one.
+ */
+export const verificationAriaLiveMessages = Object.freeze({
+    onFocus: ({
+        context,
+        focused = {},
+        options,
+        label = '',
+        selectValue,
+        isDisabled,
+        isSelected,
+    }) => {
+        if (context === 'value' && selectValue) {
+            return `value ${label} focused, ${positionOf(
+                selectValue,
+                focused,
+            )}.`;
+        }
+        if (context === 'menu') {
+            const tag = focused.tag ? `, ${focused.tag},` : '';
+            const status = `${isSelected ? 'selected' : 'focused'}${
+                isDisabled ? ' disabled' : ''
+            }`;
+            return `option ${label}${tag} ${status}, ${positionOf(
+                options,
+                focused,
+            )}.`;
+        }
+        return '';
+    },
+});
+
 export default StyledVerificationOptionLabel;

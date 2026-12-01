@@ -27,7 +27,10 @@ import {
 import useVerificationMethodChange from './hooks';
 import { getSelectStyles } from '../../../../../util/util';
 import findSelectedOption from '../utils';
-import { formatVerificationOptionLabel } from '../../../Shared/VerificationOptionLabel/VerificationOptionLabel';
+import {
+    formatVerificationOptionLabel,
+    verificationAriaLiveMessages,
+} from '../../../Shared/VerificationOptionLabel/VerificationOptionLabel';
 import {
     facilityDetailsRoute,
     contributeProductionLocationRoute,
@@ -261,6 +264,7 @@ const BusinessStep = ({
                     aria-label="Company Address Verification"
                     options={COMPANY_ADDRESS_VERIFICATION_OPTIONS}
                     formatOptionLabel={formatVerificationOptionLabel}
+                    ariaLiveMessages={verificationAriaLiveMessages}
                     value={selectedVerificationMethod}
                     onChange={valueObject => {
                         handleChange(

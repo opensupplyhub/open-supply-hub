@@ -31,7 +31,10 @@ import DialogTooltip from '../../../../Contribute/DialogTooltip';
 import FormFieldTitle from '../../../Shared/FormFieldTitle/FormFieldTitle';
 import ImportantNote from '../../../Shared/ImportantNote/ImportantNote';
 import findSelectedOption from '../utils';
-import { formatVerificationOptionLabel } from '../../../Shared/VerificationOptionLabel/VerificationOptionLabel';
+import {
+    formatVerificationOptionLabel,
+    verificationAriaLiveMessages,
+} from '../../../Shared/VerificationOptionLabel/VerificationOptionLabel';
 import InputErrorText from '../../../../Contribute/InputErrorText';
 import ClaimLiveCheckFieldFixes from '../../../../ClaimLiveCheck/ClaimLiveCheckFieldFixes';
 import { selectStyles } from '../../styles';
@@ -232,6 +235,7 @@ const ContactInfoStep = ({
                         label={null}
                         options={EMPLOYMENT_VERIFICATION_OPTIONS}
                         formatOptionLabel={formatVerificationOptionLabel}
+                        ariaLiveMessages={verificationAriaLiveMessages}
                         onBlur={() =>
                             handleBlur('claimantEmploymentVerificationMethod')
                         }
