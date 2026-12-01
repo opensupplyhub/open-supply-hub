@@ -157,12 +157,16 @@ const useInteractiveTooltip = ({
         document.addEventListener('touchstart', handlePressStart);
         document.addEventListener('mouseup', handlePressEnd);
         document.addEventListener('touchend', handlePressEnd);
+        // A touch the browser takes over (a scroll, say) ends in
+        // touchcancel, not touchend.
+        document.addEventListener('touchcancel', handlePressEnd);
         return () => {
             document.removeEventListener('keydown', handleKeyDown);
             document.removeEventListener('mousedown', handlePressStart);
             document.removeEventListener('touchstart', handlePressStart);
             document.removeEventListener('mouseup', handlePressEnd);
             document.removeEventListener('touchend', handlePressEnd);
+            document.removeEventListener('touchcancel', handlePressEnd);
             pressInPopperRef.current = false;
         };
     }, [open, popperId, triggerRef, closeNow, isInPopper]);

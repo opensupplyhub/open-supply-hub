@@ -328,6 +328,21 @@ describe('BetaChipWithWhyBetaTooltip component (OSDEV-3940)', () => {
         expect(tooltip()).toBeInTheDocument();
     });
 
+    test('a cancelled touch inside the tooltip no longer holds it open', () => {
+        renderWithProviders(<BetaChipWithWhyBetaTooltip />);
+
+        chip().focus();
+        fireEvent.click(chip());
+
+        // The browser took the touch over (a scroll): touchcancel, never
+        // touchend. The press is over, so a blur afterwards closes.
+        fireEvent.touchStart(suggestionsLink());
+        fireEvent.touchCancel(suggestionsLink());
+        fireEvent.blur(chip(), { relatedTarget: null });
+        advance(LEAVE_TRIGGER_DELAY_MS + EXIT_MS);
+        expect(tooltip()).not.toBeInTheDocument();
+    });
+
     test("a press on the tooltip's padding, outside the text, keeps it open", () => {
         renderWithProviders(<BetaChipWithWhyBetaTooltip />);
 
