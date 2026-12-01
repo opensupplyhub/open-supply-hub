@@ -89,9 +89,8 @@ LATE_RESULT_WINDOW = timedelta(hours=24)
 # OSDEV-3911: the note the pipeline posts when a live check ends
 # without a result (it skipped the claim, the review failed, or it
 # validated the claim but did not approve it). It has its own marker
-# line, so it is never read as a review. The writer is
-# build_live_check_status_note in the pipeline's app_moderate_claim.py;
-# change the two together.
+# line, so it is never read as a review. The pipeline writes these
+# values; change the two together.
 LIVE_CHECK_STATUS_MARKER = '--- live check status, do not edit ---'
 LIVE_CHECK_STATUS_KIND = 'live_check_status'
 LIVE_CHECK_STATUS_VERSION = 1
@@ -146,16 +145,20 @@ def _checks_left(claim: FacilityClaim) -> int:
         .filter(claim=claim)
         .values_list('review_requested', 'no_result_reason')
     )
-    if len(checks) >= MAX_LIVE_CHECK_ATTEMPTS:
+    reasons = [
+        reason for was_requested, reason in checks if was_requested
+    ]
+    # Only checks that reached the pipeline are bounded here. A run of
+    # sends that failed on our side must not zero the claimant out for
+    # good, for the same reason it does not spend a check below. That
+    # leaves the rows of failed sends unbounded: each is one short
+    # request that started nothing.
+    if len(reasons) >= MAX_LIVE_CHECK_ATTEMPTS:
         return 0
-    # Two kinds of check do not use up one of the claimant's checks:
-    # one whose review could not be requested (see request_review),
-    # which never reached the pipeline, and one the pipeline ended
-    # without reviewing the claim. A fault on our side must not spend
-    # them. MAX_LIVE_CHECK_ATTEMPTS above still bounds both.
+    # A check the pipeline ended without reviewing the claim does not
+    # use up one of the claimant's checks.
     used = sum(
-        1 for requested, reason in checks
-        if requested and reason not in NOT_REVIEWED_REASONS
+        1 for reason in reasons if reason not in NOT_REVIEWED_REASONS
     )
     return max(0, MAX_LIVE_CHECKS_PER_CLAIM - used)
 
@@ -217,9 +220,17 @@ def _finish(
     status: str,
     fixes: Optional[List[str]] = None,
 ) -> None:
+    # A check settled here has a result, or has stopped waiting for
+    # one, so any "no result" recorded for it earlier no longer
+    # describes it. Left in place, a check that later got a real review
+    # would still be answered with no_result and would not count as
+    # used.
     check.status = status
     check.fixes = fixes or []
-    check.save(update_fields=['status', 'fixes', 'updated_at'])
+    check.no_result_reason = ''
+    check.save(update_fields=[
+        'status', 'fixes', 'no_result_reason', 'updated_at',
+    ])
 
 
 def _timed_out(check: FacilityClaimLiveCheck) -> bool:
@@ -511,7 +522,9 @@ def _record_no_result(
     reads the answer on its next poll and tells the claimant a person
     will review the claim. A check the page had already given up on was
     answered "we will email you the result", so that claimant is
-    emailed that a person will review the claim.
+    emailed that a person will review the claim. So is one still
+    waiting after the page's minute is up, which is a page that was
+    closed.
 
     Left alone: a check that is not the claim's newest (the claimant
     has moved on), one that already has a result, a reason or an email,
@@ -547,7 +560,11 @@ def _record_no_result(
             check.id,
             check.no_result_reason,
         )
-        if gave_up:
+        # A page that closed before its minute was up never said it
+        # gave up, so the check is still waiting. Past the minute it is
+        # treated as one that did, and the claimant is emailed rather
+        # than left with nothing.
+        if gave_up or _timed_out(check):
             _email_result(request, claim, check, [], no_result=True)
 
 

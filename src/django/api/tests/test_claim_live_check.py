@@ -1800,6 +1800,52 @@ class ClaimLiveCheckNoResultTest(ClaimLiveCheckTestBase):
         self.assertEqual(1, len(mail.outbox))
         self.assertEqual(NOT_PASSED_SUBJECT, mail.outbox[0].subject)
 
+    def test_review_after_a_no_result_replaces_it_and_uses_a_check(self):
+        self.start()
+        self.pipeline_posts(status_note(self.check().id))
+        self.assertEqual(
+            MAX_LIVE_CHECKS_PER_CLAIM, self.poll()['checks_left']
+        )
+
+        self.pipeline_posts(review_note(review_block([CHECK_ADDRESS])))
+
+        state = self.poll()
+        self.assertEqual(NOT_PASSED, state['status'])
+        self.assertNotIn('no_result', state)
+        self.assertEqual(
+            MAX_LIVE_CHECKS_PER_CLAIM - 1, state['checks_left']
+        )
+        self.assertEqual('', self.check().no_result_reason)
+
+    def test_closed_page_past_its_minute_is_emailed_the_no_result(self):
+        # The page was closed, so it never said it gave up and the
+        # check is still waiting when the note arrives.
+        self.start()
+        self.age_checks(LIVE_CHECK_TIMEOUT_SECONDS)
+
+        self.pipeline_posts(status_note(self.check().id))
+
+        self.assertEqual(1, len(mail.outbox))
+        email = mail.outbox[0]
+        self.assertEqual(NO_RESULT_SUBJECT, email.subject)
+        html = email.alternatives[0][0]
+        self.assertIn(NO_RESULT_SUBJECT, html)
+        self.assertNotIn('needs one more step', html)
+        self.assertIsNotNone(self.check().emailed_at)
+
+    def test_failed_sends_are_not_capped_with_the_attempts(self):
+        self.trigger.return_value = False
+        for _ in range(MAX_LIVE_CHECK_ATTEMPTS):
+            self.assertEqual(UNAVAILABLE, self.start()['status'])
+        self.trigger.return_value = True
+
+        state = self.start()
+
+        self.assertEqual(CHECKING, state['status'])
+        self.assertEqual(
+            MAX_LIVE_CHECKS_PER_CLAIM - 1, state['checks_left']
+        )
+
     def test_status_note_is_not_recorded_as_an_ai_decision(self):
         self.start()
 
