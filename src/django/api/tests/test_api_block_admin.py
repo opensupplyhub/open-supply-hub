@@ -92,6 +92,26 @@ class ApiBlockAdminTest(TestCase):
         # ApiLimit, so the form has to say the limit comes first.
         self.assertContains(response, 'Add the API limit first')
 
+    def test_change_view_warns_that_deleting_the_block_does_not_hold(self):
+        response = self.client.get(
+            reverse('admin:api_apiblock_change', args=[self.api_block.pk])
+        )
+
+        # Deleting is offered per-object and as a bulk action, but the
+        # sweep creates a fresh block, so the warning has to cover it.
+        self.assertContains(response, 'neither is deleting the block')
+
+    def test_limit_override_fields_use_the_moderator_vocabulary(self):
+        response = self.client.get(
+            reverse('admin:api_apiblock_change', args=[self.api_block.pk])
+        )
+
+        self.assertContains(response, 'Override limit')
+        self.assertContains(response, 'Override set by')
+        self.assertContains(response, 'Reason for override')
+        # The grace_* naming is an implementation detail of the columns.
+        self.assertNotContains(response, 'set the grace_limit')
+
     def test_contributor_is_read_only_on_an_existing_block(self):
         model_admin = admin_site._registry[ApiBlock]
 

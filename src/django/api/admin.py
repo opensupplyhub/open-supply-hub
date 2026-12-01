@@ -601,6 +601,29 @@ class ApiLimitAdmin(admin.ModelAdmin):
             return []
 
 
+class ApiBlockAdminForm(forms.ModelForm):
+    """Moderator-facing labels for the limit override fields.
+
+    The columns are named grace_* and are read by limits.py and
+    ApiBlockSerializer, so they are relabelled on the form rather than
+    renamed (OSDEV-3368).
+    """
+
+    class Meta:
+        model = models.ApiBlock
+        fields = '__all__'
+        labels = {
+            'grace_limit': 'Override limit',
+            'grace_reason': 'Reason for override',
+        }
+        help_texts = {
+            'grace_limit': (
+                'An ad-hoc increase in the limit, for this block only.'
+            ),
+            'grace_reason': 'Why the override was granted.',
+        }
+
+
 class ApiBlockAdmin(SimpleHistoryAdmin):
     """Admin for API blocks.
 
@@ -608,6 +631,7 @@ class ApiBlockAdmin(SimpleHistoryAdmin):
     times out when fetching every block (OSDEV-961), so a moderator had
     no practical way to see why a contributor was blocked or to clear it.
     """
+    form = ApiBlockAdminForm
     autocomplete_fields = ('contributor', )
     list_display = ('contributor', 'active', 'until', 'limit', 'actual',
                     'grace_limit', 'created_at')
@@ -619,17 +643,20 @@ class ApiBlockAdmin(SimpleHistoryAdmin):
         (None, {
             'fields': ('contributor', 'active', 'until', 'limit', 'actual'),
             'description': (
-                'Unticking <b>active</b> on its own is usually not enough. '
-                'If the contributor has no API limit, the hourly '
-                '<code>check_api_limits</code> job re-blocks them, because '
-                'deleting an API limit is the documented way to switch API '
-                'access off. Add the API limit first, then clear the block.'
+                'Unticking <b>active</b> on its own is usually not enough, '
+                'and neither is deleting the block. If the contributor has '
+                'no API limit, the hourly <code>check_api_limits</code> job '
+                're-blocks them, reactivating this row or creating a new one '
+                'if it was deleted, because deleting an API limit is the '
+                'documented way to switch API access off. Add the API limit '
+                'first, then clear the block.'
             ),
         }),
         ('Limit override', {
-            'fields': ('grace_limit', 'grace_created_by', 'grace_reason'),
+            'fields': ('grace_limit', 'override_set_by', 'grace_reason'),
             'description': (
-                'An ad-hoc increase in the limit. Set above both '
+                'Raises the ceiling for this block alone, without granting '
+                'an API limit. Set the override limit above both '
                 '<b>limit</b> and <b>actual</b> to stop the hourly job '
                 're-activating this block.'
             ),
@@ -639,11 +666,16 @@ class ApiBlockAdmin(SimpleHistoryAdmin):
         }),
     )
 
+    def override_set_by(self, obj):
+        return obj.grace_created_by
+    override_set_by.short_description = 'Override set by'
+
     def get_readonly_fields(self, request, obj=None):
-        # grace_created_by is stamped in save_model. The model declares it
-        # null but not blank, so leaving it editable would make the admin
-        # form demand a user before a block could be saved at all.
-        readonly = ['created_at', 'updated_at', 'grace_created_by']
+        # override_set_by displays grace_created_by, which save_model
+        # stamps. The model declares that column null but not blank, so
+        # an editable field would demand a user before a block could be
+        # saved at all.
+        readonly = ['created_at', 'updated_at', 'override_set_by']
         if obj:
             readonly.append('contributor')
         return readonly
