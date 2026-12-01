@@ -1,5 +1,8 @@
+from unittest.mock import MagicMock
+
 from api.management.commands.direct_data_load import (
     CORE_COLUMNS,
+    _report_row_error,
     build_column_range,
     build_partner_field_raw_data,
     validate_partner_field_columns,
@@ -218,6 +221,41 @@ class DirectDataLoadPartnerFieldsTest(TestCase):
             )
         )
 
+    def test_an_ambiguous_column_resolves_as_in_the_sheet_upload(self):
+        # 'audit_score' matches two fields: the string field of that
+        # name, and property 'score' of the object field 'audit'. The
+        # first match wins, so the two upload routes only agree while
+        # both order fields by name descending.
+        for partner_field in (
+            PartnerField.objects.get_all_including_inactive().create(
+                name='audit',
+                type=PartnerField.OBJECT,
+                json_schema={
+                    'type': 'object',
+                    'properties': {'score': {'type': 'string'}},
+                },
+                active=True,
+            ),
+            PartnerField.objects.get_all_including_inactive().create(
+                name='audit_score',
+                type=PartnerField.STRING,
+                active=True,
+            ),
+        ):
+            self.contributor.partner_fields.add(partner_field)
+
+        ordered = list(
+            self.contributor.all_partner_fields_including_inactive
+            .order_by('-name')
+        )
+
+        self.assertEqual(
+            build_partner_field_raw_data(
+                {'audit_score': 'gold'}, ['audit_score'], ordered
+            ),
+            {'audit_score': 'gold'},
+        )
+
 
 class DirectDataLoadColumnRangeTest(TestCase):
     """The A1 range the command reads from the sheet.
@@ -244,3 +282,52 @@ class DirectDataLoadColumnRangeTest(TestCase):
             build_column_range('Sheet1', ['os_id'], 2, 2),
             'Sheet1!A2:A2',
         )
+
+
+class DirectDataLoadRowErrorTest(TestCase):
+    """Reporting a row-level error back into the sheet.
+
+    Reporting exists so one bad row costs only itself. Anything here
+    that raises would defeat that and stop the load partway, with the
+    earlier rows already approved.
+    """
+
+    COLUMNS = ['os_id', 'name', 'error']
+
+    def __report(self, service, columns=None):
+        return _report_row_error(
+            service=service,
+            spreadsheet_id='sheet-id',
+            tab_id=0,
+            row_idx=5,
+            columns=self.COLUMNS if columns is None else columns,
+            errors={'detail': 'Invalid partner field value.'},
+        )
+
+    def __highlight_end(self, service):
+        request = service.spreadsheets().batchUpdate.call_args
+        requests = request.kwargs['body']['requests']
+        return requests[0]['repeatCell']['range']['endColumnIndex']
+
+    def test_the_highlight_stops_at_the_last_supplied_column(self):
+        # Reaching past it exceeds the grid on a sheet trimmed to
+        # exactly these columns, and Sheets rejects the whole batch,
+        # taking the error cell with it.
+        service = MagicMock()
+
+        self.assertTrue(self.__report(service))
+        self.assertEqual(self.__highlight_end(service), len(self.COLUMNS))
+
+    def test_a_sheets_failure_does_not_escape(self):
+        service = MagicMock()
+        service.spreadsheets().batchUpdate.side_effect = Exception(
+            'exceeds grid limits'
+        )
+
+        self.assertFalse(self.__report(service))
+
+    def test_a_sheet_without_an_error_column_is_not_marked(self):
+        service = MagicMock()
+
+        self.assertFalse(self.__report(service, columns=['os_id', 'name']))
+        service.spreadsheets().batchUpdate.assert_not_called()

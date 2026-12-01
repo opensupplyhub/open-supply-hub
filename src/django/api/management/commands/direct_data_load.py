@@ -281,8 +281,14 @@ class Command(BaseCommand):
         partner_field_columns = [
             col for col in columns if col not in CORE_COLUMNS
         ]
+        # Ordered by name descending, as the sheet upload orders them:
+        # one column can match two fields (a string field 'audit_score'
+        # and property 'score' of an object field 'audit'), and the
+        # first match wins. Without an order the database picks, and
+        # the two routes could map the same column to different fields.
         contributor_partner_fields = list(
             contributor.all_partner_fields_including_inactive
+            .order_by("-name")
         )
 
         if partner_field_columns:
@@ -520,7 +526,7 @@ class Command(BaseCommand):
                     spreadsheet_id=sheet_id,
                     tab_id=options["tab_id"],
                     row_index=row_idx - 1,
-                    num_columns=len(columns) + 1,
+                    num_columns=len(columns),
                     col_index=columns.index("error"),
                     message="",
                 )
@@ -603,8 +609,14 @@ def _report_row_error(
         errors):
     """Log a row-level error and mark that row red in the sheet.
 
-    Returns False when the sheet carries no 'error' column to write to,
-    so a bad row still costs only itself rather than the whole load.
+    The log is written first and unconditionally, because marking the
+    sheet is the part that can fail: a row still costs only itself
+    rather than the whole load, which is the point of reporting it
+    here instead of letting the error escape.
+
+    Returns False when the row could not be marked, either because the
+    sheet carries no 'error' column to write to or because the Sheets
+    API rejected the update.
     """
     message = json.dumps(errors)
     logger.error(f"Error in row '{row_idx}': '{message}'")
@@ -612,22 +624,32 @@ def _report_row_error(
     if "error" not in columns:
         return False
 
-    _mark_row(
-        service=service,
-        spreadsheet_id=spreadsheet_id,
-        tab_id=tab_id,
-        row_index=row_idx - 1,
-        num_columns=len(columns) + 1,
-        col_index=columns.index("error"),
-        message=message,
-        format={
-            "backgroundColor": {
-                "red": 1.0,
-                "green": 0.8,
-                "blue": 0.8,
+    try:
+        _mark_row(
+            service=service,
+            spreadsheet_id=spreadsheet_id,
+            tab_id=tab_id,
+            row_index=row_idx - 1,
+            # The highlight ends at the last supplied column. Reaching
+            # past it would exceed the grid on a sheet trimmed to
+            # exactly these columns, and the Sheets API rejects the
+            # whole batch, losing the error cell with it.
+            num_columns=len(columns),
+            col_index=columns.index("error"),
+            message=message,
+            format={
+                "backgroundColor": {
+                    "red": 1.0,
+                    "green": 0.8,
+                    "blue": 0.8,
+                },
             },
-        },
-    )
+        )
+    except Exception as error:
+        logger.error(
+            f"Could not mark row '{row_idx}' in the sheet: '{error}'"
+        )
+        return False
 
     return True
 
