@@ -623,25 +623,18 @@ class ApiBlockAdmin(SimpleHistoryAdmin):
     fieldsets = (
         (None, {
             'fields': ('contributor', 'api_limit', 'active', 'until',
-                       'limit', 'actual'),
-            'description': (
-                'Unticking <b>active</b> on its own is usually not enough, '
-                'and neither is deleting the block. If the contributor has '
-                'no API limit, the hourly <code>check_api_limits</code> job '
-                're-blocks them, reactivating this row or creating a new one '
-                'if it was deleted, because deleting an API limit is the '
-                'documented way to switch API access off. Add the API limit '
-                'first, then clear the block.'
-            ),
+                       'limit_when_blocked', 'calls_made'),
+            'description': '',
         }),
         ('Limit override', {
             'fields': ('override_limit', 'override_set_by',
                        'override_reason'),
             'description': (
-                'Shown for reference only. An override raises the ceiling '
-                'for this block alone and lapses with it, so it postpones a '
-                'block rather than resolving one. Grant an API limit '
-                'instead; overrides are still set through the dashboard.'
+                'An override is a temporary pass. It expires, and then '
+                'the contributor is blocked again, so it is not a way to '
+                'unblock anyone. Give them an API limit instead. Shown '
+                'here so you can see one was granted; overrides are still '
+                'granted from the dashboard.'
             ),
         }),
         ('Timestamps', {
@@ -666,26 +659,89 @@ class ApiBlockAdmin(SimpleHistoryAdmin):
         return obj.grace_reason
     override_reason.short_description = 'Reason for override'
 
-    def api_limit(self, obj):
-        """Report the API limit, because its absence is what blocks.
+    def limit_when_blocked(self, obj):
+        return obj.limit
+    limit_when_blocked.short_description = 'Limit when blocked'
+
+    def calls_made(self, obj):
+        return obj.actual
+    calls_made.short_description = 'Calls made'
+
+    def __contributor_api_limit(self, obj):
+        """The contributor's live allowance, or None.
 
         A contributor with no ApiLimit row takes the free path in
         check_contributor_api_limit, which carries no threshold and
         blocks on the first successful call. A blank renewal period
-        takes the same path, whatever the limit says.
+        takes the same path, whatever the limit says, so it is
+        reported as no usable limit too.
         """
         if obj is None or obj.contributor_id is None:
-            return '-'
+            return None
 
-        api_limit = models.ApiLimit.objects.filter(
+        return models.ApiLimit.objects.filter(
             contributor_id=obj.contributor_id
         ).first()
 
+    def get_fieldsets(self, request, obj=None):
+        # The instruction has to match the block in front of the
+        # moderator: telling someone to grant a limit they already have
+        # is why the static wording did not survive first contact.
+        fieldsets = [(name, dict(options)) for name, options in
+                     self.fieldsets]
+        fieldsets[0][1]['description'] = self.__next_step(obj)
+
+        if obj is None:
+            # Nothing to report or snapshot yet, and limit and actual
+            # are NOT NULL, so the add form needs them editable.
+            fieldsets[0][1]['fields'] = (
+                'contributor', 'active', 'until', 'limit', 'actual'
+            )
+
+        return fieldsets
+
+    def __next_step(self, obj):
+        if obj is None or obj.pk is None:
+            return ''
+
+        api_limit = self.__contributor_api_limit(obj)
+        tail = (
+            'Unticking Active on its own will not work, and neither '
+            'will deleting this block: an hourly job puts it straight '
+            'back.'
+        )
+
+        if api_limit is None or not api_limit.renewal_period:
+            return mark_safe(
+                '<b>To unblock this contributor: give them an API '
+                f'limit, then untick Active.</b><br>{tail}'
+            )
+
+        if api_limit.period_limit == 0:
+            return mark_safe(
+                '<b>Nothing to do here.</b><br>This contributor is '
+                'already unlimited, so the hourly job clears this '
+                'block on its own.'
+            )
+
+        return mark_safe(
+            '<b>To unblock this contributor: raise their API limit, '
+            'then untick Active.</b><br>They already have a limit and '
+            f'were blocked for going over it. {tail}'
+        )
+
+    def api_limit(self, obj):
+        """Report the API limit, because its absence is what blocks."""
+        if obj is None or obj.contributor_id is None:
+            return '-'
+
+        api_limit = self.__contributor_api_limit(obj)
+
         if api_limit is None:
             return format_html(
-                '<b>None.</b> This contributor is re-blocked on their '
-                'first successful call until one exists. '
-                '<a href="{}?contributor={}">Add an API limit</a>.',
+                '<b>None - this is why they are blocked.</b> '
+                '<a href="{}?contributor={}">Give them an API limit</a>, '
+                'then untick Active below.',
                 reverse('admin:api_apilimit_add'),
                 obj.contributor_id,
             )
@@ -694,23 +750,34 @@ class ApiBlockAdmin(SimpleHistoryAdmin):
 
         if not api_limit.renewal_period:
             return format_html(
-                '<a href="{}">{}</a> with <b>no renewal period</b>, which '
-                'is read as no limit at all and still blocks.',
-                url,
+                '<b>{}, but with no renewal period - this is why they are '
+                'still blocked.</b> A limit with no renewal period does '
+                'not count. <a href="{}">Set its renewal period</a>, then '
+                'untick Active below.',
                 api_limit.period_limit,
+                url,
+            )
+
+        if api_limit.period_limit == 0:
+            return format_html(
+                '<a href="{}">Unlimited</a> (a limit of 0 means no cap)',
+                url,
             )
 
         return format_html(
-            '<a href="{}">{} per {}</a>{}',
+            '<a href="{}">{} calls per {}</a>',
             url,
             api_limit.period_limit,
-            api_limit.renewal_period,
-            ' - 0 means exempt' if api_limit.period_limit == 0 else '',
+            api_limit.renewal_period.lower(),
         )
     api_limit.short_description = 'API limit'
 
     def get_readonly_fields(self, request, obj=None):
+        # limit and actual record why this block fired and are rewritten
+        # by the hourly job on every run, so editing them achieves
+        # nothing and only invites confusion with the API limit above.
         readonly = ['created_at', 'updated_at', 'api_limit',
+                    'limit_when_blocked', 'calls_made',
                     'override_limit', 'override_set_by', 'override_reason']
         if obj:
             readonly.append('contributor')

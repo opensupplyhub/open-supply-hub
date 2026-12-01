@@ -89,8 +89,11 @@ class ApiBlockAdminTest(TestCase):
 
         self.assertEqual(response.status_code, 200)
         # The hourly sweep re-blocks a contributor that still has no
-        # ApiLimit, so the form has to say the limit comes first.
-        self.assertContains(response, 'Add the API limit first')
+        # ApiLimit, so the page leads with the step that comes first.
+        self.assertContains(
+            response,
+            'give them an API limit, then untick Active',
+        )
 
     def test_change_view_warns_that_deleting_the_block_does_not_hold(self):
         response = self.client.get(
@@ -99,7 +102,8 @@ class ApiBlockAdminTest(TestCase):
 
         # Deleting is offered per-object and as a bulk action, but the
         # sweep creates a fresh block, so the warning has to cover it.
-        self.assertContains(response, 'neither is deleting the block')
+        self.assertContains(response, 'neither')
+        self.assertContains(response, 'deleting this block')
 
     def test_limit_override_fields_use_the_moderator_vocabulary(self):
         response = self.client.get(
@@ -191,19 +195,20 @@ class ApiBlockAdminTest(TestCase):
             reverse('admin:api_apiblock_change', args=[self.api_block.pk])
         )
 
-    def test_the_page_says_when_the_contributor_has_no_api_limit(self):
-        # The absence of an ApiLimit is what causes the block: that
-        # contributor takes the free path, which has no threshold and
-        # blocks on the first successful call.
+    def test_the_page_says_a_missing_api_limit_is_the_cause(self):
+        # The absence of an ApiLimit is what causes the block, so the
+        # page names it as the cause and gives the next step, rather
+        # than describing how the sweep works.
         response = self.__change_page()
 
-        self.assertContains(response, 'first successful call')
+        self.assertContains(response, 'this is why they are blocked')
+        self.assertContains(response, 'Give them an API limit')
         self.assertContains(response, reverse('admin:api_apilimit_add'))
 
     def test_the_page_links_an_api_limit_that_exists(self):
         api_limit = ApiLimit.objects.create(
             contributor=self.contributor,
-            period_limit=0,
+            period_limit=2500,
             renewal_period=ApiLimit.MONTHLY,
         )
 
@@ -213,14 +218,61 @@ class ApiBlockAdminTest(TestCase):
             response,
             reverse('admin:api_apilimit_change', args=[api_limit.pk]),
         )
-        # 0 reads as "no calls allowed" but actually means exempt.
-        self.assertContains(response, '0 means exempt')
-        self.assertNotContains(response, 'first successful call')
+        self.assertContains(response, '2500 calls per monthly')
+        self.assertNotContains(response, 'this is why they are blocked')
+
+    def test_a_limit_of_zero_is_shown_as_unlimited(self):
+        # 0 reads as "no calls allowed" and means the opposite, so the
+        # page states the meaning rather than the number.
+        ApiLimit.objects.create(
+            contributor=self.contributor,
+            period_limit=0,
+            renewal_period=ApiLimit.MONTHLY,
+        )
+
+        response = self.__change_page()
+
+        self.assertContains(response, 'Unlimited')
+        self.assertNotContains(response, 'this is why they are blocked')
+
+    def test_the_next_step_is_raising_a_limit_they_already_have(self):
+        # Telling a moderator to grant a limit the contributor already
+        # has is what made the static wording unfollowable.
+        ApiLimit.objects.create(
+            contributor=self.contributor,
+            period_limit=2500,
+            renewal_period=ApiLimit.MONTHLY,
+        )
+
+        response = self.__change_page()
+
+        self.assertContains(response, 'raise their API limit')
+        self.assertNotContains(response, 'give them an API limit')
+
+    def test_an_unlimited_contributor_needs_no_action(self):
+        ApiLimit.objects.create(
+            contributor=self.contributor,
+            period_limit=0,
+            renewal_period=ApiLimit.MONTHLY,
+        )
+
+        response = self.__change_page()
+
+        self.assertContains(response, 'Nothing to do here')
+
+    def test_the_add_form_keeps_the_snapshot_fields_editable(self):
+        # limit and actual are NOT NULL, so a read-only add form could
+        # not save at all.
+        response = self.client.get(reverse('admin:api_apiblock_add'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'name="limit"')
+        self.assertContains(response, 'name="actual"')
 
     def test_the_page_calls_out_a_blank_renewal_period(self):
-        # check_contributor_api_limit tests the renewal period before
-        # the limit, so a blank one takes the free path and blocks
-        # however large the limit is.
+        # The renewal period is tested before the limit, so a blank one
+        # blocks however large the limit is. That looks like a working
+        # limit, so the page has to name it as the cause.
         ApiLimit.objects.create(
             contributor=self.contributor,
             period_limit=10000,
@@ -230,3 +282,4 @@ class ApiBlockAdminTest(TestCase):
         response = self.__change_page()
 
         self.assertContains(response, 'no renewal period')
+        self.assertContains(response, 'this is why they are still blocked')
