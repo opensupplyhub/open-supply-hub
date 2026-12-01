@@ -1,6 +1,8 @@
 from api.management.commands.direct_data_load import (
     CORE_COLUMNS,
+    build_column_range,
     build_partner_field_raw_data,
+    validate_partner_field_columns,
 )
 from api.models import Contributor, User
 from api.models.partner_field import PartnerField
@@ -161,3 +163,84 @@ class DirectDataLoadPartnerFieldsTest(TestCase):
         partner_columns = [c for c in columns if c not in CORE_COLUMNS]
 
         self.assertEqual(partner_columns, ['gleif_lei_site_lei'])
+
+    def test_a_bad_cell_raises_so_the_row_can_be_reported(self):
+        # The command catches this and marks the row rather than
+        # stopping the load, so the contract has to be a ValueError
+        # that names the offending column.
+        self.contributor.partner_fields.add(
+            PartnerField.objects.get_all_including_inactive().create(
+                name='site_headcount',
+                type=PartnerField.INT,
+                active=True,
+            )
+        )
+
+        with self.assertRaises(ValueError) as raised:
+            build_partner_field_raw_data(
+                {'site_headcount': 'not a number'},
+                ['site_headcount'],
+                self.__fields(),
+            )
+
+        self.assertIn('site_headcount', str(raised.exception))
+
+    def test_a_partner_field_may_not_shadow_a_core_raw_data_key(self):
+        # raw_data['source'] is set to the API source before partner
+        # values are merged. A field named 'source' would replace it
+        # and every one of its rows would fail validation, so the
+        # column is rejected before any row is processed.
+        self.contributor.partner_fields.add(
+            PartnerField.objects.get_all_including_inactive().create(
+                name='source',
+                type=PartnerField.STRING,
+                active=True,
+            )
+        )
+
+        with self.assertRaises(ValueError) as raised:
+            validate_partner_field_columns(['source'], self.__fields())
+
+        self.assertIn('source', str(raised.exception))
+
+    def test_an_unmatched_column_is_still_rejected(self):
+        with self.assertRaises(ValueError) as raised:
+            validate_partner_field_columns(
+                ['not_a_partner_field'], self.__fields()
+            )
+
+        self.assertIn('not_a_partner_field', str(raised.exception))
+
+    def test_valid_partner_columns_pass_validation(self):
+        self.assertIsNone(
+            validate_partner_field_columns(
+                ['gleif_lei_site_lei'], self.__fields()
+            )
+        )
+
+
+class DirectDataLoadColumnRangeTest(TestCase):
+    """The A1 range the command reads from the sheet.
+
+    Column letters are base-26. Truncating them at Z meant a sheet with
+    more than 26 columns was read only as far as Z, and the remaining
+    columns arrived empty with no error.
+    """
+
+    def test_range_covers_a_sheet_no_wider_than_z(self):
+        self.assertEqual(
+            build_column_range('Sheet1', ['col'] * 14, 2, 500),
+            'Sheet1!A2:N500',
+        )
+
+    def test_range_covers_a_sheet_wider_than_z(self):
+        self.assertEqual(
+            build_column_range('Sheet1', ['col'] * 30, 2, 500),
+            'Sheet1!A2:AD500',
+        )
+
+    def test_range_covers_a_single_column(self):
+        self.assertEqual(
+            build_column_range('Sheet1', ['os_id'], 2, 2),
+            'Sheet1!A2:A2',
+        )

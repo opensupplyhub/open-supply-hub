@@ -21,8 +21,8 @@ from api.moderation_event_actions.approval.update_production_location \
     import UpdateProductionLocation
 from api.partner_data_file_upload.parsing.parser \
     import PartnerFieldSheetParser
+from api.partner_data_file_upload.sheets.client import GoogleSheetClient
 from django.db import transaction
-import string
 import secrets
 
 
@@ -60,6 +60,62 @@ CORE_COLUMNS = frozenset({
     "parent_company_os_id",
     "error",
 })
+
+# Keys this command writes into raw_data itself. A partner field with
+# one of these names would overwrite the value the command just set, so
+# the column is rejected up front rather than silently winning.
+RESERVED_RAW_DATA_KEYS = frozenset({
+    "source",
+    "rba_id",
+    "name",
+    "address",
+    "country",
+    "coordinates",
+    "sector",
+    "location_type",
+    "processing_type",
+    "product_type",
+    "parent_company_os_id",
+})
+
+
+def build_column_range(sheet_name, columns, start_row, end_row):
+    """Return the A1 range covering every column of the sheet.
+
+    Column letters are base-26, so a sheet wider than Z still reads
+    every column instead of stopping at the 26th.
+    """
+    first_column = GoogleSheetClient.column_letter(0)
+    last_column = GoogleSheetClient.column_letter(len(columns) - 1)
+
+    return f"{sheet_name}!{first_column}{start_row}:{last_column}{end_row}"
+
+
+def validate_partner_field_columns(partner_field_columns, fields):
+    """Raise if a partner column cannot be loaded from the sheet."""
+    unmatched = []
+    reserved = set()
+
+    for column in partner_field_columns:
+        mapping = PartnerFieldSheetParser.match_column(column, fields)
+
+        if mapping is None:
+            unmatched.append(column)
+        elif mapping.partner_field.name in RESERVED_RAW_DATA_KEYS:
+            reserved.add(mapping.partner_field.name)
+
+    if unmatched:
+        raise ValueError(
+            "Unknown columns, or columns the contributor is not "
+            f"authorized to write: {','.join(sorted(unmatched))}"
+        )
+
+    if reserved:
+        raise ValueError(
+            "Partner field(s) would overwrite data this command sets "
+            "itself and cannot be loaded from a sheet: "
+            f"{','.join(sorted(reserved))}"
+        )
 
 
 def build_partner_field_raw_data(record, partner_field_columns, fields):
@@ -230,18 +286,9 @@ class Command(BaseCommand):
         )
 
         if partner_field_columns:
-            unmatched = [
-                col for col in partner_field_columns
-                if PartnerFieldSheetParser.match_column(
-                    col, contributor_partner_fields
-                ) is None
-            ]
-
-            if unmatched:
-                raise ValueError(
-                    "Unknown columns, or columns the contributor is not "
-                    f"authorized to write: {','.join(sorted(unmatched))}"
-                )
+            validate_partner_field_columns(
+                partner_field_columns, contributor_partner_fields
+            )
 
             logger.info(
                 f"Partner field columns: '{','.join(partner_field_columns)}'"
@@ -274,11 +321,12 @@ class Command(BaseCommand):
         )
 
         logger.info("Built Google Sheets service")
-        col_names = [col_name.upper() for col_name in list(
-            string.ascii_uppercase[:len(columns)])]
-        start_range = f'{col_names[0]}{options["start_row"]}'
-        end_range = f'{col_names[len(col_names) - 1]}{options["end_row"]}'
-        col_range = f'{options["sheet_name"]}!{start_range}:{end_range}'
+        col_range = build_column_range(
+            options["sheet_name"],
+            columns,
+            options["start_row"],
+            options["end_row"],
+        )
 
         logger.info(
             f"Fetching data from sheet ID: '{sheet_id}' range: '{col_range}'"
@@ -405,11 +453,33 @@ class Command(BaseCommand):
                     p_id.strip() for p_id in pc_os_id
                 ]
 
-            raw_data.update(
-                build_partner_field_raw_data(
-                    record, partner_field_columns, contributor_partner_fields
+            try:
+                raw_data.update(
+                    build_partner_field_raw_data(
+                        record,
+                        partner_field_columns,
+                        contributor_partner_fields,
+                    )
                 )
-            )
+            except ValueError as error:
+                # An unparseable cell is a problem with this row, not
+                # with the load. Report it the way moderation errors are
+                # reported and carry on with the remaining rows.
+                _report_row_error(
+                    service=service,
+                    spreadsheet_id=sheet_id,
+                    tab_id=options["tab_id"],
+                    row_idx=row_idx,
+                    columns=columns,
+                    errors={
+                        "detail": "Invalid partner field value.",
+                        "errors": [{
+                            "field": "partner_fields",
+                            "detail": str(error),
+                        }],
+                    },
+                )
+                continue
 
             me_creator = ModerationEventCreator(
                 LocationContribution(),
@@ -435,25 +505,13 @@ class Command(BaseCommand):
                 break
 
             if ec_result.errors:
-                _mark_row(
+                _report_row_error(
                     service=service,
                     spreadsheet_id=sheet_id,
                     tab_id=options["tab_id"],
-                    row_index=row_idx - 1,
-                    num_columns=len(columns) + 1,
-                    col_index=columns.index("error"),
-                    message=json.dumps(ec_result.errors),
-                    format={
-                        "backgroundColor": {
-                            "red": 1.0,
-                            "green": 0.8,
-                            "blue": 0.8,
-                        },
-                    },
-                )
-                logger.error(
-                    "Error in row" +
-                    f"'{row_idx}': '{json.dumps(ec_result.errors)}'"
+                    row_idx=row_idx,
+                    columns=columns,
+                    errors=ec_result.errors,
                 )
                 continue
             elif "error" in record and record["error"]:
@@ -534,6 +592,44 @@ class Command(BaseCommand):
             return user
 
         return None
+
+
+def _report_row_error(
+        service,
+        spreadsheet_id,
+        tab_id,
+        row_idx,
+        columns,
+        errors):
+    """Log a row-level error and mark that row red in the sheet.
+
+    Returns False when the sheet carries no 'error' column to write to,
+    so a bad row still costs only itself rather than the whole load.
+    """
+    message = json.dumps(errors)
+    logger.error(f"Error in row '{row_idx}': '{message}'")
+
+    if "error" not in columns:
+        return False
+
+    _mark_row(
+        service=service,
+        spreadsheet_id=spreadsheet_id,
+        tab_id=tab_id,
+        row_index=row_idx - 1,
+        num_columns=len(columns) + 1,
+        col_index=columns.index("error"),
+        message=message,
+        format={
+            "backgroundColor": {
+                "red": 1.0,
+                "green": 0.8,
+                "blue": 0.8,
+            },
+        },
+    )
+
+    return True
 
 
 def _mark_row(
