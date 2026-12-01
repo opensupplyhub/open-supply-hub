@@ -8,6 +8,16 @@ Hook mode (stdin JSON from Claude Code):
 Manual mode:
   .claude/hooks/check-platform-dependencies.py --manual [--base main]
 
+CI mode:
+  .claude/hooks/check-platform-dependencies.py --ci --base origin/main \
+      [--comment-file body.md]
+  Used by the platform-dependency-check job in code_quality.yml. Prints the
+  full report (including keyword-only matches) on stdout for the job summary,
+  and writes a shorter PR-comment body to --comment-file only when an area
+  matched a changed FILE or a migration warning fired. Keyword-only matches
+  never earn a comment: they are too noisy to be worth a reviewer's attention.
+  Exits 1 only on a high-severity migration indexation warning.
+
 The migration DB-indexation checks are STATIC ONLY: they read migration file
 text and match patterns. They never import, run, or apply migrations, and they
 are skipped entirely unless a migration file is part of the pushed commits.
@@ -533,6 +543,97 @@ def format_manual_report(
     return "\n".join(lines)
 
 
+# Marker that lets the CI job find and update its own comment instead of
+# adding a new one on every push. A PR that accumulates ten identical
+# checklists trains everyone to scroll past the eleventh.
+CI_COMMENT_MARKER = "<!-- platform-dependency-check -->"
+
+# GitHub rejects comment bodies over 65536 characters.
+CI_COMMENT_LIMIT = 60000
+
+
+def format_ci_comment(
+    path_matches: list[AreaMatch],
+    keyword_only_count: int,
+    migration_warnings: list[MigrationWarning],
+) -> str:
+    lines = [
+        CI_COMMENT_MARKER,
+        "## Platform dependency check",
+        "",
+    ]
+
+    blocking = [w for w in migration_warnings if w.severity == "high"]
+    if blocking:
+        lines.append(
+            "**This check is failing.** Resolve the high-severity migration "
+            "findings below, or adjust the migration so they no longer apply."
+        )
+    else:
+        lines.append(
+            "This PR touches files in areas that have broken each other "
+            "before. The checklist is advisory and does not block merging."
+        )
+    lines.append("")
+
+    if migration_warnings:
+        lines.append("### Automated migration indexation checks")
+        for warning in migration_warnings:
+            lines.append(
+                f"- **[{warning.severity}]** `{warning.file}`: {warning.message}"
+            )
+        lines.append("")
+
+    for match in path_matches:
+        area = match.area
+        lines.append(f"### {area['name']}")
+        lines.append(area["summary"])
+        lines.append("")
+        lines.append("Matched files:")
+        for path in sorted(match.matched_files):
+            lines.append(f"- `{path}`")
+        lines.append("")
+        questions = area.get("review_questions", [])
+        if questions:
+            lines.append("Review checklist:")
+            for question in questions:
+                lines.append(f"- [ ] {question}")
+            lines.append("")
+        tests = area.get("related_tests", [])
+        if tests:
+            lines.append(
+                "Suggested tests: " + ", ".join(f"`{t}`" for t in tests)
+            )
+            lines.append("")
+        jira = area.get("related_jira", [])
+        if jira:
+            links = ", ".join(
+                f"[{key}](https://opensupplyhub.atlassian.net/browse/{key})"
+                for key in jira
+            )
+            lines.append(f"Related Jira: {links}")
+            lines.append("")
+
+    lines.append("---")
+    if keyword_only_count:
+        lines.append(
+            f"{keyword_only_count} further area(s) matched on diff keywords "
+            "alone and are listed in the job summary, not here."
+        )
+    lines.append(
+        "Run locally before pushing: "
+        "`.claude/hooks/check-platform-dependencies.py --manual`"
+    )
+
+    body = "\n".join(lines)
+    if len(body) > CI_COMMENT_LIMIT:
+        body = (
+            body[:CI_COMMENT_LIMIT]
+            + "\n\n*(truncated; see the job summary for the full report)*"
+        )
+    return body
+
+
 def format_hook_messages(
     matches: list[AreaMatch],
     changed_files: list[str],
@@ -579,10 +680,12 @@ def format_hook_messages(
 
     agent_lines.extend(
         [
-            "Manual rerun:",
-            ".claude/hooks/check-platform-dependencies.py --manual",
+            "Answer each checklist item above in your reply before pushing, "
+            "one line each: addressed, or why it does not apply. If any item "
+            "needs a decision you cannot make, stop and ask instead of pushing.",
             "",
-            "If checklist items are addressed or not applicable, proceed with the push.",
+            "The platform-dependency-check job in code_quality.yml repeats "
+            "this on the pull request, so skipping it here only defers it.",
         ]
     )
     return user_message, "\n".join(agent_lines)
@@ -666,6 +769,39 @@ def manual_mode(base_ref: str | None) -> int:
     return 1 if has_high_severity else 0
 
 
+def ci_mode(base_ref: str | None, comment_path: str | None) -> int:
+    # An unresolvable base ref yields an empty diff, which would otherwise
+    # read as "nothing triggered" and pass. A check that silently goes
+    # green when it is misconfigured is worse than no check.
+    if not base_ref or not run_git(["rev-parse", "--verify", base_ref]):
+        print(
+            f"ERROR: base ref {base_ref!r} does not resolve. Check that the "
+            "workflow checks out with fetch-depth: 0 and passes --base.",
+            file=sys.stderr,
+        )
+        return 2
+
+    # Only the commits on the PR branch, never the runner's working tree.
+    changed_files, matches, migration_warnings = analyze(
+        base_ref, include_worktree=False
+    )
+
+    # Full report, keyword-only matches included, goes to the job summary.
+    print(format_manual_report(matches, changed_files, base_ref, migration_warnings))
+
+    path_matches = [match for match in matches if match.matched_files]
+    keyword_only = len(matches) - len(path_matches)
+
+    if comment_path and (path_matches or migration_warnings):
+        body = format_ci_comment(path_matches, keyword_only, migration_warnings)
+        Path(comment_path).write_text(body, encoding="utf-8")
+
+    has_high_severity = any(
+        warning.severity == "high" for warning in migration_warnings
+    )
+    return 1 if has_high_severity else 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -674,12 +810,25 @@ def main() -> int:
         help="Print a human-readable report instead of hook JSON.",
     )
     parser.add_argument(
+        "--ci",
+        action="store_true",
+        help="Report for CI: full report on stdout, comment body to --comment-file.",
+    )
+    parser.add_argument(
+        "--comment-file",
+        help="Path to write the PR-comment body to (CI mode only). The file is "
+        "left absent when nothing is worth commenting on.",
+    )
+    parser.add_argument(
         "--base",
         help="Git ref to compare against (default: upstream or origin/main).",
     )
     args = parser.parse_args()
 
     base_ref = resolve_base_ref(args.base)
+
+    if args.ci:
+        return ci_mode(base_ref, args.comment_file)
 
     if args.manual or not sys.stdin.isatty():
         if args.manual:
