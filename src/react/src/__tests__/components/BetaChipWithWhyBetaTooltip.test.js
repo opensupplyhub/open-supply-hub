@@ -1,7 +1,8 @@
 import React from 'react';
-import { act, fireEvent, screen } from '@testing-library/react';
+import { act, createEvent, fireEvent, screen } from '@testing-library/react';
 import renderWithProviders from '../../util/testUtils/renderWithProviders';
 import BetaChipWithWhyBetaTooltip from '../../components/ProductionLocation/PartnerSection/WhyBetaTooltip/BetaChipWithWhyBetaTooltip';
+import IconComponent from '../../components/Shared/IconComponent/IconComponent';
 import { BETA_CHIP_TEXT } from '../../components/Shared/BetaChip/BetaChip';
 import {
     WHY_BETA_TITLE,
@@ -9,6 +10,7 @@ import {
     WHY_BETA_LINK_TEXT,
     WHY_BETA_LINK_HREF,
     WHY_BETA_ENTER_DELAY_MS,
+    TAP_SLOP_PX,
 } from '../../components/ProductionLocation/PartnerSection/WhyBetaTooltip/constants';
 import LEAVE_TRIGGER_DELAY_MS from '../../components/Shared/IconComponent/constants';
 import { listUploadTroubleshootingEmail } from '../../util/constants';
@@ -61,6 +63,16 @@ const advance = ms => act(() => jest.advanceTimersByTime(ms));
 const hoverChip = () => {
     fireEvent.mouseEnter(chip());
     advance(WHY_BETA_ENTER_DELAY_MS);
+};
+
+// A touch event carrying one finger at (x, y); jsdom's constructor
+// does not take `touches`. Returns false when a handler cancelled it.
+const touch = (type, element, x, y) => {
+    const event = createEvent[type](element);
+    const point = [{ clientX: x, clientY: y }];
+    Object.defineProperty(event, 'touches', { value: point });
+    Object.defineProperty(event, 'changedTouches', { value: point });
+    return fireEvent(element, event);
 };
 
 describe('BetaChipWithWhyBetaTooltip component (OSDEV-3940)', () => {
@@ -215,9 +227,25 @@ describe('BetaChipWithWhyBetaTooltip component (OSDEV-3940)', () => {
         expect(tooltip()).not.toBeInTheDocument();
         expect(chip()).toHaveAttribute('aria-expanded', 'false');
         expect(document.activeElement).toBe(chip());
+
+        // A second press collapses it, as the button's state promises,
+        // and focus stays on the chip.
+        fireEvent.keyDown(chip(), { key: 'Enter' });
+        expect(chip()).toHaveAttribute('aria-expanded', 'true');
+        fireEvent.keyDown(chip(), { key: 'Enter' });
+        expect(chip()).toHaveAttribute('aria-expanded', 'false');
+        expect(document.activeElement).toBe(chip());
+        advance(EXIT_MS);
+        expect(tooltip()).not.toBeInTheDocument();
+
+        // So does a click when it is open.
+        fireEvent.click(chip());
+        expect(chip()).toHaveAttribute('aria-expanded', 'true');
+        fireEvent.click(chip());
+        expect(chip()).toHaveAttribute('aria-expanded', 'false');
     });
 
-    test('Enter moves focus to the link, Escape and Tab from the link return focus to the chip', () => {
+    test('Enter moves focus to the link; Escape and Shift+Tab return to the chip, Tab moves on past it', () => {
         renderWithProviders(
             <div>
                 <button type="button">Elsewhere</button>
@@ -242,24 +270,28 @@ describe('BetaChipWithWhyBetaTooltip component (OSDEV-3940)', () => {
         advance(EXIT_MS);
         expect(tooltip()).not.toBeInTheDocument();
 
-        // Space opens again; Tab from the link closes and returns focus to
-        // the chip rather than running off the end of the document.
+        // Space opens again; Tab from the link closes and puts focus on
+        // the chip, leaving the key's default move to run from there, so
+        // the browser carries focus on to whatever follows the chip
+        // rather than off the end of the document. (fireEvent returns
+        // true when nothing prevented the default.)
         fireEvent.keyDown(chip(), { key: ' ' });
         advance(0);
         expect(document.activeElement).toBe(suggestionsLink());
-        // fireEvent returns false when the handler prevented the default
-        // move.
         expect(fireEvent.keyDown(suggestionsLink(), { key: 'Tab' })).toBe(
-            false,
+            true,
         );
         expect(document.activeElement).toBe(chip());
         advance(EXIT_MS);
         expect(tooltip()).not.toBeInTheDocument();
 
-        // Shift+Tab does the same.
+        // Shift+Tab closes and stays on the chip: its default is
+        // prevented, or it would move on backwards from there.
         fireEvent.keyDown(chip(), { key: 'Enter' });
         advance(0);
-        fireEvent.keyDown(suggestionsLink(), { key: 'Tab', shiftKey: true });
+        expect(
+            fireEvent.keyDown(suggestionsLink(), { key: 'Tab', shiftKey: true }),
+        ).toBe(false);
         expect(document.activeElement).toBe(chip());
         advance(EXIT_MS);
         expect(tooltip()).not.toBeInTheDocument();
@@ -372,9 +404,11 @@ describe('BetaChipWithWhyBetaTooltip component (OSDEV-3940)', () => {
         );
 
         // A tap is handled from its touch events, since iOS Safari does
-        // not promise a click on a span.
-        fireEvent.touchStart(chip());
-        fireEvent.touchEnd(chip());
+        // not promise a click on a span. The touchend is cancelled so the
+        // click the browser would synthesise does not toggle it again or
+        // land on the link.
+        touch('touchStart', chip(), 100, 100);
+        expect(touch('touchEnd', chip(), 100, 100)).toBe(false);
         expect(tooltip()).toBeInTheDocument();
 
         // A press inside the tooltip (on its link) leaves it open.
@@ -389,11 +423,60 @@ describe('BetaChipWithWhyBetaTooltip component (OSDEV-3940)', () => {
         expect(tooltip()).not.toBeInTheDocument();
         expect(chip()).not.toHaveAttribute('aria-describedby');
 
-        // A touch that moves is a scroll, not a tap.
-        fireEvent.touchStart(chip());
-        fireEvent.touchMove(chip());
-        fireEvent.touchEnd(chip());
+        // A finger that drifts a little is still a tap.
+        touch('touchStart', chip(), 100, 100);
+        touch('touchMove', chip(), 100 + TAP_SLOP_PX - 1, 100);
+        touch('touchEnd', chip(), 100 + TAP_SLOP_PX - 1, 100);
+        expect(chip()).toHaveAttribute('aria-describedby', expect.any(String));
+
+        // A second tap closes it.
+        touch('touchStart', chip(), 100, 100);
+        touch('touchEnd', chip(), 100, 100);
         expect(chip()).not.toHaveAttribute('aria-describedby');
+
+        // A touch that moves further is a scroll, not a tap.
+        touch('touchStart', chip(), 100, 100);
+        touch('touchMove', chip(), 100, 100 + TAP_SLOP_PX + 1);
+        touch('touchEnd', chip(), 100, 100 + TAP_SLOP_PX + 1);
+        expect(chip()).not.toHaveAttribute('aria-describedby');
+    });
+
+    test('a close by any means returns focus to the chip when focus was in the tooltip', () => {
+        renderWithProviders(<BetaChipWithWhyBetaTooltip />);
+
+        chip().focus();
+        fireEvent.keyDown(chip(), { key: 'Enter' });
+        advance(0);
+        expect(document.activeElement).toBe(suggestionsLink());
+
+        // The pointer crosses the chip and leaves: the hover close.
+        fireEvent.mouseEnter(chip());
+        fireEvent.mouseLeave(chip());
+        advance(LEAVE_TRIGGER_DELAY_MS);
+        expect(document.activeElement).toBe(chip());
+        advance(EXIT_MS);
+        expect(tooltip()).not.toBeInTheDocument();
+    });
+
+    test('a hover-only tooltip opening elsewhere leaves it open', () => {
+        renderWithProviders(
+            <div>
+                <BetaChipWithWhyBetaTooltip />
+                <IconComponent title="About this section" data-testid="info" />
+            </div>,
+        );
+
+        chip().focus();
+        fireEvent.keyDown(chip(), { key: 'Enter' });
+        advance(0);
+        expect(document.activeElement).toBe(suggestionsLink());
+
+        // The section info icon takes no part in the one-open rule.
+        fireEvent.mouseEnter(screen.getByTestId('info'));
+        expect(screen.getByText('About this section')).toBeInTheDocument();
+        advance(EXIT_MS);
+        expect(tooltip()).toBeInTheDocument();
+        expect(document.activeElement).toBe(suggestionsLink());
     });
 
     test('only one tooltip is open at a time', () => {

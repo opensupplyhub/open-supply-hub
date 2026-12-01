@@ -2,9 +2,10 @@ import { useState, useRef, useCallback, useEffect } from 'react';
 
 import LEAVE_TRIGGER_DELAY_MS from './constants';
 
-// The close function of the tooltip that is open right now, so that a
-// tooltip opening elsewhere closes it: one open at a time, however each
-// was opened (a chip focused by keyboard keeps no mouseleave coming).
+// The close function of the dismissible tooltip that is open right now,
+// so that another one opening closes it: one open at a time, however
+// each was opened (a chip opened from the keyboard gets no mouseleave).
+// Hover-only tooltips, such as the section info icons, take no part.
 let closeActiveTooltip = null;
 
 /**
@@ -22,7 +23,10 @@ let closeActiveTooltip = null;
  * Material-UI Tooltip, which it puts on the popper root) and
  * `triggerRef` (the trigger element), and while open the hook closes on
  * Escape (returning focus to the trigger when focus was inside the
- * popper) and on a press anywhere outside the trigger and the popper.
+ * popper) and on a press anywhere outside the trigger and the popper,
+ * keeps one such tooltip open at a time, and returns focus to the
+ * trigger whenever the tooltip closes while focus is inside it, so a
+ * keyboard user is never left at the end of the document.
  * `isInPopper(node)` and `pressInPopperRef` let the caller tell a blur
  * caused by a press inside the popper from one that should close it.
  */
@@ -52,6 +56,31 @@ const useInteractiveTooltip = ({
         }
     }, []);
 
+    // The popper root is the element Material-UI gives the tooltip id,
+    // so this covers the padded card as well as the content inside it.
+    // `node` is an event target or relatedTarget: a DOM node or null.
+    const isInPopper = useCallback(
+        node => {
+            if (!node || !popperId) {
+                return false;
+            }
+            const popper = document.getElementById(popperId);
+            return !!popper && popper.contains(node);
+        },
+        [popperId],
+    );
+
+    // Whatever closes the tooltip, focus inside it must not die with it:
+    // it goes back to the trigger. Checked before the close, since
+    // Material-UI drops the popper's id as soon as it starts to leave.
+    const close = useCallback(() => {
+        const focusWasInPopper = isInPopper(document.activeElement);
+        setOpen(false);
+        if (focusWasInPopper) {
+            triggerRef?.current?.focus();
+        }
+    }, [isInPopper, triggerRef]);
+
     const openNow = useCallback(() => {
         clearOpenTimer();
         clearCloseTimer();
@@ -61,8 +90,8 @@ const useInteractiveTooltip = ({
     const closeNow = useCallback(() => {
         clearOpenTimer();
         clearCloseTimer();
-        setOpen(false);
-    }, [clearCloseTimer, clearOpenTimer]);
+        close();
+    }, [clearCloseTimer, clearOpenTimer, close]);
 
     const handleTriggerEnter = useCallback(() => {
         clearCloseTimer();
@@ -80,11 +109,8 @@ const useInteractiveTooltip = ({
     const handleTriggerLeave = useCallback(() => {
         clearOpenTimer();
         clearCloseTimer();
-        closeTimerRef.current = setTimeout(
-            () => setOpen(false),
-            LEAVE_TRIGGER_DELAY_MS,
-        );
-    }, [clearCloseTimer, clearOpenTimer]);
+        closeTimerRef.current = setTimeout(close, LEAVE_TRIGGER_DELAY_MS);
+    }, [clearCloseTimer, clearOpenTimer, close]);
 
     const handlePopperEnter = useCallback(() => {
         clearOpenTimer();
@@ -92,25 +118,11 @@ const useInteractiveTooltip = ({
         setOpen(true);
     }, [clearCloseTimer, clearOpenTimer]);
 
-    const handlePopperLeave = useCallback(() => setOpen(false), []);
+    const handlePopperLeave = useCallback(() => close(), [close]);
 
-    // The popper root is the element Material-UI gives the tooltip id,
-    // so this covers the padded card as well as the content inside it.
-    // `node` is an event target or relatedTarget: a DOM node or null.
-    const isInPopper = useCallback(
-        node => {
-            if (!node || !popperId) {
-                return false;
-            }
-            const popper = document.getElementById(popperId);
-            return !!popper && popper.contains(node);
-        },
-        [popperId],
-    );
-
-    // One tooltip open at a time.
+    // One dismissible tooltip open at a time.
     useEffect(() => {
-        if (!open) {
+        if (!open || !popperId) {
             return undefined;
         }
         if (closeActiveTooltip && closeActiveTooltip !== closeNow) {
@@ -122,7 +134,7 @@ const useInteractiveTooltip = ({
                 closeActiveTooltip = null;
             }
         };
-    }, [open, closeNow]);
+    }, [open, popperId, closeNow]);
 
     // Escape and outside press, for a tooltip that opens on more than
     // hover.
@@ -133,11 +145,7 @@ const useInteractiveTooltip = ({
         const trigger = () => triggerRef?.current ?? null;
         const handleKeyDown = event => {
             if (event.key === 'Escape' || event.key === 'Esc') {
-                const focusWasInPopper = isInPopper(document.activeElement);
                 closeNow();
-                if (focusWasInPopper) {
-                    trigger()?.focus();
-                }
             }
         };
         const handlePressStart = event => {

@@ -18,6 +18,7 @@ import {
     WHY_BETA_LINK_TEXT,
     WHY_BETA_LINK_HREF,
     WHY_BETA_ENTER_DELAY_MS,
+    TAP_SLOP_PX,
 } from './constants';
 
 let nextTooltipId = 0;
@@ -32,14 +33,15 @@ let nextTooltipId = 0;
  *  - hover opens after a short rest on the chip and closes when the
  *    pointer has left both the chip and the tooltip, so the suggestions
  *    link inside it can be clicked;
- *  - the chip is a disclosure button: focus alone does not open it,
- *    Enter or Space opens it and moves focus to the link (the popper is
- *    portaled, so Tab alone would not reach it), Tab or Shift+Tab from
- *    the link and Escape close it and return focus to the chip;
- *  - a tap opens at once (there is no hover on touch), and a press
- *    anywhere outside the chip and the tooltip closes.
- * Escape, the outside press and the one-open-at-a-time rule come from
- * `useInteractiveTooltip`.
+ *  - the chip is a disclosure button: focus alone does not open it;
+ *    Enter, Space, a click or a tap toggles it, and opening from the
+ *    keyboard moves focus to the link (the popper is portaled, so Tab
+ *    alone would not reach it); from the link, Tab moves on past the
+ *    chip, Shift+Tab goes back to it, and Escape returns to it, each
+ *    closing the tooltip;
+ *  - a press anywhere outside the chip and the tooltip closes it.
+ * Escape, the outside press, the one-open-at-a-time rule and the return
+ * of focus to the chip on any close come from `useInteractiveTooltip`.
  *
  * A click on the suggestions link sends the
  * LOCATION_PARTNER_BETA_FEEDBACK_LINK_CLICK analytics event when
@@ -76,9 +78,9 @@ const BetaChipWithWhyBetaTooltip = ({ classes, gaSpotlightContext }) => {
     // tooltip was already open.
     const focusLinkOnOpenRef = useRef(false);
     const [focusLinkRequest, setFocusLinkRequest] = useState(0);
-    // Set when the finger moves during a touch on the chip: that is a
-    // scroll, not a tap.
-    const touchMovedRef = useRef(false);
+    // Where a touch on the chip started, so a finger that drifts a little
+    // during a tap still counts as a tap and a real scroll does not.
+    const touchStartRef = useRef(null);
 
     // The popper mounts a tick after `open` turns true, so the focus move
     // Enter or Space asked for waits for it. A close in between drops the
@@ -99,6 +101,8 @@ const BetaChipWithWhyBetaTooltip = ({ classes, gaSpotlightContext }) => {
     }, [open, focusLinkRequest]);
 
     const focusTrigger = () => triggerRef.current?.focus();
+
+    const toggle = () => (open ? closeNow() : openNow());
 
     const handleTriggerMouseEnter = () => {
         // Coming back from the tooltip onto the chip: it is already open,
@@ -121,36 +125,66 @@ const BetaChipWithWhyBetaTooltip = ({ classes, gaSpotlightContext }) => {
     };
 
     const handleTriggerKeyDown = event => {
-        if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault();
-            focusLinkOnOpenRef.current = true;
-            setFocusLinkRequest(count => count + 1);
-            openNow();
+        if (event.key !== 'Enter' && event.key !== ' ') {
+            return;
         }
+        event.preventDefault();
+        if (open) {
+            closeNow();
+            return;
+        }
+        focusLinkOnOpenRef.current = true;
+        setFocusLinkRequest(count => count + 1);
+        openNow();
     };
 
     // iOS Safari does not promise a click on an element that is not a
-    // link or control, so a tap is handled from its touch events as well.
-    const handleTriggerTouchStart = () => {
-        touchMovedRef.current = false;
+    // link or control, so a tap is handled from its touch events. The
+    // touchend's default is cancelled so the click the browser would
+    // synthesise after it neither toggles again nor lands on the link
+    // once the tooltip has rendered.
+    const touchPoint = event => {
+        const touch = event.touches?.[0] ?? event.changedTouches?.[0];
+        return touch ? { x: touch.clientX, y: touch.clientY } : null;
     };
-    const handleTriggerTouchMove = () => {
-        touchMovedRef.current = true;
+    const handleTriggerTouchStart = event => {
+        touchStartRef.current = touchPoint(event);
     };
-    const handleTriggerTouchEnd = () => {
-        if (!touchMovedRef.current) {
-            openNow();
+    const handleTriggerTouchMove = event => {
+        const start = touchStartRef.current;
+        const now = touchPoint(event);
+        if (
+            start &&
+            now &&
+            Math.hypot(now.x - start.x, now.y - start.y) > TAP_SLOP_PX
+        ) {
+            touchStartRef.current = null;
         }
+    };
+    const handleTriggerTouchEnd = event => {
+        if (!touchStartRef.current) {
+            return;
+        }
+        touchStartRef.current = null;
+        if (event.cancelable) {
+            event.preventDefault();
+        }
+        toggle();
     };
 
     // The tooltip sits at the end of the document, so Tab from the link
     // would run off the page and Shift+Tab would land before the popper.
-    // Both close it and put focus back on the chip instead.
+    // Both close it and put focus back on the chip first. Shift+Tab then
+    // stays there; Tab is left to run its default from the chip, so
+    // focus moves on to whatever follows it in the page.
     const handleLinkKeyDown = event => {
-        if (event.key === 'Tab') {
+        if (event.key !== 'Tab') {
+            return;
+        }
+        closeNow();
+        focusTrigger();
+        if (event.shiftKey) {
             event.preventDefault();
-            closeNow();
-            focusTrigger();
         }
     };
 
@@ -228,7 +262,7 @@ const BetaChipWithWhyBetaTooltip = ({ classes, gaSpotlightContext }) => {
                 onMouseEnter={handleTriggerMouseEnter}
                 onMouseLeave={handleTriggerLeave}
                 onBlur={handleTriggerBlur}
-                onClick={openNow}
+                onClick={toggle}
                 onKeyDown={handleTriggerKeyDown}
                 onTouchStart={handleTriggerTouchStart}
                 onTouchMove={handleTriggerTouchMove}
