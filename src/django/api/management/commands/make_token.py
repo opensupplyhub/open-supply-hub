@@ -1,5 +1,7 @@
 import re
 
+from argparse import ArgumentTypeError
+
 from django.core.management.base import BaseCommand, CommandError
 from django.core.management import call_command
 
@@ -7,6 +9,27 @@ from django.core.management import call_command
 # interpolated into the `shell -c` source below, so reject anything else
 # rather than let an environment variable inject code (OSDEV-3961).
 TOKEN_KEY_PATTERN = re.compile(r'\A[0-9a-f]{40}\Z')
+
+
+def boolean_argument(value):
+    """Parse an explicit true/false for the privilege flag.
+
+    argparse applies the `type` callable to the raw string, and
+    `bool('false')` is True, so `type=bool` granted staff and superuser to
+    every command line that tried to decline it. Anything unrecognised is
+    rejected rather than defaulting either way (OSDEV-3961).
+    """
+    normalized = value.strip().lower()
+
+    if normalized == 'true':
+        return True
+
+    if normalized == 'false':
+        return False
+
+    raise ArgumentTypeError(
+        f"expected 'true' or 'false', got '{value}'"
+    )
 
 
 class Command(BaseCommand):
@@ -22,9 +45,9 @@ class Command(BaseCommand):
         )
         parser.add_argument(
             '--is-admin',
-            type=bool,
+            type=boolean_argument,
             required=True,
-            help='Grant superuser and staff rights'
+            help='Grant superuser and staff rights. Pass true or false.'
         )
         parser.add_argument(
             '--token-key',
