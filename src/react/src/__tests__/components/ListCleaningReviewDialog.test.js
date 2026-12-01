@@ -8,12 +8,16 @@ import {
 import ListCleaningReviewDialog from '../../components/ListCleaningReviewDialog';
 import {
     applyFacilityListCleaning,
+    completeApplyFacilityListCleaning,
     recordFacilityListCleaningEvent,
     submitFacilityListCleaningDecisions,
     submitFacilityListCleaningGroupDecisions,
 } from '../../actions/facilityListCleaning';
 
+// The thunks are mocked; the plain action creators stay real, so the
+// store's reducer still answers to them and a test can feed it a reply.
 jest.mock('../../actions/facilityListCleaning', () => ({
+    ...jest.requireActual('../../actions/facilityListCleaning'),
     fetchFacilityListCleaning: jest.fn(() => () => Promise.resolve()),
     resetFacilityListCleaning: jest.fn(() => ({
         type: 'RESET_FACILITY_LIST_CLEANING',
@@ -221,6 +225,36 @@ describe('ListCleaningReviewDialog', () => {
             screen.getByRole('button', { name: 'Download fixed list (CSV)' }),
         ).toHaveAttribute('href', '/api/facility-lists/42/cleaning/download/');
         expect(screen.getByRole('button', { name: /Go to my list/ })).toBeInTheDocument();
+    });
+
+    test('a submission as uploaded offers the list as it went through', () => {
+        const { reduxStore } = renderDialog(reviewData());
+        closeTour();
+        fireEvent.click(screen.getByRole('button', { name: /Continue with no changes/ }));
+        fireEvent.click(screen.getByRole('button', { name: /Continue anyway/ }));
+        // the server's reply to the submission closes the run
+        act(() => {
+            reduxStore.dispatch(
+                completeApplyFacilityListCleaning(
+                    reviewData({
+                        window_open: false,
+                        seconds_left: 0,
+                        run: {
+                            closed_reason: 'submitted',
+                            submitted_at: '2026-11-09T10:40:00Z',
+                            closed_at: '2026-11-09T10:40:00Z',
+                        },
+                        applied: { applied: 0, reverted: 0 },
+                    }),
+                ),
+            );
+        });
+        expect(screen.getByText(/It went exactly as uploaded/)).toBeInTheDocument();
+        // the closing warning briefly hides the rest of the page from
+        // the accessibility tree, so find the button by its text
+        const link = screen.getByText('Download fixed list (CSV)').closest('a');
+        expect(link).toHaveAttribute('href', '/api/facility-lists/42/cleaning/download/');
+        expect(link).toHaveAttribute('title', expect.stringMatching(/could not read are tagged/));
     });
 
     test('a closed window explains itself', () => {
