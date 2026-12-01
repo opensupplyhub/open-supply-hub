@@ -19,7 +19,7 @@ from importlib import import_module
 # renumbered onto a newer main. A stale name here is a module-level
 # ImportError, so the whole file fails to load rather than one test.
 migration = import_module(
-    'api.migrations.0289_split_composite_sectors'
+    'api.migrations.0290_split_composite_sectors'
 )
 
 
