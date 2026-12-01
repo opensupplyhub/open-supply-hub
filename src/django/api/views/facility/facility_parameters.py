@@ -162,6 +162,28 @@ facilities_list_parameters = [
         ),
     ),
     Parameter(
+        'isic_4',
+        IN_QUERY,
+        type=TYPE_STRING,
+        required=False,
+        description=(
+            'ISIC Rev 4 filter using level:code values such as '
+            'section:C, division:01, group:011, or class:0111. Also matches '
+            'locations with an ISIC Rev 5 value that corresponds through '
+            'the UN correspondence table.'
+        ),
+    ),
+    Parameter(
+        'isic_5',
+        IN_QUERY,
+        type=TYPE_STRING,
+        required=False,
+        description=(
+            'ISIC Rev 5 filter using level:code values, as isic_4. Combines '
+            'with isic_4 with OR.'
+        ),
+    ),
+    Parameter(
         'product_type',
         IN_QUERY,
         type=TYPE_STRING,
@@ -197,6 +219,19 @@ facilities_list_parameters = [
             'contributors and extended fields with each result. '
             'setting this to true will make the response '
             'significantly slower to return.'),
+    ),
+    Parameter(
+        'detail_provenance_data',
+        IN_QUERY,
+        type=TYPE_BOOLEAN,
+        required=False,
+        description=(
+            'Set this to true, together with detail=true, to fill the '
+            '`provenance` of each extended field with the source details '
+            'of the contribution it came from (source name, link and type, '
+            'date of source, notes, data collection methodology, AI usage '
+            'notes and the date it was added). Returns a 400 error when '
+            'used without detail=true.'),
     ),
     Parameter(
         'number_of_public_contributors',

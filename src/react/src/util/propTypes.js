@@ -32,9 +32,15 @@ import {
     SHOW_ADDITIONAL_IDENTIFIERS,
     PRIVATE_INSTANCE,
     ENABLE_DROMO_UPLOADING,
+    ENABLE_LIST_CLEANING_FEEDBACK,
     ENABLE_V1_CLAIMS_FLOW,
     ENABLE_PRODUCTION_LOCATION_PAGE,
     ENABLE_MODERATION_PAUSE_INFO,
+    ENABLE_IDENTITY_RESOLVER,
+    ENABLE_CLAIMS_V2_DASHBOARD,
+    RELAXED_CLAIM_ELIGIBILITY,
+    EARTH_GENOME_CANDIDATES,
+    CLAIM_LIVE_CHECK,
 } from './constants';
 
 export const registrationFormValuesPropType = shape({
@@ -67,6 +73,10 @@ export const userPropType = shape({
     is_staff: bool.isRequired,
     is_moderation_mode: bool.isRequired,
     allowed_records_number: number.isRequired,
+    claim_campaigns: shape({
+        access: bool.isRequired,
+        self_serve: bool.isRequired,
+    }),
 });
 
 export const profileFormValuesPropType = shape(
@@ -373,9 +383,15 @@ export const featureFlagPropType = oneOf([
     SHOW_ADDITIONAL_IDENTIFIERS,
     PRIVATE_INSTANCE,
     ENABLE_DROMO_UPLOADING,
+    ENABLE_LIST_CLEANING_FEEDBACK,
     ENABLE_V1_CLAIMS_FLOW,
     ENABLE_PRODUCTION_LOCATION_PAGE,
     ENABLE_MODERATION_PAUSE_INFO,
+    ENABLE_IDENTITY_RESOLVER,
+    ENABLE_CLAIMS_V2_DASHBOARD,
+    RELAXED_CLAIM_ELIGIBILITY,
+    EARTH_GENOME_CANDIDATES,
+    CLAIM_LIVE_CHECK,
 ]);
 
 export const facilityClaimsListPropType = arrayOf(
@@ -401,8 +417,8 @@ export const facilityClaimNotePropType = shape({
 });
 
 const attachmentPropTypes = shape({
+    id: number.isRequired,
     file_name: string.isRequired,
-    claim_attachment: string.isRequired,
 });
 
 export const facilityClaimAttachmentsPropType = oneOfType([
@@ -425,6 +441,9 @@ export const facilityClaimPropType = shape({
     contributor: shape({}).isRequired,
     facility: facilityPropType.isRequired,
     facility_website: string.isRequired,
+    facility_website_publicly_visible: bool,
+    facility_phone_number: oneOfType([string, oneOf([null])]),
+    facility_phone_number_publicly_visible: bool,
     sector: oneOfType([arrayOf(string), oneOf([null])]),
     facility_workers_count: oneOfType([string, oneOf([null])]),
     facility_name_native_language: string.isRequired,
@@ -435,6 +454,17 @@ export const facilityClaimPropType = shape({
     }).isRequired,
     notes: arrayOf(facilityClaimNotePropType).isRequired,
     attachments: facilityClaimAttachmentsPropType.isRequired,
+    claim_invite: shape({
+        sent_by_contributor: shape({
+            id: number.isRequired,
+            name: string.isRequired,
+        }).isRequired,
+        sent_by_user_id: number.isRequired,
+        sent_by_email: string.isRequired,
+        recipient_email: string.isRequired,
+        note: string.isRequired,
+        created_at: string.isRequired,
+    }),
 });
 
 export const approvedFacilityClaimPropType = shape({

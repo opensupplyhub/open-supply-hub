@@ -10,6 +10,7 @@ import DashboardClaimDetailsControls from './DashboardClaimDetailsControls';
 import DashboardClaimsDetailsNote from './DashboardClaimsDetailsNote';
 import DashboardClaimsDetailsAddNote from './DashboardClaimsDetailsAddNote';
 import DashboardClaimsDetailsAttachments from './DashboardClaimsDetailsAttachments';
+import ProfileVisibilityNote from './Shared/ProfileVisibilityNote/ProfileVisibilityNote';
 
 import {
     fetchSingleFacilityClaim,
@@ -111,6 +112,11 @@ function DashboardClaimsDetails({
         return null;
     }
 
+    const {
+        facility_website_publicly_visible: websiteIsPublic,
+        facility_phone_number_publicly_visible: phoneIsPublic,
+    } = data;
+
     return (
         <>
             <DashboardClaimDetailsControls data={data} />
@@ -152,8 +158,27 @@ function DashboardClaimsDetails({
                 <InfoSection
                     label="Production Location's Website"
                     value={
-                        data.facility_website &&
-                        createExternalLink(data.facility_website)
+                        data.facility_website && (
+                            <>
+                                {createExternalLink(data.facility_website)}
+                                <ProfileVisibilityNote
+                                    isPubliclyVisible={websiteIsPublic}
+                                />
+                            </>
+                        )
+                    }
+                />
+                <InfoSection
+                    label="Production Location's Phone"
+                    value={
+                        data.facility_phone_number && (
+                            <>
+                                {data.facility_phone_number}
+                                <ProfileVisibilityNote
+                                    isPubliclyVisible={phoneIsPublic}
+                                />
+                            </>
+                        )
                     }
                 />
                 <InfoSection
@@ -175,6 +200,40 @@ function DashboardClaimsDetails({
                     label="Local Language Name"
                     value={data.facility_name_native_language}
                 />
+                {data.claim_invite && (
+                    <>
+                        <InfoSection
+                            label="Invited By"
+                            value={
+                                <>
+                                    {createLink(
+                                        makeProfileRouteLink(
+                                            data.claim_invite.sent_by_user_id,
+                                        ),
+                                        data.claim_invite.sent_by_contributor
+                                            .name,
+                                    )}
+                                    {` (${data.claim_invite.sent_by_email})`}
+                                </>
+                            }
+                        />
+                        <InfoSection
+                            label="Invite Sent To"
+                            value={data.claim_invite.recipient_email}
+                        />
+                        <InfoSection
+                            label="Invite Sent On"
+                            value={formatDate(
+                                data.claim_invite.created_at,
+                                DATE_FORMATS.LONG_WITH_TIME,
+                            )}
+                        />
+                        <InfoSection
+                            label="Note From Inviter"
+                            value={data.claim_invite.note}
+                        />
+                    </>
+                )}
             </Paper>
 
             <div style={dashboardClaimsDetailsStyles.notesHeaderStyles}>
@@ -183,7 +242,10 @@ function DashboardClaimsDetails({
                 </Typography>
             </div>
 
-            <DashboardClaimsDetailsAttachments attachments={data.attachments} />
+            <DashboardClaimsDetailsAttachments
+                claimId={data.id}
+                attachments={data.attachments}
+            />
 
             {data.notes.map(note => (
                 <DashboardClaimsDetailsNote key={note.id} note={note} />

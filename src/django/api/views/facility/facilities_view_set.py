@@ -1,14 +1,24 @@
 import logging
-import os
-from datetime import datetime
 from functools import wraps
 from api.facility_actions.processing_facility_api import ProcessingFacilityAPI
+from api.helpers.claim_attachments import create_claim_attachment
 from api.facility_actions.processing_facility_executor import (
     ProcessingFacilityExecutor
 )
 from api.helpers.rba_instance import merge_rejection_reason
 from api.models.transactions.index_facilities_new import index_facilities_new
 from api.models.facility.facility_index import FacilityIndex
+from api.helpers.provenance import (
+    PROVENANCE_CONTEXT_KEY,
+    build_extended_field_provenance_map,
+)
+from api.serializers.facility.facility_candidate_details_serializer import (
+    FacilityCandidateDetailsSerializer,
+    NOINDEX_HEADER,
+    NOINDEX_VALUE,
+)
+from api.services.candidate_retirement import tombstone_payload
+from api.services.candidate_switch import candidates_enabled
 from api.services.facility_processing_filter import FacilityProcessingFilter
 from api.services.facility_processing_query import FacilityProcessingQuery
 from contricleaner.lib.contri_cleaner import ContriCleaner
@@ -41,7 +51,7 @@ from django.db import transaction
 from django.db.models import F, Q
 from django.shortcuts import redirect
 from django.utils import timezone
-from django.utils.text import slugify
+from django.utils.cache import patch_cache_control
 from drf_yasg.openapi import Schema, TYPE_OBJECT
 from drf_yasg.utils import no_body, swagger_auto_schema
 from django.conf import settings
@@ -51,13 +61,17 @@ from django.views.decorators.vary import vary_on_headers
 
 from api.facilities_extent_cache import FacilitiesExtentCache
 from api.facilities_visibility_token import facilities_visibility_token
+from api.services.claim_campaign_service import (
+    move_campaign_suppliers,
+    resolve_claim_campaign,
+)
 from api.models import (
     Contributor,
     Facility,
     FacilityActivityReport,
     FacilityAlias,
     FacilityClaim,
-    FacilityClaimAttachments,
+    FacilityClaimInvite,
     FacilityClaimReviewNote,
     FacilityListItem,
     FacilityLocation,
@@ -79,7 +93,10 @@ from api.facility_history import (
     create_dissociate_match_change_reason,
     create_facility_history_list,
 )
-from api.mail import send_claim_facility_confirmation_email
+from api.mail import (
+    send_claim_facility_confirmation_email,
+    send_claim_invite_email,
+)
 
 from api.pagination import FacilitiesGeoJSONPagination
 from api.permissions import IsRegisteredAndConfirmed, IsSuperuser
@@ -98,9 +115,32 @@ from api.serializers import (
 )
 from api.serializers.facility.facility_list_page_parameter_serializer \
     import FacilityListPageParameterSerializer
-from api.throttles import DataUploadThrottle
+from api.throttles import (
+    ClaimInviteThrottle,
+    DataUploadThrottle,
+    DuplicateThrottle,
+)
 from api.serializers.facility.utils import (
     is_same_contributor_from_url_param,
+)
+from api.services.claim_live_check_service import (
+    is_claim_live_check_active,
+)
+from api.services.claim_quality_check_service import (
+    SOURCE_CLAIM_FORM,
+    check_claim_quality,
+    record_claim_quality_outcome,
+)
+from api.serializers.facility.claim_quality_check_serializer import (
+    ClaimQualityCheckSerializer,
+)
+from api.serializers.facility.facility_claim_invite_serializer import (
+    FacilityClaimInviteSerializer,
+)
+from api.services.facility_claim_invite_service import (
+    CLAIM_INVITE_SWITCH,
+    find_invite_for_claim,
+    validate_can_invite,
 )
 from api.services.contributor_masking_policy import ContributorMaskingPolicy
 from api.view_response_cache import cache_view_response
@@ -165,7 +205,16 @@ class FacilitiesViewSet(ListModelMixin,
 
     def get_throttles(self):
         if self.request.method == 'POST':
-            return [DataUploadThrottle()]
+            throttles = [DataUploadThrottle()]
+            if self.action == 'claim_quality_check':
+                # The advisory check is retried with a byte-identical
+                # body (a double-click, a re-run after a failed request),
+                # which DuplicateThrottle collapses so each only reaches
+                # the model once; the SLC check it mirrors does the same.
+                throttles.append(DuplicateThrottle())
+            if self.action == 'claim_invite':
+                throttles.append(ClaimInviteThrottle())
+            return throttles
 
         return super().get_throttles()
 
@@ -177,8 +226,13 @@ class FacilitiesViewSet(ListModelMixin,
     def list(self, request):
         """
         Returns a list of facilities in GeoJSON format for a given query.
-        (Maximum of 50 facilities per page if the detail parameter is fale or
-        not specified, 10 if the detail parameter is true.)
+        (Maximum of 50 facilities per page.)
+
+        With `detail=true`, each extended field carries a `provenance` key.
+        It is null unless `detail_provenance_data=true` is also passed, in
+        which case it holds the source details of the contribution the value
+        came from, or null when the value did not come from a contribution
+        list item (e.g. claim-born values).
 
         ### Sample Response
             {
@@ -226,6 +280,7 @@ class FacilitiesViewSet(ListModelMixin,
                 "params": {
                     "contributors": [],
                     "detail": false,
+                    "detail_provenance_data": false,
                     "number_of_public_contributors": false,
                     "sort_by": null,
                     "embed": 0
@@ -307,6 +362,7 @@ class FacilitiesViewSet(ListModelMixin,
                                         "label": null,
                                         "base_url": null,
                                         "display_text": null,
+                                        "beta": false,
                                         "json_schema": null
                                     }
                                 ],
@@ -327,6 +383,7 @@ class FacilitiesViewSet(ListModelMixin,
                                         "label": null,
                                         "base_url": null,
                                         "display_text": null,
+                                        "beta": false,
                                         "json_schema": null
                                     }
                                 ],
@@ -350,6 +407,7 @@ class FacilitiesViewSet(ListModelMixin,
                                         "label": null,
                                         "base_url": null,
                                         "display_text": null,
+                                        "beta": false,
                                         "json_schema": null
                                     }
                                 ],
@@ -373,6 +431,7 @@ class FacilitiesViewSet(ListModelMixin,
                                         "label": null,
                                         "base_url": null,
                                         "display_text": null,
+                                        "beta": false,
                                         "json_schema": null
                                     }
                                 ],
@@ -393,6 +452,7 @@ class FacilitiesViewSet(ListModelMixin,
                                         "label": null,
                                         "base_url": null,
                                         "display_text": null,
+                                        "beta": false,
                                         "json_schema": null
                                     }
                                 ],
@@ -413,6 +473,7 @@ class FacilitiesViewSet(ListModelMixin,
                                         "label": null,
                                         "base_url": null,
                                         "display_text": null,
+                                        "beta": false,
                                         "json_schema": null
                                     }
                                 ],
@@ -434,6 +495,7 @@ class FacilitiesViewSet(ListModelMixin,
                 "params": {
                     "contributors": [],
                     "detail": true,
+                    "detail_provenance_data": false,
                     "number_of_public_contributors": false,
                     "sort_by": null,
                     "embed": 0
@@ -471,7 +533,61 @@ class FacilitiesViewSet(ListModelMixin,
                 "params": {
                     "contributors": [],
                     "detail": false,
+                    "detail_provenance_data": false,
                     "number_of_public_contributors": true,
+                    "sort_by": null,
+                    "embed": 0
+                },
+                "is_same_contributor": false
+            }
+
+        ### Sample Response - parameters 'detail' and 'detail_provenance_data' equal 'true'
+        (Only the relevant part of one feature is shown.)
+            {
+                "type": "FeatureCollection",
+                "count": 1,
+                "next": null,
+                "previous": null,
+                "features": [
+                    {
+                        "id": "US2025123ABC456",
+                        "type": "Feature",
+                        "properties": {
+                            "os_id": "US2025123ABC456",
+                            "extended_fields": {
+                                "name_operator": [
+                                    {
+                                        "id": 21,
+                                        "is_verified": false,
+                                        "value": {"raw_value": "Blue Horizon Ops"},
+                                        "updated_at": "2025-06-02T10:12:01.123456Z",
+                                        "contributor_id": 1,
+                                        "contributor_name": "Contributor A",
+                                        "value_count": 1,
+                                        "verified_count": 0,
+                                        "is_from_claim": false,
+                                        "field_name": "name_operator",
+                                        "provenance": {
+                                            "source_name": "US EPA FRS",
+                                            "source_link": "https://example.com/dc?id=1",
+                                            "information_source_type": "air quality permit",
+                                            "date_of_source": "2024-06",
+                                            "notes": "Values copied from the permit.",
+                                            "data_collection_methodology": "Desk research",
+                                            "ai_usage_notes": "AI-extracted; human reviewed",
+                                            "added_on_date": "2025-06-02"
+                                        }
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                ],
+                "params": {
+                    "contributors": [],
+                    "detail": true,
+                    "detail_provenance_data": true,
+                    "number_of_public_contributors": false,
                     "sort_by": null,
                     "embed": 0
                 },
@@ -526,6 +642,10 @@ class FacilitiesViewSet(ListModelMixin,
         context = {'request': request}
 
         should_serialize_details = params.validated_data['detail']
+        # Validation guarantees this is only set together with `detail`.
+        should_serialize_provenance = (
+            params.validated_data['detail_provenance_data']
+        )
         should_serialize_number_of_public_contributors = \
             params.validated_data["number_of_public_contributors"]
         exclude_fields = []
@@ -553,6 +673,9 @@ class FacilitiesViewSet(ListModelMixin,
         )
 
         if page_queryset is not None:
+            if should_serialize_provenance:
+                self.__prefetch_provenance(context, page_queryset)
+
             serializer = FacilityIndexSerializer(page_queryset, many=True,
                                                  context=context,
                                                  exclude_fields=exclude_fields)
@@ -567,6 +690,9 @@ class FacilitiesViewSet(ListModelMixin,
             return page
 
         # Non-paginated response
+        if should_serialize_provenance:
+            self.__prefetch_provenance(context, queryset)
+
         serializer = FacilityIndexSerializer(queryset, many=True,
                                              context=context,
                                              exclude_fields=exclude_fields)
@@ -581,6 +707,20 @@ class FacilitiesViewSet(ListModelMixin,
             response['extent'] = extent
         response['params'] = params.validated_data
         return Response(response)
+
+    @staticmethod
+    def __prefetch_provenance(context, facilities):
+        """
+        Load the provenance of every FacilityListItem referenced by the
+        extended fields of `facilities` in a single query, and store it in
+        the serializer `context`, so a page costs one query instead of one
+        per facility (OSDEV-3751).
+        """
+        context[PROVENANCE_CONTEXT_KEY] = build_extended_field_provenance_map(
+            entry
+            for facility in facilities
+            for entry in (facility.extended_fields or [])
+        )
 
     @staticmethod
     def __is_anonymised_only(queryset, flagged, count=None):
@@ -630,6 +770,18 @@ class FacilitiesViewSet(ListModelMixin,
     def retrieve(self, request, pk=None):
         """
         Returns the facility specified by a given OS ID in GeoJSON format (contains Spotlight data under `partner_fields` property).
+
+        ### Candidate production locations
+        Candidates (unconfirmed Earth Genome satellite detections) are reachable only by direct OS ID lookup here and
+        through `GET /api/v1/production-locations/candidates/?bbox=`; they are excluded from `/api/facilities/` search,
+        `/api/facilities-downloads/`, the vector tiles and the v1 `/api/v1/production-locations/` search, so no download
+        or search contract ever receives them. A candidate answers 200 with this same Feature shape, `name` and `address`
+        empty, `properties.is_candidate: true` and `properties.candidate` carrying `source`, `external_id`, `confidence`,
+        `polygon` (GeoJSON or null), the validation `state` (`unverified` | `disputed` | `confirmed` |
+        `retirement_pending`), `tally` (`confirmed` / `not_a_facility` counts), `your_vote`, `voting_open` and
+        `suggested_matches` (nearby confirmed facilities: `os_id`, `name`, `address`, `distance_m`). Confirmed facilities
+        carry no `is_candidate` key. A retired candidate answers 410 Gone. Candidate responses are sent with
+        `X-Robots-Tag: noindex` and `Cache-Control: private`.
 
         ### Sample Response
             {
@@ -715,6 +867,7 @@ class FacilitiesViewSet(ListModelMixin,
                                 "label": null,
                                 "base_url": null,
                                 "display_text": null,
+                                "beta": false,
                                 "json_schema": null
                             }
                         ],
@@ -735,6 +888,7 @@ class FacilitiesViewSet(ListModelMixin,
                                 "label": null,
                                 "base_url": null,
                                 "display_text": null,
+                                "beta": false,
                                 "json_schema": null
                             }
                         ],
@@ -758,6 +912,7 @@ class FacilitiesViewSet(ListModelMixin,
                                 "label": null,
                                 "base_url": null,
                                 "display_text": null,
+                                "beta": false,
                                 "json_schema": null
                             }
                         ],
@@ -781,6 +936,7 @@ class FacilitiesViewSet(ListModelMixin,
                                 "label": null,
                                 "base_url": null,
                                 "display_text": null,
+                                "beta": false,
                                 "json_schema": null
                             }
                         ],
@@ -801,6 +957,7 @@ class FacilitiesViewSet(ListModelMixin,
                                 "label": null,
                                 "base_url": null,
                                 "display_text": null,
+                                "beta": false,
                                 "json_schema": null
                             }
                         ],
@@ -821,6 +978,7 @@ class FacilitiesViewSet(ListModelMixin,
                                 "label": null,
                                 "base_url": null,
                                 "display_text": null,
+                                "beta": false,
                                 "json_schema": null
                             }
                         ],
@@ -908,6 +1066,7 @@ class FacilitiesViewSet(ListModelMixin,
                                 "label": "Worldly",
                                 "base_url": "",
                                 "display_text": "",
+                                "beta": false,
                                 "json_schema": {
                                     "type": "object",
                                     "title": "Worldly Assessments Data Update",
@@ -963,6 +1122,7 @@ class FacilitiesViewSet(ListModelMixin,
                                 "label": "SLCP Assessment",
                                 "base_url": "",
                                 "display_text": "",
+                                "beta": false,
                                 "json_schema": {
                                     "type": "object",
                                     "title": "SLCP Assessment",
@@ -1015,6 +1175,7 @@ class FacilitiesViewSet(ListModelMixin,
                                 "label": "Accord Inspections & Remediation Program",
                                 "base_url": "",
                                 "display_text": "",
+                                "beta": false,
                                 "json_schema": {
                                     "type": "object",
                                     "title": "Accord Inspections and Remediation Program",
@@ -1066,6 +1227,7 @@ class FacilitiesViewSet(ListModelMixin,
                                 "label": "amfori Assessment & Audits",
                                 "base_url": "",
                                 "display_text": "",
+                                "beta": false,
                                 "json_schema": {
                                     "type": "object",
                                     "title": "Amfori Compliance Status",
@@ -1143,6 +1305,7 @@ class FacilitiesViewSet(ListModelMixin,
                                 "label": "Climate TRACE Emissions",
                                 "base_url": "",
                                 "display_text": "",
+                                "beta": false,
                                 "json_schema": {
                                     "type": "object",
                                     "title": "Climate TRACE Estimated Emissions",
@@ -1191,6 +1354,7 @@ class FacilitiesViewSet(ListModelMixin,
                                 "label": "Estimated Annual Activity",
                                 "base_url": "",
                                 "display_text": "",
+                                "beta": false,
                                 "json_schema": null
                             }
                         ],
@@ -1211,6 +1375,7 @@ class FacilitiesViewSet(ListModelMixin,
                                 "label": "Estimated Annual Emissions",
                                 "base_url": "",
                                 "display_text": "",
+                                "beta": false,
                                 "json_schema": null
                             }
                         ],
@@ -1240,6 +1405,7 @@ class FacilitiesViewSet(ListModelMixin,
                                 "label": "WageIndicator: Minimum & Living Wages",
                                 "base_url": "",
                                 "display_text": "",
+                                "beta": false,
                                 "json_schema": {
                                     "type": "object",
                                     "title": "Wage indicator reference links",
@@ -1291,6 +1457,7 @@ class FacilitiesViewSet(ListModelMixin,
                                 "label": "Living Wage Institute: Local Living Wage",
                                 "base_url": "https://livingwage.mit.edu/counties/",
                                 "display_text": "View local living wage",
+                                "beta": false,
                                 "json_schema": {
                                     "type": "object",
                                     "title": "Some Data",
@@ -1329,6 +1496,7 @@ class FacilitiesViewSet(ListModelMixin,
                                 "label": "Accord/RSC Grievance Mechanism",
                                 "base_url": "",
                                 "display_text": "",
+                                "beta": false,
                                 "json_schema": {
                                     "type": "object",
                                     "title": "RSC Grievance Mechanism",
@@ -1390,6 +1558,7 @@ class FacilitiesViewSet(ListModelMixin,
                                 "label": "WOVO",
                                 "base_url": "",
                                 "display_text": "",
+                                "beta": false,
                                 "json_schema": {
                                     "type": "object",
                                     "title": "Labor Solutions Grievance Mechanism",
@@ -1452,6 +1621,7 @@ class FacilitiesViewSet(ListModelMixin,
                                 "label": "Ulula Grievance Mechanism",
                                 "base_url": "",
                                 "display_text": "",
+                                "beta": false,
                                 "json_schema": {
                                     "type": "object",
                                     "title": "Ulula Grievance Mechanism",
@@ -1523,6 +1693,7 @@ class FacilitiesViewSet(ListModelMixin,
                                 "label": "WRAP Certification",
                                 "base_url": "",
                                 "display_text": "",
+                                "beta": false,
                                 "json_schema": {
                                     "type": "object",
                                     "title": "WRAP Certification",
@@ -1559,12 +1730,41 @@ class FacilitiesViewSet(ListModelMixin,
                 queryset, context=context).data
             return Response(response_data)
         except FacilityIndex.DoesNotExist as exc:
+            # Candidates never get an index row (OSDEV-3243); serve them
+            # labeled from api_facility instead (OSDEV-3249). The payload
+            # carries the caller's own vote, so it is kept out of the two
+            # shared response caches wrapping this method (both honor
+            # Cache-Control: private) and marked noindex for crawlers.
+            # While the pilot switch is off (OSDEV-3627) a candidate OS
+            # ID is simply not found, as before the pilot.
+            candidate = (
+                Facility.including_candidates
+                .filter(pk=pk, is_candidate=True)
+                .select_related('created_from__source__contributor')
+                .first()
+            ) if candidates_enabled() else None
+            if candidate is not None:
+                response = Response(
+                    FacilityCandidateDetailsSerializer(
+                        candidate, context={'request': request}
+                    ).data
+                )
+                patch_cache_control(response, private=True)
+                response[NOINDEX_HEADER] = NOINDEX_VALUE
+                return response
             # If the facility is not found but an alias is available,
-            # redirect to the alias
-            aliases = FacilityAlias.objects.filter(os_id=pk)
-            if len(aliases) == 0:
+            # redirect to the alias. A NOT_A_FACILITY tombstone has no
+            # target facility: the OS ID was retired, so answer 410 Gone
+            # instead of redirecting (OSDEV-3246).
+            alias = FacilityAlias.objects.filter(os_id=pk).first()
+            if alias is None:
                 raise NotFound() from exc
-            os_id = aliases.first().facility.id
+            if alias.facility_id is None:
+                return Response(
+                    tombstone_payload(alias),
+                    status=status.HTTP_410_GONE,
+                )
+            os_id = alias.facility_id
 
             redirect_url = f'/api/facilities/{os_id}/'
             query_string = request.META.get('QUERY_STRING', '')
@@ -1678,6 +1878,7 @@ class FacilitiesViewSet(ListModelMixin,
                                         "label": null,
                                         "base_url": null,
                                         "display_text": null,
+                                        "beta": false,
                                         "json_schema": null
                                     }
                                 ],
@@ -1698,6 +1899,7 @@ class FacilitiesViewSet(ListModelMixin,
                                         "label": null,
                                         "base_url": null,
                                         "display_text": null,
+                                        "beta": false,
                                         "json_schema": null
                                     }
                                 ],
@@ -1721,6 +1923,7 @@ class FacilitiesViewSet(ListModelMixin,
                                         "label": null,
                                         "base_url": null,
                                         "display_text": null,
+                                        "beta": false,
                                         "json_schema": null
                                     }
                                 ],
@@ -1744,6 +1947,7 @@ class FacilitiesViewSet(ListModelMixin,
                                         "label": null,
                                         "base_url": null,
                                         "display_text": null,
+                                        "beta": false,
                                         "json_schema": null
                                     }
                                 ],
@@ -1764,6 +1968,7 @@ class FacilitiesViewSet(ListModelMixin,
                                         "label": null,
                                         "base_url": null,
                                         "display_text": null,
+                                        "beta": false,
                                         "json_schema": null
                                     }
                                 ],
@@ -1784,6 +1989,7 @@ class FacilitiesViewSet(ListModelMixin,
                                         "label": null,
                                         "base_url": null,
                                         "display_text": null,
+                                        "beta": false,
                                         "json_schema": null
                                     }
                                 ],
@@ -1827,6 +2033,7 @@ class FacilitiesViewSet(ListModelMixin,
                                         "label": "Climate TRACE Emissions",
                                         "base_url": "",
                                         "display_text": "",
+                                        "beta": false,
                                         "json_schema": {
                                             "type": "object",
                                             "title": "Climate TRACE Estimated Emissions",
@@ -2274,6 +2481,8 @@ class FacilitiesViewSet(ListModelMixin,
                         facility=promoted_facility,
                         os_id=os_id,
                         reason=FacilityAlias.DELETE)
+
+                move_campaign_suppliers(facility, promoted_facility)
             else:
                 for other_match in other_matches:
                     delete_facility_match(other_match)
@@ -2335,9 +2544,16 @@ class FacilitiesViewSet(ListModelMixin,
             serializer.is_valid(raise_exception=True)
             validated_data = serializer.validated_data
 
+            campaign, via_link = resolve_claim_campaign(
+                facility,
+                validated_data.get("campaign"),
+            )
+
             facility_claim = FacilityClaim.objects.create(
                 facility=facility,
                 contributor=contributor,
+                campaign=campaign,
+                via_link=via_link,
                 contact_person=validated_data.get("your_name"),
                 job_title=validated_data.get("your_title"),
                 point_of_contact_person_name=validated_data.get(
@@ -2351,6 +2567,7 @@ class FacilitiesViewSet(ListModelMixin,
                 ),
                 website=validated_data.get("your_business_website"),
                 facility_website=validated_data.get("business_website"),
+                facility_website_publicly_visible=validated_data.get("facility_website_publicly_visible"),
                 linkedin_profile=validated_data.get(
                     "business_linkedin_profile"
                 ),
@@ -2388,6 +2605,7 @@ class FacilitiesViewSet(ListModelMixin,
                 facility_phone_number=validated_data.get(
                     "facility_phone_number"
                 ),
+                facility_phone_number_publicly_visible=validated_data.get("facility_phone_number_publicly_visible"),
                 facility_description=validated_data.get(
                     "facility_description", ""
                 ),
@@ -2425,6 +2643,19 @@ class FacilitiesViewSet(ListModelMixin,
                     "facility_production_types"
                 ),
                 facility_type=validated_data.get("facility_type"),
+                isic_4=validated_data.get("isic_4"),
+                isic_5=validated_data.get("isic_5"),
+                # The claim form sends these two fields as empty strings
+                # while the enable_claim_name_address_edit switch is off;
+                # the serializer normalizes blank to None, which is also
+                # what Django's default wrote to these nullable columns
+                # before they were passed here. Only the response shape
+                # changes: both keys are now present (as null) on claims
+                # created without them.
+                facility_name_english=validated_data.get(
+                    "facility_name_english"
+                ),
+                facility_address=validated_data.get("facility_address"),
             )
 
             sectors = validated_data.get("sectors")
@@ -2432,14 +2663,26 @@ class FacilitiesViewSet(ListModelMixin,
             if sectors and len(sectors) > 0:
                 facility_claim.sector = sectors
 
+            facility_claim.claim_invite = find_invite_for_claim(
+                validated_data.get("claim_invite"),
+                facility,
+            )
+
             facility_claim.save()
 
             for file in files:
-                self.__handle_file_upload(
-                    file,
-                    contributor.name,
-                    facility_claim
-                )
+                self.__handle_file_upload(file, facility_claim)
+
+            # Logs what the claim form submitted for the quality check
+            # (OSDEV-3489) and leaves the moderator a note of any
+            # warnings the claimant continued past. No-op while the
+            # name/address fields are not editable.
+            record_claim_quality_outcome(
+                facility_claim,
+                request.user,
+                validated_data.get('dismissed_warnings') or [],
+                SOURCE_CLAIM_FORM,
+            )
 
             send_claim_facility_confirmation_email(request, facility_claim)
             Facility.update_facility_updated_at_field(facility.id)
@@ -2457,6 +2700,12 @@ class FacilitiesViewSet(ListModelMixin,
                 for key, value in statuses.items()
             }
 
+            # The claim form needs the new claim's id to run the live
+            # check on it (OSDEV-3804). Sent only while that feature is
+            # on, so the response is unchanged otherwise.
+            if is_claim_live_check_active():
+                results['claim_id'] = facility_claim.id
+
             return Response(results)
 
         except Facility.DoesNotExist as exc:
@@ -2464,20 +2713,103 @@ class FacilitiesViewSet(ListModelMixin,
         except Contributor.DoesNotExist as exc:
             raise NotFound(detail='Contributor not found.') from exc
 
-    def __handle_file_upload(self, file, contributor_name, facility_claim):
-        timestamp = datetime.now().strftime('%Y%m%d%H%M%S%f')[:-3]
-        file_name, file_extension = os.path.splitext(file.name)
+    @swagger_auto_schema(auto_schema=None, methods=['POST'])
+    @action(detail=True, methods=['POST'],
+            url_path='claim/quality-check',
+            permission_classes=(IsRegisteredAndConfirmed,))
+    def claim_quality_check(self, request, pk=None):
+        """
+        Advisory LLM data-quality check of the name and address a
+        claimant is about to assert for this location (OSDEV-3489),
+        called by the claim form on leaving the Business step and by
+        the claimed-details form before saving. Returns
+        {"warnings": [{type, title, message}]}, empty when nothing is
+        flagged, the check is switched off, the values are the ones
+        the location already lists, or the model call failed (the
+        check fails open). Never writes anything: a claimant who
+        continues past the warnings reports them as
+        `dismissed_warnings` on the write that follows.
 
-        file.name = (
-            f'{slugify(file_name, allow_unicode=True)}-'
-            f'{contributor_name}-{timestamp}{file_extension}'
+        Rate limited by DataUploadThrottle like every POST on this
+        viewset, which is what bounds per-user model calls, and by
+        DuplicateThrottle, which turns an identical repeat within its
+        window into a 429 instead of another model call; see
+        doc/ops/monitoring.md.
+        """
+        if not switch_is_active('claim_a_facility'):
+            raise NotFound()
+
+        try:
+            facility = Facility.objects.get(pk=pk)
+            contributor = request.user.contributor
+        except Facility.DoesNotExist as exc:
+            raise NotFound(detail='Facility not found.') from exc
+        except Contributor.DoesNotExist as exc:
+            raise NotFound(detail='Contributor not found.') from exc
+
+        serializer = ClaimQualityCheckSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        warnings = check_claim_quality(
+            facility,
+            serializer.validated_data['facility_name_english'],
+            serializer.validated_data['facility_address'],
+            contributor.id,
+        )
+        return Response({'warnings': warnings})
+
+    @swagger_auto_schema(auto_schema=None, methods=['POST'])
+    @action(detail=True, methods=['POST'],
+            url_path='claim-invite',
+            permission_classes=(IsRegisteredAndConfirmed,))
+    @transaction.atomic
+    def claim_invite(self, request, pk=None):
+        """
+        Email someone at an unclaimed production location a link to
+        claim its profile, naming the sender's organization as the
+        reference. Records a FacilityClaimInvite whose uuid is carried
+        in the claim link, so a claim submitted from it can be traced
+        back. Rejected with 400 when the location is closed, already
+        claimed or pending, or has been invited too recently (see
+        facility_claim_invite_service); per-sender volume is bounded by
+        ClaimInviteThrottle.
+        """
+        if not switch_is_active(CLAIM_INVITE_SWITCH):
+            raise NotFound()
+
+        try:
+            # Lock the location so concurrent invites to it are checked
+            # against the limits one at a time.
+            facility = Facility.objects.select_for_update().get(pk=pk)
+        except Facility.DoesNotExist as exc:
+            raise NotFound(detail='Facility not found.') from exc
+        except Contributor.DoesNotExist as exc:
+            raise NotFound(detail='Contributor not found.') from exc
+
+        serializer = FacilityClaimInviteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        recipient_email = serializer.validated_data['recipient_email']
+
+        validate_can_invite(facility, recipient_email)
+
+        claim_invite = FacilityClaimInvite.objects.create(
+            facility=facility,
+            sent_by_user=request.user,
+            recipient_email=recipient_email,
+            note=serializer.validated_data['note'],
+        )
+        send_claim_invite_email(request, claim_invite)
+        ClaimInviteThrottle().record_invite(request, self)
+
+        return Response(
+            {'recipient_email': recipient_email},
+            status=status.HTTP_201_CREATED,
         )
 
-        FacilityClaimAttachments.objects.create(
-            claim=facility_claim,
-            file_name=f'{slugify(file_name)}{file_extension}',
-            claim_attachment=file
-        )
+    def __handle_file_upload(self, file, facility_claim):
+        # Storage and naming are shared with the pending-claim edit
+        # endpoints (OSDEV-3370): opaque UUID object keys, display name
+        # kept in the database.
+        create_claim_attachment(file, facility_claim)
 
     @swagger_auto_schema(auto_schema=None, methods=['GET'])
     @action(detail=False, methods=['GET'],
@@ -2506,10 +2838,37 @@ class FacilitiesViewSet(ListModelMixin,
 
         if not switch_is_active('claim_a_facility'):
             raise NotFound()
+
+        # Default stays approved-only so existing consumers are
+        # unaffected; My Facilities passes ?statuses=PENDING,APPROVED to
+        # also show claims awaiting review (OSDEV-3371).
+        valid_statuses = {
+            FacilityClaimStatuses.PENDING,
+            FacilityClaimStatuses.APPROVED,
+            FacilityClaimStatuses.DENIED,
+            FacilityClaimStatuses.REVOKED,
+        }
+        statuses_param = request.query_params.get('statuses')
+        if statuses_param:
+            statuses = [
+                status.strip().upper()
+                for status in statuses_param.split(',')
+                if status.strip()
+            ]
+            invalid = set(statuses) - valid_statuses
+            if invalid:
+                raise BadRequestException(
+                    'Invalid claim statuses: {}.'.format(
+                        ', '.join(sorted(invalid))
+                    )
+                )
+        else:
+            statuses = [FacilityClaimStatuses.APPROVED]
+
         try:
             claims = FacilityClaim.objects.filter(
                 contributor=request.user.contributor,
-                status=FacilityClaimStatuses.APPROVED)
+                status__in=statuses)
         except Contributor.DoesNotExist as exc:
             raise NotFound(
                 'The current User does not have an associated Contributor'
@@ -2590,7 +2949,12 @@ class FacilitiesViewSet(ListModelMixin,
 
         target_has_approved_claim = FacilityClaim.objects.filter(
             facility=target, status=FacilityClaimStatuses.APPROVED).exists()
-        merge_claims = FacilityClaim.objects.filter(facility=merge)
+        # Locked because each claim is saved in full below: without the
+        # lock a review the claims automation account records between
+        # this read and that save would be written over (OSDEV-3795).
+        merge_claims = FacilityClaim.objects.select_for_update().filter(
+            facility=merge
+        )
         for claim in merge_claims:
             claim.facility = target
             should_change_status = (
@@ -2620,6 +2984,8 @@ class FacilitiesViewSet(ListModelMixin,
         for field in ExtendedField.objects.filter(facility=merge):
             field.facility = target
             field.save()
+
+        move_campaign_suppliers(merge, target)
 
         for alias in FacilityAlias.objects.filter(facility=merge):
             os_id = alias.os_id
@@ -3059,7 +3425,13 @@ class FacilitiesViewSet(ListModelMixin,
 
         historical_facility_queryset = Facility.history.filter(id=pk)
 
-        if historical_facility_queryset.count() == 0:
+        # The history manager is not Facility.objects, so a candidate's
+        # rows are visible here (OSDEV-3376). Hide the location while its
+        # latest record is still a candidate; a location that has since
+        # been confirmed keeps its full history, and a deleted one keeps
+        # the DELETE entry it always had.
+        latest_record = historical_facility_queryset.first()
+        if latest_record is None or latest_record.is_candidate:
             raise NotFound()
 
         facility_history = create_facility_history_list(

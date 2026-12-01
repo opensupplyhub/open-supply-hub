@@ -11,16 +11,19 @@ import ProfileReducer from './ProfileReducer';
 import UploadReducer from './UploadReducer';
 import FacilityListsReducer from './FacilityListsReducer';
 import FacilityListDetailsReducer from './FacilityListDetailsReducer';
+import FacilityListCleaningReducer from './FacilityListCleaningReducer';
 import FilterOptionsReducer from './FilterOptionsReducer';
 import FiltersReducer from './FiltersReducer';
 import UIReducer from './UIReducer';
 import FacilitiesReducer from './FacilitiesReducer';
 import FacilityCountReducer from './FacilityCountReducer';
 import FeatureFlagsReducer from './FeatureFlagsReducer';
+import AnnouncementBannerReducer from './AnnouncementBannerReducer';
 import ClaimFacilityReducer from './ClaimFacilityReducer';
 import ClaimFacilityDashboardReducer from './ClaimFacilityDashboardReducer';
 import ClaimedFacilityDetailsReducer from './ClaimedFacilityDetailsReducer';
 import ClaimedFacilitesReducer from './ClaimedFacilitesReducer';
+import PendingClaimEditReducer from './PendingClaimEditReducer';
 import DashboardListsReducer from './DashboardListsReducer';
 import DashboardApiBlocksReducer from './DashboardApiBlocksReducer';
 import DashboardActivityReportsReducer from './DashboardActivityReportsReducer';
@@ -38,6 +41,10 @@ import ContributeProductionLocationReducer from './ContributeProductionLocationR
 import DashboardModerationQueueReducer from './DashboardModerationQueueReducer';
 import DashboardContributionRecordReducer from './DashboardContributionRecordReducer';
 import ClaimFormReducer from './ClaimFormReducer';
+import ClaimLiveCheckReducer, {
+    claimLiveCheckFixesReducer,
+} from './ClaimLiveCheckReducer';
+import ClaimCampaignsReducer from './ClaimCampaignsReducer';
 import PartnerFieldGroupsReducer from './PartnerFieldGroupsReducer';
 import PartnerGroupContributorsReducer from './PartnerGroupContributorsReducer';
 import SectionNavigationReducer from './SectionNavigationReducer';
@@ -48,16 +55,19 @@ export default combineReducers({
     upload: UploadReducer,
     facilityLists: FacilityListsReducer,
     facilityListDetails: FacilityListDetailsReducer,
+    facilityListCleaning: FacilityListCleaningReducer,
     filterOptions: FilterOptionsReducer,
     filters: FiltersReducer,
     ui: UIReducer,
     facilities: FacilitiesReducer,
     facilityCount: FacilityCountReducer,
     featureFlags: FeatureFlagsReducer,
+    announcementBanner: AnnouncementBannerReducer,
     claimFacility: ClaimFacilityReducer,
     claimFacilityDashboard: ClaimFacilityDashboardReducer,
     claimedFacilityDetails: ClaimedFacilityDetailsReducer,
     claimedFacilities: ClaimedFacilitesReducer,
+    pendingClaimEdit: PendingClaimEditReducer,
     dashboardLists: DashboardListsReducer,
     dashboardApiBlocks: DashboardApiBlocksReducer,
     dashboardActivityReports: DashboardActivityReportsReducer,
@@ -75,6 +85,9 @@ export default combineReducers({
     dashboardModerationQueue: DashboardModerationQueueReducer,
     dashboardContributionRecord: DashboardContributionRecordReducer,
     claimForm: ClaimFormReducer,
+    claimLiveCheck: ClaimLiveCheckReducer,
+    claimLiveCheckFixes: claimLiveCheckFixesReducer,
+    claimCampaigns: ClaimCampaignsReducer,
     partnerFieldGroups: PartnerFieldGroupsReducer,
     partnerGroupContributors: PartnerGroupContributorsReducer,
     sectionNavigation: SectionNavigationReducer,

@@ -1,10 +1,13 @@
 import json
 import logging
 
+from django import forms
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.urls import path
 from django.contrib import admin, messages
 from django.contrib.admin import AdminSite
+from django.contrib.admin.utils import unquote
 from django.contrib.gis.admin import GISModelAdmin
 from django.contrib.auth.admin import UserAdmin
 from django.contrib.auth.models import Group
@@ -12,10 +15,21 @@ from django.shortcuts import render
 from django.urls import reverse
 from django.utils.safestring import mark_safe
 from django.utils.translation import gettext as _
+from api.models.claim_profile_option import (
+    ClaimAffiliation,
+    ClaimCertification,
+)
+from api.models.claim_profile_option_admin import (
+    ClaimAffiliationAdmin,
+    ClaimCertificationAdmin,
+)
 from api.models.polygon import Polygon
 from api.models.polygon_admin import PolygonAdmin
+from api.models.zone_set import Zone, ZoneSet
+from api.models.zone_set_admin import ZoneAdmin, ZoneSetAdmin
 from api.models.sector_group import SectorGroup
 from api.models.partner_field_group import PartnerFieldGroup
+from api.models.announcement_banner import AnnouncementBanner
 from api.models.wage_indicator_country_data import WageIndicatorCountryData
 from api.models.wage_indicator_link_text_config import (
     WageIndicatorLinkTextConfig
@@ -79,10 +93,122 @@ class OarUserAdmin(UserAdmin):
     list_display = ('email', 'is_active')
 
 
+class FacilityCandidateFilter(admin.SimpleListFilter):
+    """
+    Default-on "Confirmed only" filter for the Facility changelist.
+
+    ``FacilityHistoryAdmin.get_queryset`` opts in to candidates so the
+    change, history and delete views can resolve one. This filter puts the
+    ``Facility.objects`` default back on the changelist: with no parameter
+    in the URL it behaves as "Confirmed only", so staff only ever see
+    candidates after choosing "Candidates only" or "All". Django's built-in
+    "All" choice (which clears the parameter) is replaced for that reason.
+    """
+    title = 'candidate status'
+    parameter_name = 'candidate'
+
+    CONFIRMED = 'confirmed'
+    CANDIDATES = 'candidates'
+    ALL = 'all'
+
+    def lookups(self, request, model_admin):
+        return (
+            (self.CONFIRMED, 'Confirmed only'),
+            (self.CANDIDATES, 'Candidates only'),
+            (self.ALL, 'All'),
+        )
+
+    def value(self):
+        return super().value() or self.CONFIRMED
+
+    def choices(self, changelist):
+        for lookup, title in self.lookup_choices:
+            yield {
+                'selected': self.value() == lookup,
+                'query_string': changelist.get_query_string(
+                    {self.parameter_name: lookup}
+                ),
+                'display': title,
+            }
+
+    def queryset(self, request, queryset):
+        if self.value() == self.CANDIDATES:
+            return queryset.filter(is_candidate=True)
+        if self.value() == self.ALL:
+            return queryset
+        return queryset.filter(is_candidate=False)
+
+
 class FacilityHistoryAdmin(GISModelAdmin, SimpleHistoryAdmin):
+    """
+    Candidate treatment (OSDEV-3379):
+
+    * The changelist shows confirmed facilities only, until staff pick
+      "Candidates only" or "All" in the candidate status filter. Wherever
+      a candidate can appear it is badged by the "Candidate" column.
+    * ``get_queryset`` uses ``Facility.including_candidates`` so the
+      filter, ``get_object`` (change and delete views) and
+      SimpleHistoryAdmin's history view can resolve a candidate.
+    * Candidates are view-only: ``has_change_permission`` and
+      ``has_delete_permission`` are False for a candidate, so its change
+      view renders read-only and a POST to it (or to the delete view, or
+      the bulk ``delete_selected`` action) is refused. SimpleHistoryAdmin's
+      revert form only hides its Revert button on that permission and
+      would still save a POST, so ``history_form_view`` below refuses it.
+      Candidate lifecycle (promotion, rejection) belongs to the
+      moderation flow (OSDEV-3249), not the admin.
+    * ``is_candidate``, ``source`` and ``external_id`` are read-only on
+      every facility, so staff cannot flip a row's candidate state or
+      enter a ``(source, external_id)`` clash the form cannot validate
+      (see ``FacilityManager``).
+
+    Other admins whose models point at Facility (FacilityClaim,
+    FacilityMatch, FacilityListItem, FacilityAlias, ExtendedField) all
+    declare that FK read-only, so saving one of their rows never builds a
+    Facility choice field from ``Facility.objects`` and never rejects a
+    candidate. ``api/tests/test_admin_candidates.py`` pins this.
+    """
+    list_display = ('__str__', 'is_candidate')
+    list_filter = (FacilityCandidateFilter,)
     history_list_display = ('name', 'address', 'location')
 
-    readonly_fields = ('created_from',)
+    readonly_fields = (
+        'created_from',
+        'is_candidate',
+        'source',
+        'external_id',
+    )
+
+    def get_queryset(self, request):
+        qs = models.Facility.including_candidates.get_queryset()
+        ordering = self.get_ordering(request)
+        if ordering:
+            qs = qs.order_by(*ordering)
+        return qs
+
+    def has_change_permission(self, request, obj=None):
+        if obj is not None and obj.is_candidate:
+            return False
+        return super().has_change_permission(request, obj)
+
+    def has_delete_permission(self, request, obj=None):
+        if obj is not None and obj.is_candidate:
+            return False
+        return super().has_delete_permission(request, obj)
+
+    def history_form_view(self, request, object_id, version_id,
+                          extra_context=None):
+        # SimpleHistoryAdmin gates this view on view-or-change permission
+        # and then saves a POST without checking change permission again.
+        if request.method == 'POST':
+            obj = self.get_object(request, unquote(object_id))
+            if obj is not None and not self.has_change_permission(
+                request, obj
+            ):
+                raise PermissionDenied
+        return super().history_form_view(
+            request, object_id, version_id, extra_context
+        )
 
     gis_widget_kwargs = {
         'attrs': {
@@ -146,13 +272,82 @@ class FacilityMatchAdmin(SimpleHistoryAdmin):
     pretty_results.short_description = 'Results'
 
 
+class ContributorAdminForm(forms.ModelForm):
+    """
+    Custom form for ContributorAdmin that includes inactive partner fields in
+    the pick list and pre-populates the "chosen" box with any inactive fields
+    already assigned to the contributor.
+    """
+
+    class Meta:
+        model = models.Contributor
+        fields = '__all__'
+
+    def __init__(self, *args, **kwargs):
+        """Pre-populate partner_fields to include inactive ones."""
+        super().__init__(*args, **kwargs)
+        if self.instance and self.instance.pk:
+            self.initial['partner_fields'] = list(
+                self.instance
+                .all_partner_fields_including_inactive
+                .values_list('pk', flat=True)
+            )
+
+
 class ContributorAdmin(SimpleHistoryAdmin):
+    form = ContributorAdminForm
     history_list_display = ('is_verified', 'verification_notes')
     search_fields = ('name', 'admin__email')
     filter_horizontal = ('partner_fields',)
 
     def get_ordering(self, request):
+        """Return contributors ordered by name."""
         return ['name']
+
+    def formfield_for_manytomany(self, db_field, request, **kwargs):
+        """Include inactive partner fields in the pick list."""
+        if db_field.name == 'partner_fields':
+            kwargs['queryset'] = (
+                PartnerField.objects.get_all_including_inactive()
+            )
+            field = super().formfield_for_manytomany(
+                db_field, request, **kwargs
+            )
+            field.label_from_instance = (
+                lambda obj: obj.name if obj.active
+                else f'{obj.name} (inactive)'
+            )
+            return field
+        return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+    def save_related(self, request, form, formsets, change):
+        """
+        Save related objects, then reconcile inactive partner fields.
+
+        Django's default set() uses the active-only manager, so it never sees
+        inactive fields in the "current" set and won't remove them when the
+        admin un-assigns them. We fix this by computing the diff ourselves
+        against the full (including inactive) queryset.
+        """
+        super().save_related(request, form, formsets, change)
+        if 'partner_fields' not in form.cleaned_data:
+            return
+        contributor = form.instance
+        desired_pks = {obj.pk for obj in form.cleaned_data['partner_fields']}
+        current_pks = set(
+            PartnerField.objects.get_all_including_inactive()
+            .filter(contributor=contributor)
+            .values_list('pk', flat=True)
+        )
+        to_remove = current_pks - desired_pks
+        if to_remove:
+            # contributor.partner_fields.remove() filters through the
+            # active-only manager and silently skips inactive fields, so
+            # delete from the junction table directly instead.
+            models.Contributor.partner_fields.through.objects.filter(
+                contributor_id=contributor.pk,
+                partnerfield_id__in=to_remove,
+            ).delete()
 
 
 class FacilityClaimAdmin(SimpleHistoryAdmin):
@@ -167,15 +362,211 @@ class FacilityClaimReviewNoteAdmin(SimpleHistoryAdmin):
     readonly_fields = ('claim', 'author')
 
 
+class ClaimCampaignSupplierInline(admin.TabularInline):
+    # Adding a row turns on "chosen suppliers only" for the campaign.
+    # Rows can be deleted one at a time; deleting them all leaves the
+    # campaign empty rather than falling back to all the brand's lists.
+    model = models.ClaimCampaignSupplier
+    raw_id_fields = ('facility',)
+    readonly_fields = ('created_at',)
+    extra = 0
+    verbose_name = 'supplier (OS ID)'
+    verbose_name_plural = (
+        'suppliers (see "chosen suppliers only" above)'
+    )
+
+
+class ClaimCampaignAdminForm(forms.ModelForm):
+    """
+    Refuses a campaign without chosen suppliers for a contributor whose
+    active lists are too large: such a campaign covers every production
+    location on those lists, and the brand's campaign page loads them
+    all at once.
+    """
+
+    class Meta:
+        model = models.ClaimCampaign
+        fields = '__all__'
+
+    def clean(self):
+        from api.services import claim_campaign_service as service
+        cleaned = super().clean()
+        contributor = cleaned.get('contributor')
+        if contributor is None or cleaned.get('uses_roster'):
+            return cleaned
+        # Only when this save is what makes the campaign cover the lists,
+        # so an existing campaign can still be renamed or closed.
+        is_new = self.instance.pk is None
+        if not (
+            is_new
+            or 'contributor' in self.changed_data
+            or 'uses_roster' in self.changed_data
+        ):
+            return cleaned
+        facility_count = service.count_contributor_facilities(contributor)
+        if service.is_too_large(facility_count):
+            raise forms.ValidationError(
+                f'{contributor.name} has {facility_count:,} production '
+                f'locations on its active lists. A campaign that covers '
+                f'all of a brand\'s lists is limited to '
+                f'{service.MAX_LIST_FACILITIES:,}. Tick "chosen suppliers '
+                f'only" and add the suppliers to invite below instead.'
+            )
+        return cleaned
+
+
+class ClaimCampaignAdmin(admin.ModelAdmin):
+    form = ClaimCampaignAdminForm
+    list_display = ('name', 'code', 'contributor', 'status', 'has_access')
+    list_filter = ('status',)
+    search_fields = ('name', 'code', 'contributor__name')
+    readonly_fields = ('uuid', 'created_at', 'updated_at')
+    raw_id_fields = ('contributor',)
+    inlines = (ClaimCampaignSupplierInline,)
+    actions = ('close_campaigns', 'reopen_campaigns', 'give_brands_access')
+
+    @admin.display(boolean=True, description='Brand has access')
+    def has_access(self, campaign):
+        from api.services.claim_campaign_service import ACCESS_FLAG
+        if campaign.contributor is None:
+            # Its brand was deleted; nobody can see it.
+            return False
+        admin_user = campaign.contributor.admin
+        return admin_user.is_superuser or admin_user.groups.filter(
+            name=ACCESS_FLAG
+        ).exists()
+
+    @admin.action(description='Close selected campaigns')
+    def close_campaigns(self, request, queryset):
+        from api.models.facility.claim_campaign import ClaimCampaign
+        updated = queryset.exclude(
+            status=ClaimCampaign.Status.CLOSED
+        ).update(status=ClaimCampaign.Status.CLOSED)
+        self.message_user(request, f'Closed {updated} campaign(s).')
+
+    @admin.action(description='Reopen selected campaigns')
+    def reopen_campaigns(self, request, queryset):
+        from api.models.facility.claim_campaign import ClaimCampaign
+        # A campaign whose brand was deleted stays closed: nobody owns
+        # it, so it must not attribute new claims. Give it an owner first.
+        ownerless = queryset.filter(contributor__isnull=True).count()
+        updated = queryset.exclude(
+            status=ClaimCampaign.Status.ACTIVE
+        ).exclude(contributor__isnull=True).update(
+            status=ClaimCampaign.Status.ACTIVE
+        )
+        self.message_user(request, f'Reopened {updated} campaign(s).')
+        if ownerless:
+            self.message_user(
+                request,
+                f'{ownerless} campaign(s) have no owner (their brand was '
+                'deleted) and stay closed. Choose an owner to reopen one.',
+                level=messages.WARNING,
+            )
+
+    @admin.action(
+        description='Give these brands campaign access (premium)'
+    )
+    def give_brands_access(self, request, queryset):
+        from django.contrib.auth.models import Group
+        from api.services.claim_campaign_service import ACCESS_FLAG
+        group, _ = Group.objects.get_or_create(name=ACCESS_FLAG)
+        users = {
+            campaign.contributor.admin
+            for campaign in queryset.select_related('contributor__admin')
+            if campaign.contributor is not None
+        }
+        for user in users:
+            user.groups.add(group)
+        self.message_user(
+            request,
+            f'{len(users)} brand user(s) can now see Claims Campaigns.',
+        )
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        if obj.contributor is not None and not self.has_access(obj):
+            self.message_user(
+                request,
+                f'{obj.contributor.name} can\'t see this campaign yet: '
+                'claims campaigns are a premium feature. Use the "Give '
+                'these brands campaign access" action, or add the brand\'s '
+                'user to the claim_campaign_access group.',
+                level=messages.WARNING,
+            )
+
+    def get_readonly_fields(self, request, obj=None):
+        # The code is used in live campaign links; lock it after creation.
+        if obj:
+            return self.readonly_fields + ('code',)
+        return self.readonly_fields
+
+
 class FacilityAliasAdmin(SimpleHistoryAdmin):
+    # A NOT_A_FACILITY tombstone has facility=None; every field here is
+    # read-only so the change form renders it as "-" rather than offering
+    # a required FK select (OSDEV-3246).
     history_list_display = ('os_id', 'facility')
-    readonly_fields = ('os_id', 'facility', 'reason')
+    list_display = ('os_id', 'facility', 'reason', 'created_at')
+    list_filter = ('reason',)
+    search_fields = ('os_id', 'retired_external_id')
+    readonly_fields = (
+        'os_id',
+        'facility',
+        'reason',
+        'retired_source',
+        'retired_external_id',
+        'retirement_tally',
+    )
+
+
+class FacilityCandidateVoteAdmin(admin.ModelAdmin):
+    # Read-only (OSDEV-3245): votes are written through the API only.
+    list_display = ('facility', 'user', 'vote', 'created_at', 'updated_at')
+    list_filter = ('vote',)
+    search_fields = ('facility__id', 'user__email')
+    readonly_fields = ('facility', 'user', 'vote', 'created_at', 'updated_at')
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
+class FacilityCandidateRetirementRequestAdmin(admin.ModelAdmin):
+    # Read-only (OSDEV-3245): opened and dissolved by vote writes, closed
+    # by POST /api/v1/candidate-retirement-requests/{id}/approve/.
+    list_display = ('facility', 'tally', 'created_at', 'updated_at')
+    search_fields = ('facility__id',)
+    readonly_fields = ('facility', 'tally', 'created_at', 'updated_at')
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
 
 
 class SourceAdmin(admin.ModelAdmin):
     autocomplete_fields = ('contributor', )
     readonly_fields = ('source_type', 'facility_list', 'create')
     list_filter = ('source_type', 'contributor')
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        if change and 'contributor' in form.changed_data:
+            # The re-attribution is dispatched after this request's
+            # transaction commits, and for a list it runs as a Batch job
+            # that outlives the response, so the message must hold for
+            # both paths rather than claim either one. See OSDEV-3758.
+            messages.info(
+                request,
+                'Contributor updated. The extended fields contributed '
+                'through this source are being re-attributed to the new '
+                'contributor; for large lists this runs in the background '
+                'and can take a few minutes to appear.',
+            )
 
 
 class RequestLogAdmin(admin.ModelAdmin):
@@ -305,6 +696,18 @@ class WageIndicatorLinkTextConfigAdmin(admin.ModelAdmin):
     search_fields = ('link_type', 'display_text')
 
 
+class AnnouncementBannerAdmin(admin.ModelAdmin):
+    list_display = ('__str__', 'is_active', 'updated_at')
+    readonly_fields = ('created_at', 'updated_at')
+
+    # The single row is seeded by migration and edited in place.
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
 class USCountyTigerlineAdmin(admin.ModelAdmin):
     list_display = ('geoid', 'name')
     search_fields = ('geoid', 'name')
@@ -312,6 +715,10 @@ class USCountyTigerlineAdmin(admin.ModelAdmin):
 
 
 class PartnerDataFileUploadAdmin(admin.ModelAdmin):
+    # Production holds thousands of contributors, and a plain select only
+    # type-ahead matches from the start of an option label. Autocomplete
+    # searches ContributorAdmin.search_fields instead. (OSDEV-3966)
+    autocomplete_fields = ("contributor", )
     list_display = (
         "uuid",
         "contributor",
@@ -401,7 +808,15 @@ admin_site.register(models.FacilityMatch, FacilityMatchAdmin)
 admin_site.register(models.FacilityClaim, FacilityClaimAdmin)
 admin_site.register(models.FacilityClaimReviewNote,
                     FacilityClaimReviewNoteAdmin)
+admin_site.register(models.ClaimCampaign, ClaimCampaignAdmin)
 admin_site.register(models.FacilityAlias, FacilityAliasAdmin)
+admin_site.register(ClaimAffiliation, ClaimAffiliationAdmin)
+admin_site.register(ClaimCertification, ClaimCertificationAdmin)
+admin_site.register(models.FacilityCandidateVote, FacilityCandidateVoteAdmin)
+admin_site.register(
+    models.FacilityCandidateRetirementRequest,
+    FacilityCandidateRetirementRequestAdmin,
+)
 admin_site.register(Flag, FlagAdmin)
 admin_site.register(Sample, SampleAdmin)
 admin_site.register(Switch, SwitchAdmin)
@@ -418,6 +833,9 @@ admin_site.register(WageIndicatorCountryData, WageIndicatorCountryDataAdmin)
 admin_site.register(
     WageIndicatorLinkTextConfig, WageIndicatorLinkTextConfigAdmin
 )
+admin_site.register(AnnouncementBanner, AnnouncementBannerAdmin)
 admin_site.register(USCountyTigerline, USCountyTigerlineAdmin)
 admin_site.register(Polygon, PolygonAdmin)
+admin_site.register(ZoneSet, ZoneSetAdmin)
+admin_site.register(Zone, ZoneAdmin)
 admin_site.register(models.PartnerDataFileUpload, PartnerDataFileUploadAdmin)

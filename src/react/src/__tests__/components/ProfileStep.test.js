@@ -1,7 +1,15 @@
 import React from 'react';
-import { screen } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import renderWithProviders from '../../util/testUtils/renderWithProviders';
+import apiRequest from '../../util/apiRequest';
 import ProfileStep from '../../components/InitialClaimFlow/ClaimForm/Steps/ProfileStep/ProfileStep';
+
+// The affiliation and certification options come from the API (managed in
+// the Django admin); each test controls what it returns.
+jest.mock('../../util/apiRequest', () => ({
+    __esModule: true,
+    default: { get: jest.fn() },
+}));
 
 jest.mock('react-router-dom', () => {
     const actual = jest.requireActual('react-router-dom');
@@ -244,6 +252,12 @@ describe('ProfileStep component', () => {
             preloadedState: state,
         });
 
+    beforeEach(() => {
+        apiRequest.get.mockResolvedValue({
+            data: { affiliations: [], certifications: [] },
+        });
+    });
+
     afterEach(() => {
         jest.clearAllMocks();
     });
@@ -270,43 +284,175 @@ describe('ProfileStep component', () => {
         expect(betaLabels.length).toBeGreaterThan(0);
     });
 
-    test('hides business website field when already provided', () => {
+    const WEBSITE_PLACEHOLDER = 'https://company.com (max 200 characters)';
+    const WEBSITE_VERIFICATION_LABEL =
+        'Company website showing the production location address (e.g., Contact Us, Locations page)';
+
+    test('shows the address verification website read-only', () => {
         renderComponent({
             formData: {
                 ...defaultProps.formData,
+                locationAddressVerificationMethod: WEBSITE_VERIFICATION_LABEL,
+                businessWebsite: 'https://company.com/contact-us',
+            },
+        });
+
+        const websiteInput = screen.getByPlaceholderText(WEBSITE_PLACEHOLDER);
+        expect(websiteInput).toHaveValue('https://company.com/contact-us');
+        expect(websiteInput).toHaveAttribute('readonly');
+        expect(
+            screen.getByText(
+                /This is the website you gave to verify the company address/,
+            ),
+        ).toBeInTheDocument();
+        // The claimant can still choose to show the verification website.
+        expect(
+            screen.getByRole('checkbox', {
+                name: 'Show company website on profile',
+            }),
+        ).toBeEnabled();
+    });
+
+    test('keeps a prefilled website editable when it is not address verification', () => {
+        renderComponent({
+            formData: {
+                ...defaultProps.formData,
+                locationAddressVerificationMethod:
+                    'Utility bill showing company name and address',
                 businessWebsite: 'https://company.com',
             },
         });
 
-        const websiteInputs = screen.queryAllByPlaceholderText(
-            'https://company.com (max 200 characters)',
-        );
-        expect(websiteInputs.length).toBe(0);
+        const websiteInput = screen.getByPlaceholderText(WEBSITE_PLACEHOLDER);
+        expect(websiteInput).toHaveValue('https://company.com');
+        expect(websiteInput).not.toHaveAttribute('readonly');
+        expect(
+            screen.queryByText(
+                /This is the website you gave to verify the company address/,
+            ),
+        ).not.toBeInTheDocument();
     });
 
-    test('shows business website field when persisted value is invalid', () => {
+    test('shows the phone and website "show on profile" switches off by default', () => {
+        renderComponent();
+
+        expect(
+            screen.getByRole('checkbox', {
+                name: 'Show company phone on profile',
+            }),
+        ).not.toBeChecked();
+        expect(
+            screen.getByRole('checkbox', {
+                name: 'Show company website on profile',
+            }),
+        ).not.toBeChecked();
+    });
+
+    test('reflects stored "show on profile" choices', () => {
         renderComponent({
             formData: {
                 ...defaultProps.formData,
-                businessWebsite: 'not-a-valid-url',
+                facilityPhoneNumberPubliclyVisible: true,
+                facilityWebsitePubliclyVisible: true,
             },
         });
 
         expect(
-            screen.getByPlaceholderText(
-                'https://company.com (max 200 characters)',
-            ),
-        ).toBeInTheDocument();
+            screen.getByRole('checkbox', {
+                name: 'Show company phone on profile',
+            }),
+        ).toBeChecked();
+        expect(
+            screen.getByRole('checkbox', {
+                name: 'Show company website on profile',
+            }),
+        ).toBeChecked();
     });
 
-    test('shows business website field when not provided', () => {
+    test('reports "show on profile" changes to the form', () => {
+        renderComponent();
+
+        fireEvent.click(
+            screen.getByRole('checkbox', {
+                name: 'Show company website on profile',
+            }),
+        );
+        expect(mockHandleChange).toHaveBeenCalledWith(
+            'facilityWebsitePubliclyVisible',
+            true,
+        );
+
+        fireEvent.click(
+            screen.getByRole('checkbox', {
+                name: 'Show company phone on profile',
+            }),
+        );
+        expect(mockHandleChange).toHaveBeenCalledWith(
+            'facilityPhoneNumberPubliclyVisible',
+            true,
+        );
+    });
+
+    test('shows an empty, editable website field when none was given', () => {
+        renderComponent();
+
+        const websiteInput = screen.getByPlaceholderText(WEBSITE_PLACEHOLDER);
+        expect(websiteInput).toHaveValue('');
+        expect(websiteInput).not.toHaveAttribute('readonly');
+    });
+
+    test('offers the affiliation and certification options from the API', async () => {
+        apiRequest.get.mockResolvedValue({
+            data: {
+                affiliations: ['Cascale', 'ZDHC'],
+                certifications: ['BCI', 'LEED'],
+            },
+        });
+
+        renderComponent();
+
+        expect(apiRequest.get).toHaveBeenCalledWith(
+            '/api/claim-profile-options/',
+        );
+        const affiliations = screen.getByTestId('styled-select-affiliations');
+        expect(
+            await within(affiliations).findByText('Cascale'),
+        ).toBeInTheDocument();
+        expect(within(affiliations).getByText('ZDHC')).toBeInTheDocument();
+        expect(
+            within(affiliations).queryByText('Sustainable Apparel Coalition'),
+        ).not.toBeInTheDocument();
+        const certifications = screen.getByTestId(
+            'styled-select-certifications',
+        );
+        expect(within(certifications).getByText('LEED')).toBeInTheDocument();
+    });
+
+    test('renders empty dropdowns when the options request fails', async () => {
+        apiRequest.get.mockRejectedValue(new Error('network'));
+
+        renderComponent();
+
+        await screen.findByText('Compliance & Partnerships');
+        const affiliations = screen.getByTestId('styled-select-affiliations');
+        expect(within(affiliations).queryAllByRole('option')).toHaveLength(0);
+    });
+
+    test('links to support when an option is missing', () => {
         renderComponent();
 
         expect(
-            screen.getByPlaceholderText(
-                'https://company.com (max 200 characters)',
-            ),
+            screen.getByText(/Don't see your affiliation in the list\?/),
         ).toBeInTheDocument();
+        expect(
+            screen.getByText(/Don't see your certification in the list\?/),
+        ).toBeInTheDocument();
+        screen.getAllByRole('link', { name: 'Contact us' }).forEach(link => {
+            expect(link).toHaveAttribute(
+                'href',
+                'mailto:support@opensupplyhub.org',
+            );
+        });
     });
 });
 

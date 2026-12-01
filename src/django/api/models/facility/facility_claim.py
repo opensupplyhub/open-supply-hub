@@ -8,10 +8,11 @@ from django.db import models
 
 from countries.lib.countries import COUNTRY_CHOICES
 from api.constants import (
+    FacilityClaimAIDecisions,
+    FacilityClaimDenialTypes,
     FacilityClaimStatuses,
+    FacilityClaimWaitingOn,
     OriginSource,
-    Affiliations,
-    Certifications
 )
 
 
@@ -28,6 +29,24 @@ class FacilityClaim(models.Model):
         (FacilityClaimStatuses.APPROVED, FacilityClaimStatuses.APPROVED),
         (FacilityClaimStatuses.DENIED, FacilityClaimStatuses.DENIED),
         (FacilityClaimStatuses.REVOKED, FacilityClaimStatuses.REVOKED),
+    )
+
+    WAITING_ON_CHOICES = (
+        (FacilityClaimWaitingOn.OS_HUB, FacilityClaimWaitingOn.OS_HUB),
+        (FacilityClaimWaitingOn.CLAIMANT, FacilityClaimWaitingOn.CLAIMANT),
+    )
+
+    DENIAL_TYPE_CHOICES = (
+        (FacilityClaimDenialTypes.NO_RESPONSE,
+         FacilityClaimDenialTypes.NO_RESPONSE),
+        (FacilityClaimDenialTypes.NOT_ELIGIBLE,
+         FacilityClaimDenialTypes.NOT_ELIGIBLE),
+    )
+
+    AI_DECISION_CHOICES = (
+        (FacilityClaimAIDecisions.APPROVED,
+         FacilityClaimAIDecisions.APPROVED),
+        (FacilityClaimAIDecisions.HELD, FacilityClaimAIDecisions.HELD),
     )
 
     CUT_AND_SEW = 'Cut and Sew / RMG'
@@ -65,68 +84,6 @@ class FacilityClaim(models.Model):
         (WEAVING, WEAVING),
         (OTHER, OTHER),
     )
-
-    AFFILIATION_CHOICES = [
-        (choice, choice)
-        for choice in
-        [
-            Affiliations.BENEFITS_BUSINESS_WORKERS,
-            Affiliations.BETTER_MILLS_PROGRAM,
-            Affiliations.BETTER_WORK,
-            Affiliations.CANOPY,
-            Affiliations.ETHICAL_TRADING_INITIATIVE,
-            Affiliations.FAIR_LABOR_ASSOCIATION,
-            Affiliations.FAIR_WEAR_FOUNDATION,
-            Affiliations.HERFINANCE,
-            Affiliations.HERHEATH,
-            Affiliations.HERRESPECT,
-            Affiliations.SEDEX,
-            Affiliations.SOCIAL_LABOR_CONVERGENCE_PLAN,
-            Affiliations.SUSTAINABLE_APPAREL_COALITION,
-            Affiliations.SWEATFREE_PURCHASING_CONSORTIUM,
-            Affiliations.ZDHC,
-        ]
-    ]
-
-    CERTIFICATION_CHOICES = [
-        (choice, choice)
-        for choice in
-        [
-            Certifications.BCI,
-            Certifications.B_CORP,
-            Certifications.BLUESIGN,
-            Certifications.CANOPY,
-            Certifications.CRADLE_TO_CRADLE,
-            Certifications.EU_ECOLABEL,
-            Certifications.FAIRTRADE_USA,
-            Certifications.FSC,
-            Certifications.GLOBAL_RECYCLING_STANDARD,
-            Certifications.GOTS,
-            Certifications.GREEN_BUTTON,
-            Certifications.GREEN_SCREEN,
-            Certifications.HIGG_INDEX,
-            Certifications.IMO_CONTROL,
-            Certifications.INTERNATIONAL_WOOL_TEXTILE,
-            Certifications.ISO_9000,
-            Certifications.IVN_LEATHER,
-            Certifications.LEATHER_WORKING_GROUP,
-            Certifications.NORDIC_SWAN,
-            Certifications.OEKO_TEX_STANDARD,
-            Certifications.OEKO_TEX_STEP,
-            Certifications.OEKO_TEX_ECO_PASSPORT,
-            Certifications.OEKO_TEX_MADE_IN_GREEN,
-            Certifications.PEFC,
-            Certifications.REACH,
-            Certifications.RESPONSIBLE_DOWN_STANDARD,
-            Certifications.RESPONSIBLE_WOOL_STANDARD,
-            Certifications.RAINFOREST_ALLIANCE,
-            Certifications.SAB8000,
-            Certifications.ABVTEX,
-            Certifications.EMPRESA_B,
-            Certifications.ORIGEM_SUSTENTAVEL,
-            Certifications.SELO_ABR,
-        ]
-    ]
 
     uuid = models.UUIDField(
         null=False,
@@ -172,7 +129,7 @@ class FacilityClaim(models.Model):
         help_text='The website for the facility')
     facility_description = models.TextField(
         null=False,
-        blank=False,
+        blank=True,
         verbose_name='description',
         help_text='A description of the facility')
     linkedin_profile = models.URLField(
@@ -204,11 +161,57 @@ class FacilityClaim(models.Model):
         null=True,
         verbose_name='status change date',
     )
+    # The fields below refine `status` without adding values to it
+    # (OSDEV-3795): the four status values are stored and read by the
+    # API, the frontend and the claims automation pipeline.
+    waiting_on = models.CharField(
+        max_length=200,
+        null=True,
+        blank=True,
+        choices=WAITING_ON_CHOICES,
+        default=FacilityClaimWaitingOn.OS_HUB,
+        verbose_name='waiting on',
+        help_text=('Who has the next move while this claim is PENDING. '
+                   'OS_HUB = a moderator owes the next step (the claim '
+                   'is new, or the claimant updated it). CLAIMANT = the '
+                   'claimant was asked for something. Emptied on save '
+                   'once the claim is decided.'))
+    denial_type = models.CharField(
+        max_length=200,
+        null=True,
+        blank=True,
+        choices=DENIAL_TYPE_CHOICES,
+        verbose_name='denial type',
+        help_text=('Why this claim was DENIED. NO_RESPONSE = the '
+                   'claimant never answered. NOT_ELIGIBLE = a moderator '
+                   'reviewed the claim and ruled it out. Empty on claims '
+                   'that are not denied and on denials that have not '
+                   'been classified.'))
+    ai_decision = models.CharField(
+        max_length=200,
+        null=True,
+        blank=True,
+        choices=AI_DECISION_CHOICES,
+        verbose_name='AI decision',
+        help_text=('What the claims automation pipeline did with this '
+                   'claim. APPROVED = it approved the claim. HELD = it '
+                   'reviewed the claim and left it for a moderator. '
+                   'Empty when the pipeline has not reviewed the claim.'))
+    ai_decision_reason = models.TextField(
+        null=True,
+        blank=True,
+        verbose_name='AI decision reason',
+        help_text='Why the claims automation pipeline made its decision.')
     facility_name_english = models.CharField(
         max_length=200,
         null=True,
         blank=True,
-        help_text='Not editable official English facility name for the claim.',
+        help_text=(
+            'The official English facility name asserted by the claimant. '
+            'Editable through the claim form and the claimed-details form; '
+            'promoted on the production location page while the claim is '
+            'approved.'
+        ),
         verbose_name='facility name in English')
     facility_name_native_language = models.CharField(
         max_length=200,
@@ -221,9 +224,14 @@ class FacilityClaim(models.Model):
         null=True,
         blank=True,
         verbose_name='address',
-        help_text='Not editable facility address for this claim.')
+        help_text=(
+            'The facility address asserted by the claimant. Editable '
+            'through the claim form and the claimed-details form; promoted '
+            'on the production location page while the claim is approved.'
+        ))
     facility_location = gis_models.PointField(
         null=True,
+        blank=True,
         verbose_name='location',
         help_text='The lat/lng point location of the facility')
     facility_phone_number = models.CharField(
@@ -276,9 +284,9 @@ class FacilityClaim(models.Model):
         models.CharField(
             null=False,
             blank=False,
-            choices=AFFILIATION_CHOICES,
             max_length=50,
-            help_text='A group the facility is affiliated with',
+            help_text=('A group the facility is affiliated with. Offered '
+                       'values are managed as ClaimAffiliation options.'),
             verbose_name='facility affiliation',
         ),
         null=True,
@@ -290,9 +298,10 @@ class FacilityClaim(models.Model):
         models.CharField(
             null=False,
             blank=False,
-            choices=CERTIFICATION_CHOICES,
             max_length=50,
-            help_text='A certification the facility has achieved',
+            help_text=('A certification the facility has achieved. '
+                       'Offered values are managed as ClaimCertification '
+                       'options.'),
             verbose_name='facility certification',
         ),
         null=True,
@@ -337,6 +346,24 @@ class FacilityClaim(models.Model):
         blank=True,
         help_text='The processing types associated with the facility',
         verbose_name='processing types',
+    )
+    isic_4 = models.JSONField(
+        null=True,
+        blank=True,
+        help_text=(
+            'ISIC Rev 4 values the claimant submitted, each with every '
+            'level filled in.'
+        ),
+        verbose_name='ISIC Rev. 4',
+    )
+    isic_5 = models.JSONField(
+        null=True,
+        blank=True,
+        help_text=(
+            'ISIC Rev 5 values the claimant submitted, each with every '
+            'level filled in.'
+        ),
+        verbose_name='ISIC Rev. 5',
     )
     point_of_contact_person_name = models.CharField(
         max_length=200,
@@ -388,6 +415,7 @@ class FacilityClaim(models.Model):
         'Contributor',
         related_name='parent_company',
         null=True,
+        blank=True,
         default=None,
         on_delete=models.PROTECT,
         verbose_name='contributor parent company / supplier group',
@@ -405,6 +433,15 @@ class FacilityClaim(models.Model):
         null=True,
         blank=True,
         help_text='The sector(s) for goods made at the facility',
+    )
+    claim_invite = models.ForeignKey(
+        'FacilityClaimInvite',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='claims',
+        help_text='The invite whose claim link this claim was submitted '
+                  'from, if any.'
     )
     origin_source = models.CharField(
         choices=OriginSource.CHOICES,
@@ -506,12 +543,48 @@ class FacilityClaim(models.Model):
         verbose_name='claimant linkedin profile url',
         help_text="Claimant's LinkedIn profile URL."
     )
+    campaign = models.ForeignKey(
+        'ClaimCampaign',
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        help_text='The claim campaign this claim is attributed to.')
+    via_link = models.BooleanField(
+        default=False,
+        help_text='Whether the claim was submitted via a campaign link.')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+    # Stamped only by the claimant-facing pending-claim endpoints (field
+    # edits, attachment add/remove) — never by moderator actions, which
+    # also bump updated_at. This is what lets the claims queue show and
+    # sort by "updated by claimant" without conflating moderator edits.
+    claimant_updated_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text=('When the claimant last updated this claim or its '
+                   'attachments through the pending-claim edit flow.'))
 
     history = HistoricalRecords(
         excluded_fields=['uuid', 'origin_source']
     )
+
+    def save(self, *args, **kwargs):
+        """
+        Only a PENDING claim waits on anyone (OSDEV-3795). Clearing
+        `waiting_on` here covers every path that decides a claim, so no
+        caller has to remember it. A save limited by `update_fields`
+        of a claim that is not PENDING always writes `waiting_on` too,
+        even when the caller had already emptied it on the instance:
+        the stored value may still be set. An empty `update_fields`
+        stays what Django makes of it, a save that writes nothing.
+        `QuerySet.update()` does not call save and is not covered.
+        """
+        if self.status != FacilityClaimStatuses.PENDING:
+            self.waiting_on = None
+            update_fields = kwargs.get('update_fields')
+            if update_fields:
+                kwargs['update_fields'] = {*update_fields, 'waiting_on'}
+        super().save(*args, **kwargs)
 
     default_change_includes = (
         'facility_name_english',

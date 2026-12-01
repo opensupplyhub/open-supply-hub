@@ -1,4 +1,5 @@
 from rest_framework.request import Request
+from django.core.exceptions import FieldDoesNotExist
 from django.core.mail import send_mail
 from django.conf import settings
 from django.db import transaction
@@ -7,7 +8,6 @@ from waffle import switch_is_active
 from api.models import (
     FacilityList,
     FacilityClaim,
-    FacilityClaimReviewNote,
     ModerationEvent,
     Facility
 )
@@ -16,10 +16,17 @@ from api.constants import (
     FacilityClaimReviewNoteTypes,
     FacilityClaimStatuses,
 )
+from api.services.claim_live_check_fixes import FIX_TEXTS
+from api.services.facility_claim_review_note_service import (
+    create_review_note,
+)
 
 
 PRODUCTION_LOCATION_PAGE_SWITCH = 'enable_production_location_page'
 MODERATION_PAUSE_EMAILS_SWITCH = 'enable_moderation_pause_info'
+# Relaxed claim-eligibility policy (employees may claim): swaps the
+# owner/senior-management wording in claimant-facing copy.
+RELAXED_CLAIM_ELIGIBILITY_SWITCH = 'relaxed_claim_eligibility'
 
 
 def make_oshub_url(request: Request):
@@ -94,6 +101,9 @@ def send_claim_facility_confirmation_email(request, facility_claim):
         'facility_name': facility_claim.facility.name,
         'facility_address': facility_claim.facility.address,
         'facility_url': make_facility_url(request, facility_claim.facility),
+        'relaxed_eligibility': switch_is_active(
+            RELAXED_CLAIM_ELIGIBILITY_SWITCH
+        ),
     }
 
     send_mail(
@@ -129,11 +139,11 @@ def send_message_to_claimant_email(request, facility_claim, message):
     stage derivation; a record-less duplicate email is the cheaper
     failure.
     """
-    FacilityClaimReviewNote.objects.create(
-        claim=facility_claim,
-        author=request.user,
-        note=message,
-        note_type=FacilityClaimReviewNoteTypes.CLAIMANT_MESSAGE,
+    create_review_note(
+        facility_claim,
+        request.user,
+        message,
+        FacilityClaimReviewNoteTypes.CLAIMANT_MESSAGE,
     )
 
     subj_template = get_template('mail/message_claimant_subject.txt')
@@ -148,6 +158,16 @@ def send_message_to_claimant_email(request, facility_claim, message):
         'facility_address': facility_claim.facility.address,
         'facility_country': facility_country,
         'facility_url': make_facility_url(request, facility_claim.facility),
+        # OSDEV-2278: claimants update pending claims (fields and
+        # documents) on the platform instead of replying with
+        # attachments by email.
+        'claimed_url': '{}/claimed'.format(make_oshub_url(request)),
+        # Same eligibility sentence switch as the confirmation email, so
+        # the wrapper never contradicts the relaxed message body it
+        # carries.
+        'relaxed_eligibility': switch_is_active(
+            RELAXED_CLAIM_ELIGIBILITY_SWITCH
+        ),
     }
 
     sent_count = send_mail(
@@ -189,6 +209,77 @@ def send_claim_facility_approval_email(request, facility_claim):
         settings.CLAIM_FROM_EMAIL,
         [facility_claim.contributor.admin.email],
         html_message=html_template.render(approval_dictionary)
+    )
+
+
+def send_claim_live_check_not_passed_email(request, facility_claim, fixes,
+                                           check_again):
+    '''
+    Tell a claimant that the live check of their claim did not pass
+    (OSDEV-3804), with the same preset lines the claim form shows and a
+    link to the pending claim edit page (OSDEV-3805), which reads the
+    check's result itself: `fix` in the link only says which field to
+    scroll to first, and `check` to check again on save. `fixes` are
+    keys from claim_live_check_fixes; only their preset texts are ever
+    sent.
+    '''
+    subj_template = get_template(
+        'mail/claim_live_check_not_passed_subject.txt'
+    )
+    text_template = get_template('mail/claim_live_check_not_passed_body.txt')
+    html_template = get_template('mail/claim_live_check_not_passed_body.html')
+
+    facility = facility_claim.facility
+    fix_url = '{}/claimed/pending/{}'.format(
+        make_oshub_url(request), facility_claim.id
+    )
+    if fixes:
+        fix_url += '?fix={}'.format(fixes[0])
+        if check_again:
+            fix_url += '&check=1'
+    dictionary = {
+        'production_location_name': facility.name,
+        'production_location_address': facility.address,
+        'production_location_country': COUNTRY_NAMES[facility.country_code],
+        'production_location_url': make_facility_url(request, facility),
+        'fixes': [FIX_TEXTS[fix] for fix in fixes],
+        'fix_url': fix_url,
+    }
+
+    send_mail(
+        subj_template.render().rstrip(),
+        text_template.render(dictionary),
+        settings.CLAIM_FROM_EMAIL,
+        [facility_claim.contributor.admin.email],
+        html_message=html_template.render(dictionary)
+    )
+
+
+def send_claim_invite_email(request, claim_invite):
+    subj_template = get_template('mail/claim_invite_subject.txt')
+    text_template = get_template('mail/claim_invite_body.txt')
+    html_template = get_template('mail/claim_invite_body.html')
+
+    facility = claim_invite.facility
+    invite_dictionary = {
+        'sender_name': claim_invite.sent_by_contributor.name,
+        'note': claim_invite.note,
+        'production_location_name': facility.name,
+        'production_location_address': facility.address,
+        'production_location_country': COUNTRY_NAMES[facility.country_code],
+        'production_location_url': make_facility_url(request, facility),
+        'claim_url': '{}?invite={}'.format(
+            make_claim_url(request, facility),
+            claim_invite.uuid,
+        ),
+    }
+
+    send_mail(
+        subj_template.render(invite_dictionary).rstrip(),
+        text_template.render(invite_dictionary),
+        settings.CLAIM_FROM_EMAIL,
+        [claim_invite.recipient_email],
+        html_message=html_template.render(invite_dictionary)
     )
 
 
@@ -242,6 +333,56 @@ def send_claim_facility_revocation_email(request, facility_claim):
     )
 
 
+def send_claim_updated_by_claimant_notice(request, facility_claim, changes):
+    """
+    Internal notice to the Claims team when a claimant edits their own
+    pending claim (OSDEV-3371). `changes` is a list of human-readable
+    change descriptions (changed field names, attachment add/remove
+    events). The email deliberately carries only names and a dashboard
+    link — never document contents or download URLs.
+    """
+    subj_template = get_template('mail/claim_updated_by_claimant_subject.txt')
+    text_template = get_template('mail/claim_updated_by_claimant_body.txt')
+    html_template = get_template('mail/claim_updated_by_claimant_body.html')
+
+    facility = facility_claim.facility
+    notice_dictionary = {
+        'claim_id': facility_claim.id,
+        'facility_name': facility.name,
+        'facility_address': facility.address,
+        'facility_country': COUNTRY_NAMES.get(facility.country_code, ''),
+        'contributor_name': facility_claim.contributor.name,
+        'updated_at': facility_claim.claimant_updated_at,
+        'changes': changes,
+        'claim_dashboard_url': '{}/dashboard/claims/{}'.format(
+            make_oshub_url(request), facility_claim.id
+        ),
+    }
+
+    message = text_template.render(notice_dictionary)
+
+    create_review_note(
+        facility_claim,
+        request.user,
+        message,
+        FacilityClaimReviewNoteTypes.CLAIMANT_UPDATE,
+    )
+
+    sent_count = send_mail(
+        subj_template.render(notice_dictionary).rstrip(),
+        message,
+        settings.DEFAULT_FROM_EMAIL,
+        [settings.NOTIFICATION_EMAIL_TO],
+        html_message=html_template.render(notice_dictionary)
+    )
+
+    if sent_count != 1:
+        raise RuntimeError(
+            'Claim update notice email was not sent '
+            f'(send_mail returned {sent_count}).'
+        )
+
+
 def send_approved_claim_notice_to_one_contributor(request, claim, contributor):
     subj_template = get_template(
         'mail/approved_facility_claim_contributor_notice_subject.txt')
@@ -282,7 +423,55 @@ def send_approved_claim_notice_to_list_contributors(request, facility_claim):
                                                       contributor)
 
 
-def send_claim_update_note_to_one_contributor(request, claim, contributor):
+# Claim fields whose edit changes the name or address the production
+# location page displays, which the update notice calls out explicitly.
+CLAIM_NAME_ADDRESS_FIELDS = ('facility_name_english', 'facility_address')
+
+# Labels for the update notices where the model's verbose name reads badly.
+CLAIM_CHANGE_LABELS = {
+    'facility_name_english': 'Facility name (English)',
+    'facility_phone_number_publicly_visible': 'Phone number shown on profile',
+    'facility_website_publicly_visible': 'Website shown on profile',
+    'point_of_contact_publicly_visible': 'Contact person shown on profile',
+    'office_info_publicly_visible': 'Office info shown on profile',
+}
+
+
+def claim_change_label(change):
+    if change['name'] in CLAIM_CHANGE_LABELS:
+        return CLAIM_CHANGE_LABELS[change['name']]
+    verbose_name = str(change['verbose_name'])
+    return verbose_name[:1].upper() + verbose_name[1:]
+
+
+def describe_pending_claim_changes(claim, field_names):
+    '''
+    The lines of the Claims team notice for a claimant's pending-claim
+    edit, labelled like the contributor update notice. A visibility flag
+    (FacilityClaim.VISIBILITY_FLAGS) also shows its direction, since it
+    decides whether a value goes public: a changed boolean can only have
+    flipped, so the previous value is the opposite of the current one.
+    '''
+    descriptions = []
+    for name in sorted(field_names):
+        try:
+            verbose_name = FacilityClaim._meta.get_field(name).verbose_name
+        except FieldDoesNotExist:
+            verbose_name = name
+        label = claim_change_label(
+            {'name': name, 'verbose_name': verbose_name}
+        )
+        if name in FacilityClaim.VISIBILITY_FLAGS:
+            transition = 'No → Yes' if getattr(claim, name) else 'Yes → No'
+            descriptions.append('{}: {}'.format(label, transition))
+        else:
+            descriptions.append('Updated {}'.format(label))
+    return descriptions
+
+
+def send_claim_update_note_to_one_contributor(
+    request, claim, contributor, changes=None
+):
     subj_template = get_template(
         'mail/facility_claim_profile_update_contributor_notice_subject.txt')
     text_template = get_template(
@@ -292,12 +481,15 @@ def send_claim_update_note_to_one_contributor(request, claim, contributor):
 
     facility_country = COUNTRY_NAMES[claim.facility.country_code]
 
-    changes = claim.get_changes()
+    if changes is None:
+        changes = claim.get_changes()
+    name_or_address_changed = False
     if changes:
+        name_or_address_changed = any(
+            c['name'] in CLAIM_NAME_ADDRESS_FIELDS for c in changes
+        )
         changes = [
-            '{}: {}'.format(
-                c['verbose_name'][:1].upper() + c['verbose_name'][1:],
-                c['current'])
+            '{}: {}'.format(claim_change_label(c), c['current'])
             for c in changes
         ]
 
@@ -307,6 +499,7 @@ def send_claim_update_note_to_one_contributor(request, claim, contributor):
         'facility_country': facility_country,
         'facility_url': make_facility_url(request, claim.facility),
         'changes': changes,
+        'name_or_address_changed': name_or_address_changed,
     }
 
     send_mail(
@@ -318,18 +511,30 @@ def send_claim_update_note_to_one_contributor(request, claim, contributor):
     )
 
 
-def send_claim_update_notice_to_list_contributors(request, facility_claim):
+def send_claim_update_notice_to_list_contributors(
+    request, facility_claim, changes=None
+):
+    '''
+    Notify every contributor listed on the claimed location, except the
+    claimant: recording a claimed name or address as a contribution
+    makes the claimant one of the location's contributors, and they do
+    not need to hear about their own edit. `changes` is the claim diff
+    to report (claim.get_changes() when omitted); the caller passes it
+    when a later save of the claim would have hidden the edit.
+    '''
     list_contributors = [
         source.contributor
         for source in
         facility_claim.facility.sources()
         if source.contributor is not None
+        and source.contributor != facility_claim.contributor
     ]
 
     for contributor in list_contributors:
         send_claim_update_note_to_one_contributor(request,
                                                   facility_claim,
-                                                  contributor)
+                                                  contributor,
+                                                  changes)
 
 
 def send_api_notice(contributor, limit, grace_limit=None):

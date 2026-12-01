@@ -2,7 +2,9 @@ import json
 from datetime import date
 
 from api.constants import FacilityClaimStatuses
+from api.signals import moderation_event_update_handler_for_opensearch
 from api.models import (
+    ModerationEvent,
     Contributor,
     Facility,
     FacilityClaim,
@@ -16,11 +18,18 @@ from rest_framework.test import APITestCase
 from waffle.testutils import override_switch
 
 from django.contrib.gis.geos import Point
+from django.db.models.signals import post_save
 from django.urls import reverse
 
 
 class FacilityClaimTest(APITestCase):
     def setUp(self):
+        # A claimed-details edit of the name or address now records a
+        # moderation event; its OpenSearch propagation is outside unit
+        # tests, like in the moderation event test base.
+        post_save.disconnect(
+            moderation_event_update_handler_for_opensearch, ModerationEvent
+        )
         self.email = "test@example.com"
         self.password = "example123"
         self.user = User.objects.create(email=self.email)
@@ -367,7 +376,7 @@ class FacilityClaimTest(APITestCase):
             "office_country_code": "US",
             "parent_company_name": "Big Parent Corporation",
             "facility_affiliations": [
-                "Sustainable Apparel Coalition",
+                "Cascale",
                 "Canopy",
             ],
             "facility_certifications": ["BCI", "Canopy"],
@@ -426,7 +435,7 @@ class FacilityClaimTest(APITestCase):
         )
         self.assertEqual(
             claim.facility_affiliations,
-            ["Sustainable Apparel Coalition", "Canopy"],
+            ["Cascale", "Canopy"],
         )
         self.assertEqual(
             claim.facility_certifications,
@@ -468,3 +477,61 @@ class FacilityClaimTest(APITestCase):
             claim.point_of_contact_publicly_visible,
             True,
         )
+
+    def _post_minimal_claim(self, **extra_fields):
+        self.client.post(
+            "/user-login/",
+            {"email": self.email, "password": self.password},
+            format="json",
+        )
+        claim_data = {
+            "your_name": "Jane Smith",
+            "your_title": "Operations Manager",
+            "your_business_website": "https://example.com",
+            "business_website": "https://facility.com",
+            "business_linkedin_profile": (
+                "https://linkedin.com/company/facility"
+            ),
+            "facility_phone_number": "+1-555-1234",
+        }
+        claim_data.update(extra_fields)
+        # Multipart, like the claim form, which sends booleans as the
+        # strings "true"/"false".
+        return self.client.post(
+            f"/api/facilities/{self.facility.id}/claim/", claim_data
+        )
+
+    @override_switch("claim_a_facility", active=True)
+    def test_create_claim_saves_profile_visibility_choices(self):
+        response = self._post_minimal_claim(
+            facility_website_publicly_visible="true",
+            facility_phone_number_publicly_visible="true",
+        )
+        self.assertEqual(200, response.status_code, response.content)
+
+        claim = FacilityClaim.objects.get(facility=self.facility)
+        self.assertEqual("https://facility.com", claim.facility_website)
+        self.assertTrue(claim.facility_website_publicly_visible)
+        self.assertEqual("+1-555-1234", claim.facility_phone_number)
+        self.assertTrue(claim.facility_phone_number_publicly_visible)
+
+    @override_switch("claim_a_facility", active=True)
+    def test_create_claim_keeps_website_and_phone_private_by_default(self):
+        response = self._post_minimal_claim()
+        self.assertEqual(200, response.status_code, response.content)
+
+        claim = FacilityClaim.objects.get(facility=self.facility)
+        self.assertFalse(claim.facility_website_publicly_visible)
+        self.assertFalse(claim.facility_phone_number_publicly_visible)
+
+    @override_switch("claim_a_facility", active=True)
+    def test_create_claim_saves_explicit_private_choices(self):
+        response = self._post_minimal_claim(
+            facility_website_publicly_visible="false",
+            facility_phone_number_publicly_visible="false",
+        )
+        self.assertEqual(200, response.status_code, response.content)
+
+        claim = FacilityClaim.objects.get(facility=self.facility)
+        self.assertFalse(claim.facility_website_publicly_visible)
+        self.assertFalse(claim.facility_phone_number_publicly_visible)

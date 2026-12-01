@@ -2,44 +2,55 @@ locals {
   frontend_bucket_name = "${lower(replace(var.project, " ", ""))}-${lower(var.environment)}-frontend-${var.aws_region}"
   api_cache_behaviors = [
     {
-      path_pattern = "api/facilities/*"
-      default_ttl  = var.api_facilities_cache_default_ttl
-      max_ttl      = var.api_facilities_cache_max_ttl
+      path_pattern                = "api/facilities/*"
+      default_ttl                 = var.api_facilities_cache_default_ttl
+      max_ttl                     = var.api_facilities_cache_max_ttl
+      viewer_request_function_arn = null
     },
     {
       path_pattern = "api/v1/production-locations*"
       default_ttl  = var.api_production_locations_cache_default_ttl
       max_ttl      = var.api_production_locations_cache_max_ttl
+      # Identity record registration lives under this prefix. Guarded
+      # here rather than in its own behavior so the ordering of the
+      # api_cache_behaviors list, which decides precedence, is unchanged.
+      viewer_request_function_arn = length(var.identity_record_allowlist) > 0 ? aws_cloudfront_function.identity_record_allowlist.arn : null
     },
     {
-      path_pattern = "api/partner-field-groups/*"
-      default_ttl  = var.api_partner_field_groups_cache_default_ttl
-      max_ttl      = var.api_partner_field_groups_cache_max_ttl
+      path_pattern                = "api/partner-field-groups/*"
+      default_ttl                 = var.api_partner_field_groups_cache_default_ttl
+      max_ttl                     = var.api_partner_field_groups_cache_max_ttl
+      viewer_request_function_arn = null
     },
     {
-      path_pattern = "api/partner-fields/*"
-      default_ttl  = var.api_partner_fields_cache_default_ttl
-      max_ttl      = var.api_partner_fields_cache_max_ttl
+      path_pattern                = "api/partner-fields/*"
+      default_ttl                 = var.api_partner_fields_cache_default_ttl
+      max_ttl                     = var.api_partner_fields_cache_max_ttl
+      viewer_request_function_arn = null
     },
     {
-      path_pattern = "api/partner-group-contributors*"
-      default_ttl  = var.api_partner_group_contributors_cache_default_ttl
-      max_ttl      = var.api_partner_group_contributors_cache_max_ttl
+      path_pattern                = "api/partner-group-contributors*"
+      default_ttl                 = var.api_partner_group_contributors_cache_default_ttl
+      max_ttl                     = var.api_partner_group_contributors_cache_max_ttl
+      viewer_request_function_arn = null
     },
     {
-      path_pattern = "api/contributors/"
-      default_ttl  = var.api_contributors_cache_default_ttl
-      max_ttl      = var.api_contributors_cache_max_ttl
+      path_pattern                = "api/contributors/"
+      default_ttl                 = var.api_contributors_cache_default_ttl
+      max_ttl                     = var.api_contributors_cache_max_ttl
+      viewer_request_function_arn = null
     },
     {
-      path_pattern = "api/contributor-lists-sorted/*"
-      default_ttl  = var.api_contributor_lists_sorted_cache_default_ttl
-      max_ttl      = var.api_contributor_lists_sorted_cache_max_ttl
+      path_pattern                = "api/contributor-lists-sorted/*"
+      default_ttl                 = var.api_contributor_lists_sorted_cache_default_ttl
+      max_ttl                     = var.api_contributor_lists_sorted_cache_max_ttl
+      viewer_request_function_arn = null
     },
     {
-      path_pattern = "api/parent-companies/*"
-      default_ttl  = var.api_parent_companies_cache_default_ttl
-      max_ttl      = var.api_parent_companies_cache_max_ttl
+      path_pattern                = "api/parent-companies/*"
+      default_ttl                 = var.api_parent_companies_cache_default_ttl
+      max_ttl                     = var.api_parent_companies_cache_max_ttl
+      viewer_request_function_arn = null
     }
   ]
 }
@@ -70,6 +81,24 @@ resource "aws_s3_bucket_versioning" "react" {
 
   versioning_configuration {
     status = "Disabled"
+  }
+}
+
+# No age-based expiration here: retired hashed assets are pruned by the
+# deploy itself, by membership against the build it just uploaded, so a gap
+# between deploys can never delete files the live site uses (OSDEV-3895).
+resource "aws_s3_bucket_lifecycle_configuration" "react" {
+  bucket = aws_s3_bucket.react.id
+
+  rule {
+    id     = "abort-incomplete-uploads"
+    status = "Enabled"
+
+    filter {}
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
+    }
   }
 }
 
@@ -156,6 +185,28 @@ resource "aws_cloudfront_function" "homepage_uri_rewrite" {
   comment = "Routes / to Craft CMS homepage, or redirects to /map if query params are present"
 }
 
+#
+# Identity record registration is a write that goes live immediately and
+# has no moderation step behind it, unlike a production location
+# submission. While that is true, this bounds which OS IDs an issuer may
+# register against. The OS ID is in the URL path, so the check needs
+# neither the request body nor an application change.
+#
+# Created unconditionally because CloudFront refuses to delete a function
+# still attached to a distribution, and terraform does not order the
+# detach first. Only the association is conditional; a function attached
+# to nothing is inert.
+resource "aws_cloudfront_function" "identity_record_allowlist" {
+  name    = "func${local.short}IdentityRecordAllowlist"
+  runtime = "cloudfront-js-1.0"
+  publish = true
+  comment = "Refuses identity record registration outside the allowlisted OS IDs"
+  code = templatefile(
+    "${path.module}/cloudfront-functions/identity_record_allowlist.js.tftpl",
+    { allowed_os_ids = jsonencode([for id in var.identity_record_allowlist : upper(id)]) }
+  )
+}
+
 resource "aws_cloudfront_distribution" "cdn" {
   depends_on = [
     aws_s3_bucket.logs,
@@ -228,12 +279,17 @@ resource "aws_cloudfront_distribution" "cdn" {
     cached_methods   = ["GET", "HEAD"]
     target_origin_id = "originS3"
 
+    # Static files vary on neither cookies nor query strings; forwarding them
+    # put both in the cache key and fragmented the cache per user. TTLs follow
+    # the origin's Cache-Control headers (immutable hashed assets, no-cache
+    # index.html — OSDEV-3894); the default applies only to responses without
+    # one (OSDEV-3896).
     forwarded_values {
-      query_string = true
+      query_string = false
       headers      = []
 
       cookies {
-        forward = "all"
+        forward = "none"
       }
     }
 
@@ -251,8 +307,8 @@ resource "aws_cloudfront_distribution" "cdn" {
     compress               = false
     viewer_protocol_policy = "redirect-to-https"
     min_ttl                = 0
-    default_ttl            = 0
-    max_ttl                = 300
+    default_ttl            = 86400
+    max_ttl                = 31536000
   }
 
   # Homepage proxy — serves Craft CMS at / when enable_homepage_proxy = true.
@@ -336,6 +392,15 @@ resource "aws_cloudfront_distribution" "cdn" {
         }
       }
 
+      dynamic "function_association" {
+        for_each = ordered_cache_behavior.value.viewer_request_function_arn == null ? [] : [1]
+
+        content {
+          event_type   = "viewer-request"
+          function_arn = ordered_cache_behavior.value.viewer_request_function_arn
+        }
+      }
+
       compress               = true
       viewer_protocol_policy = "redirect-to-https"
       min_ttl                = 0
@@ -364,6 +429,67 @@ resource "aws_cloudfront_distribution" "cdn" {
     min_ttl                = 0
     default_ttl            = 0
     max_ttl                = 300
+  }
+
+  # The identity resolver (OSDEV-3581, OSDEV-3586). These are root-level
+  # paths rather than sitting under api/, because the identifier address is
+  # a published contract that outlives internal API versioning. Without
+  # these two behaviors they fall through to the default, which serves the
+  # React bundle from S3, and the resolver is unreachable however well the
+  # Django side works.
+  #
+  # Not cached. The redirect target changes the moment a record is
+  # registered against an identifier, and a cached 302 would keep sending
+  # visitors to the plain location page after that. The always-current
+  # guarantee is the whole premise of the pilot, so correctness wins over
+  # edge caching here; revisit alongside the rate limiting in OSDEV-3587 if
+  # load ever justifies a short TTL.
+  #
+  # All headers are forwarded because the response is chosen by content
+  # negotiation. Dropping Accept would make every request look identical to
+  # Django and collapse the link-set path into the redirect path.
+  ordered_cache_behavior {
+    path_pattern     = "osid/*"
+    allowed_methods  = ["GET", "HEAD", "OPTIONS"]
+    cached_methods   = ["GET", "HEAD", "OPTIONS"]
+    target_origin_id = "originAlb"
+
+    forwarded_values {
+      query_string = true
+      headers      = ["*"]
+
+      cookies {
+        forward = "all"
+      }
+    }
+
+    compress               = true
+    viewer_protocol_policy = "redirect-to-https"
+    min_ttl                = 0
+    default_ttl            = 0
+    max_ttl                = 0
+  }
+
+  ordered_cache_behavior {
+    path_pattern     = ".well-known/*"
+    allowed_methods  = ["GET", "HEAD", "OPTIONS"]
+    cached_methods   = ["GET", "HEAD", "OPTIONS"]
+    target_origin_id = "originAlb"
+
+    forwarded_values {
+      query_string = true
+      headers      = ["*"]
+
+      cookies {
+        forward = "all"
+      }
+    }
+
+    compress               = true
+    viewer_protocol_policy = "redirect-to-https"
+    min_ttl                = 0
+    default_ttl            = 0
+    max_ttl                = 0
   }
 
   ordered_cache_behavior {
@@ -412,6 +538,28 @@ resource "aws_cloudfront_distribution" "cdn" {
 
   ordered_cache_behavior {
     path_pattern     = "/api-feature-flags/*"
+    allowed_methods  = ["DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"]
+    cached_methods   = ["GET", "HEAD", "OPTIONS"]
+    target_origin_id = "originAlb"
+
+    forwarded_values {
+      query_string = true
+      headers      = ["*"]
+
+      cookies {
+        forward = "all"
+      }
+    }
+
+    compress               = true
+    viewer_protocol_policy = "redirect-to-https"
+    min_ttl                = 0
+    default_ttl            = 0
+    max_ttl                = 300
+  }
+
+  ordered_cache_behavior {
+    path_pattern     = "/api-announcement-banner/*"
     allowed_methods  = ["DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"]
     cached_methods   = ["GET", "HEAD", "OPTIONS"]
     target_origin_id = "originAlb"

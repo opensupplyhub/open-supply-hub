@@ -20,6 +20,7 @@ class ProcessingAction:
     NOTIFY_COMPLETE = 'notify_complete'
     ITEM_REMOVED = 'item_removed'
     UNDO_MERGE = 'undo_merge'
+    REASSIGN_EXTENDED_FIELDS = 'reassign_extended_fields'
 
 
 class FacilitiesQueryParams:
@@ -36,6 +37,8 @@ class FacilitiesQueryParams:
     PARENT_COMPANY = 'parent_company'
     FACILITY_TYPE = 'facility_type'
     PROCESSING_TYPE = 'processing_type'
+    ISIC_4 = 'isic_4'
+    ISIC_5 = 'isic_5'
     PROCESSING_TYPE_EXACT = 'processing_type_exact'
     PRODUCT_TYPE = 'product_type'
     NUMBER_OF_WORKERS = 'number_of_workers'
@@ -97,6 +100,39 @@ class FacilityClaimStatuses:
     REVOKED = 'REVOKED'
 
 
+class FacilityClaimWaitingOn:
+    # Who has the next move on a PENDING claim (OSDEV-3795). Empty on
+    # claims that are not pending.
+    OS_HUB = 'OS_HUB'
+    CLAIMANT = 'CLAIMANT'
+
+
+class FacilityClaimDenialTypes:
+    # Why a DENIED claim was closed (OSDEV-3795). Empty means the denial
+    # has not been classified.
+    #   NO_RESPONSE  the claimant never answered; not a strike
+    #   NOT_ELIGIBLE a moderator reviewed the claim and ruled it out
+    NO_RESPONSE = 'NO_RESPONSE'
+    NOT_ELIGIBLE = 'NOT_ELIGIBLE'
+
+
+class FacilityClaimAIDecisions:
+    # What the claims automation pipeline did with a claim (OSDEV-3795).
+    #   APPROVED it approved the claim itself
+    #   HELD     it reviewed the claim and left it for a moderator
+    APPROVED = 'APPROVED'
+    HELD = 'HELD'
+
+
+class FacilityClaimLiveCheckStatuses:
+    # Where a live check of a just-submitted claim stands (OSDEV-3804).
+    # Explained in api/services/claim_live_check_service.py.
+    CHECKING = 'CHECKING'
+    PASSED = 'PASSED'
+    NOT_PASSED = 'NOT_PASSED'
+    UNAVAILABLE = 'UNAVAILABLE'
+
+
 class FacilityClaimReviewNoteTypes:
     # Direction of the note:
     #   INTERNAL         moderator -> moderator
@@ -106,62 +142,6 @@ class FacilityClaimReviewNoteTypes:
     INTERNAL = 'INTERNAL'
     CLAIMANT_MESSAGE = 'CLAIMANT_MESSAGE'
     CLAIMANT_UPDATE = 'CLAIMANT_UPDATE'
-
-
-class Affiliations:
-    BENEFITS_BUSINESS_WORKERS = 'Benefits for Business and Workers (BBW)'
-    BETTER_MILLS_PROGRAM = 'Better Mills Program'
-    BETTER_WORK = 'Better Work (ILO)'
-    CANOPY = 'Canopy'
-    ETHICAL_TRADING_INITIATIVE = 'Ethical Trading Initiative'
-    EUROPEAN_OUTDOOR_GROUP = 'European Outdoor Group'
-    FAIR_LABOR_ASSOCIATION = 'Fair Labor Association'
-    FAIR_WEAR_FOUNDATION = 'Fair Wear Foundation'
-    SEDEX = 'SEDEX'
-    SOCIAL_LABOR_CONVERGENCE_PLAN = 'Social and Labor Convergence Plan (SLCP)'
-    SUSTAINABLE_APPAREL_COALITION = 'Sustainable Apparel Coalition'
-    SWEATFREE_PURCHASING_CONSORTIUM = 'Sweatfree Purchasing Consortium'
-    HERHEATH = 'HERhealth'
-    HERFINANCE = 'HERfinance'
-    HERRESPECT = 'HERrespect'
-    ZDHC = 'ZDHC'
-
-
-class Certifications:
-    BCI = 'BCI'
-    B_CORP = 'B Corp'
-    BLUESIGN = 'Bluesign'
-    CANOPY = 'Canopy'
-    CRADLE_TO_CRADLE = 'Cradle to Cradle'
-    EU_ECOLABEL = 'EU Ecolabel'
-    FSC = 'FSC'
-    GLOBAL_RECYCLING_STANDARD = 'Global Recycling Standard (GRS)'
-    GOTS = 'GOTS'
-    GREEN_SCREEN = 'Green Screen for Safer Chemicals'
-    HIGG_INDEX = 'Higg Index'
-    IMO_CONTROL = 'IMO Control'
-    INTERNATIONAL_WOOL_TEXTILE = ('International Wool Textile Organisation'
-                                  ' (IWTO)')
-    ISO_9000 = 'ISO 9000'
-    IVN_LEATHER = 'IVN leather'
-    LEATHER_WORKING_GROUP = 'Leather Working Group'
-    NORDIC_SWAN = 'Nordic Swan'
-    OEKO_TEX_STANDARD = 'Oeko-Tex Standard 100'
-    OEKO_TEX_STEP = 'Oeko-Tex STeP'
-    OEKO_TEX_ECO_PASSPORT = 'Oeko-Tex Eco Passport'
-    OEKO_TEX_MADE_IN_GREEN = 'Oeko-Tex Made in Green'
-    PEFC = 'PEFC'
-    REACH = 'REACH'
-    RESPONSIBLE_DOWN_STANDARD = 'Responsible Down Standard (RDS)'
-    RESPONSIBLE_WOOL_STANDARD = 'Responsible Wool Standard (RWS)'
-    RAINFOREST_ALLIANCE = 'Rainforest Alliance'
-    SAB8000 = 'SA8000'
-    GREEN_BUTTON = 'Green Button'
-    FAIRTRADE_USA = 'Fairtrade USA'
-    ABVTEX = 'ABVTEX'
-    EMPRESA_B = 'Empresa B'
-    ORIGEM_SUSTENTAVEL = 'Origem Sustentável'
-    SELO_ABR = 'Selo ABR'
 
 
 class LogDownloadQueryParams:
@@ -237,6 +217,36 @@ class APIErrorMessages:
 
 class FacilitiesDownloadSettings:
     FREE_FACILITIES_DOWNLOAD_LIMIT = 5000
+    # Query param that ties pages 2..N of a download to the session that
+    # was opened (and charged) by page 1.
+    DOWNLOAD_ID_PARAM = 'download_id'
+    # Must be a cache shared by every Django process (memcached), since
+    # consecutive pages can be served by different workers or tasks.
+    SESSION_CACHE_ALIAS = 'facility_downloads'
+    SESSION_TTL_SECONDS = 1800
+
+
+class FacilitiesDownloadErrorMessages:
+    SESSION_REQUIRED = (
+        'Pages after the first one require the download_id returned in the '
+        '"next" link of the first page. Start the download from page 1.'
+    )
+    SESSION_INVALID = (
+        'The download session is invalid or has expired. Please start the '
+        'download again from page 1.'
+    )
+    SESSION_UNAVAILABLE = (
+        'Downloads are temporarily unavailable. Please try again later.'
+    )
+    LOGIN_REQUIRED = 'You must be logged in to download production locations.'
+    EMBED_SINGLE_CONTRIBUTOR = (
+        'Embedded map downloads must filter by exactly one contributor.'
+    )
+    EMBED_NOT_ENABLED = (
+        'Embedded map is not configured for the provided contributor.'
+    )
+    INVALID_PAGE = 'The page parameter must be a positive integer.'
+    INVALID_PAGE_SIZE = 'The pageSize parameter must be a positive integer.'
 
 
 class FacilitiesListSettings:
@@ -270,6 +280,10 @@ class APIV1CommonErrorMessages:
     )
     LOCATION_NOT_FOUND = 'The location with the given id was not found.'
     LOCATION_ID_NOT_VALID = 'The value must be a valid id.'
+    PAGE_NOT_FOUND = 'The requested page is past the last page.'
+    CANDIDATE_NEARBY_LOGIN_REQUIRED = (
+        'Log in to sort or filter candidates by nearby facilities.'
+    )
 
 
 class APIV1LocationContributionErrorMessages:
@@ -297,6 +311,20 @@ class APIV1ModerationEventErrorMessages:
     EVENT_NOT_PENDING = 'The moderation event should be in PENDING status.'
     INVALID_UUID_FORMAT = 'Invalid UUID format.'
     PERMISSION_DENIED = 'You do not have permission to perform this action.'
+
+
+class APIV1CandidateVoteErrorMessages:
+    NOT_A_CANDIDATE = (
+        'The location with the given id is not a candidate open to '
+        'validation votes.'
+    )
+    INVALID_VOTE = "vote must be 'confirmed' or 'not_a_facility'."
+    REQUEST_NOT_FOUND = 'Candidate retirement request not found.'
+    PILOT_DISABLED = 'Not found.'
+    CONSENSUS_BROKEN = (
+        'The live tally no longer supports retirement; the request has '
+        'been closed and the candidate was not retired.'
+    )
 
 
 # If the error isn’t field-specific, the non_field_errors key will be used

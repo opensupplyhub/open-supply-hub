@@ -20,6 +20,7 @@ const initialState = Object.freeze({
     formData: Object.freeze({
         // Eligibility step.
         claimantLocationRelationship: null,
+        campaign: '',
 
         // Contact step.
         pointOfContactEmail: '',
@@ -33,14 +34,25 @@ const initialState = Object.freeze({
         claimantLinkedinProfileUrl: '',
 
         // Business step.
+        facilityNameEnglish: '',
+        facilityAddress: '',
         locationAddressVerificationMethod: '',
         businessLinkedinProfile: '',
         businessWebsite: '',
         companyAddressVerificationDocuments: [],
+        // The data-quality warnings the claimant continued past on this
+        // step, with the name and address they were shown for, so a
+        // later edit of either value re-runs the check (OSDEV-3489).
+        qualityWarningsDismissed: null,
 
         // Profile step - Production Location Overview.
         localLanguageName: '',
         facilityPhoneNumber: '',
+        // Whether the company phone and website are shown on the
+        // production location profile. Off until the claimant opts in
+        // (OSDEV-2680).
+        facilityPhoneNumberPubliclyVisible: false,
+        facilityWebsitePubliclyVisible: false,
         facilityDescription: '',
 
         // Profile step - Company Information.
@@ -54,6 +66,8 @@ const initialState = Object.freeze({
         facilityType: [],
         facilityProductionTypes: [],
         facilityProductTypes: [],
+        isic4: [],
+        isic5: [],
         numberOfWorkers: '',
         facilityFemaleWorkersPercentage: '',
         facilityMinimumOrderQuantity: '',

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { array, func, object } from 'prop-types';
+import { array, bool, func, object, string } from 'prop-types';
 import { withStyles } from '@material-ui/core/styles';
 import Typography from '@material-ui/core/Typography';
 import TextField from '@material-ui/core/TextField';
@@ -9,15 +9,22 @@ import VerifiedUser from '@material-ui/icons/VerifiedUser';
 import Spa from '@material-ui/icons/Spa';
 
 import Switch from '@material-ui/core/Switch';
+import FormControlLabel from '@material-ui/core/FormControlLabel';
+import findSelectedOption from '../utils';
 import FormFieldTitle from '../../../Shared/FormFieldTitle/FormFieldTitle';
 import FormFieldHint from '../../../Shared/FormFieldHint/FormFieldHint';
 import IconComponent from '../../../../Shared/IconComponent/IconComponent';
 import DialogTooltip from '../../../../Contribute/DialogTooltip';
 import StyledSelect from '../../../../Filters/StyledSelect';
+import IsicValuePicker from '../../../../Filters/IsicSearch/IsicValuePicker';
+import FeatureFlag from '../../../../FeatureFlag';
 import InputErrorText from '../../../../Contribute/InputErrorText';
 import withScrollReset from '../../../HOCs/withScrollReset';
 import ClaimEmissionsEstimate from '../../ClaimEmissionsEstimate/ClaimEmissionsEstimate';
-import { mockedSectors } from '../../../../../util/constants';
+import {
+    ENABLE_ISIC_TAXONOMY,
+    mockedSectors,
+} from '../../../../../util/constants';
 import {
     mapDjangoChoiceTuplesToSelectOptions,
     mapFacilityTypeOptions,
@@ -26,8 +33,7 @@ import {
 } from '../../../../../util/util';
 import {
     BETA_TOOLTIP_TEXT,
-    AFFILIATIONS_OPTIONS,
-    CERTIFICATIONS_OPTIONS,
+    CLAIM_PROFILE_OPTIONS_SUPPORT_EMAIL,
     PROCESSING_TYPES_TOOLTIP,
     PROCESSING_TYPES_TAXONOMY_TOOLTIP,
     PRODUCT_TYPES_TOOLTIP,
@@ -39,15 +45,69 @@ import {
     PRODUCT_TYPE_SELECT_PLACEHOLDER,
 } from './constants';
 import { profileStepStyles } from './styles';
+import { COMPANY_ADDRESS_VERIFICATION_OPTIONS } from '../BusinessStep/constants';
+import useClaimProfileOptions from './useClaimProfileOptions';
 import { selectStyles } from '../../styles';
-import { profileStepSchema } from '../../validationSchemas';
 
-const isValidPersistedBusinessWebsite = website => {
-    if (!website) {
-        return false;
-    }
+// A website given as company address verification is stored in the same
+// claim field as the profile website, so editing it here would replace
+// the verification evidence. It is shown read-only instead, and edited
+// (and validated) with the address verification in Business Information
+// (OSDEV-2680). The stored method is resolved to its option exactly as
+// Business Information does, so both steps agree on which URL is the
+// evidence. Checked on every render: the pending claim edit view shows
+// both steps on one page, so the method can change while this step is
+// open.
+const isAddressVerificationWebsite = formData =>
+    findSelectedOption(
+        COMPANY_ADDRESS_VERIFICATION_OPTIONS,
+        formData.locationAddressVerificationMethod,
+    )?.value === 'company-website-address';
 
-    return profileStepSchema.fields.businessWebsite.isValidSync(website);
+const ADDRESS_VERIFICATION_WEBSITE_HINT =
+    'This is the website you gave to verify the company address. To change it, edit your address verification in Business Information.';
+
+const ShowOnProfileSwitch = ({ checked, onChange, ariaLabel, label }) => (
+    <FormControlLabel
+        control={
+            <Switch
+                color="primary"
+                checked={Boolean(checked)}
+                onChange={(_, isChecked) => onChange(isChecked)}
+                inputProps={{ 'aria-label': ariaLabel }}
+            />
+        }
+        label={label}
+    />
+);
+
+ShowOnProfileSwitch.propTypes = {
+    checked: bool,
+    onChange: func.isRequired,
+    ariaLabel: string.isRequired,
+    label: string.isRequired,
+};
+
+ShowOnProfileSwitch.defaultProps = {
+    checked: false,
+};
+
+const MissingOptionHint = ({ subject, className }) => (
+    <Typography className={className}>
+        Don&apos;t see your {subject} in the list?{' '}
+        <a
+            href={`mailto:${CLAIM_PROFILE_OPTIONS_SUPPORT_EMAIL}`}
+            target="_blank"
+            rel="noopener noreferrer"
+        >
+            Contact us
+        </a>
+    </Typography>
+);
+
+MissingOptionHint.propTypes = {
+    subject: string.isRequired,
+    className: string.isRequired,
 };
 
 const ProfileStep = ({
@@ -60,6 +120,11 @@ const ProfileStep = ({
     countryOptions,
     processingTypeOptions,
     onEmissionsValidationChange,
+    // Optional overrides for the emissions section, used when the form
+    // state lives outside the claimForm slice (pending claim edit view).
+    emissionsFormData,
+    onEmissionsValueChange,
+    onEmissionsEnabledChange,
 }) => {
     const [
         claimEmissionsEstimateHasErrors,
@@ -68,10 +133,13 @@ const ProfileStep = ({
 
     const [enabledTaxonomy, setEnabledTaxonomy] = useState(false);
 
-    // Only hide a prefilled website when it already passes client validation,
-    // so invalid persisted values remain editable.
-    const [shouldHideBusinessWebsite] = useState(() =>
-        isValidPersistedBusinessWebsite(formData.businessWebsite),
+    const {
+        affiliations: affiliationOptions,
+        certifications: certificationOptions,
+    } = useClaimProfileOptions();
+
+    const isWebsiteFromAddressVerification = isAddressVerificationWebsite(
+        formData,
     );
 
     useEffect(() => {
@@ -239,6 +307,19 @@ const ProfileStep = ({
                                         />
                                     </div>
                                 )}
+                            <ShowOnProfileSwitch
+                                checked={
+                                    formData.facilityPhoneNumberPubliclyVisible
+                                }
+                                onChange={checked =>
+                                    handleChange(
+                                        'facilityPhoneNumberPubliclyVisible',
+                                        checked,
+                                    )
+                                }
+                                ariaLabel="Show company phone on profile"
+                                label="Show on profile: company phone"
+                            />
                             <DialogTooltip
                                 text={BETA_TOOLTIP_TEXT}
                                 childComponent={
@@ -250,67 +331,81 @@ const ProfileStep = ({
                                 }
                             />
                         </div>
-                        {!shouldHideBusinessWebsite && (
-                            <div className={classes.fieldContainer}>
-                                <FormFieldTitle
-                                    label={
-                                        <>
-                                            Company Website
-                                            <IconComponent
-                                                className={classes.helpTooltip}
-                                                title={COMPANY_WEBSITE_TOOLTIP}
-                                            />
-                                        </>
-                                    }
-                                    classes={{ title: classes.formLabel }}
+                        <div className={classes.fieldContainer}>
+                            <FormFieldTitle
+                                label={
+                                    <>
+                                        Company Website
+                                        <IconComponent
+                                            className={classes.helpTooltip}
+                                            title={COMPANY_WEBSITE_TOOLTIP}
+                                        />
+                                    </>
+                                }
+                                classes={{ title: classes.formLabel }}
+                            />
+                            <TextField
+                                fullWidth
+                                type="url"
+                                variant="outlined"
+                                value={formData.businessWebsite || ''}
+                                onChange={e =>
+                                    handleChange(
+                                        'businessWebsite',
+                                        e.target.value,
+                                    )
+                                }
+                                onBlur={handleBlur}
+                                placeholder="https://company.com (max 200 characters)"
+                                error={
+                                    touched.businessWebsite &&
+                                    !!errors.businessWebsite
+                                }
+                                InputProps={{
+                                    readOnly: isWebsiteFromAddressVerification,
+                                    classes: {
+                                        input: classes.inputStyles,
+                                        notchedOutline:
+                                            classes.notchedOutlineStyles,
+                                    },
+                                }}
+                            />
+                            {isWebsiteFromAddressVerification && (
+                                <FormFieldHint
+                                    text={ADDRESS_VERIFICATION_WEBSITE_HINT}
                                 />
-                                <TextField
-                                    fullWidth
-                                    type="url"
-                                    variant="outlined"
-                                    value={formData.businessWebsite || ''}
-                                    onChange={e =>
-                                        handleChange(
-                                            'businessWebsite',
-                                            e.target.value,
-                                        )
-                                    }
-                                    onBlur={handleBlur}
-                                    placeholder="https://company.com (max 200 characters)"
-                                    error={
-                                        touched.businessWebsite &&
-                                        !!errors.businessWebsite
-                                    }
-                                    InputProps={{
-                                        classes: {
-                                            input: classes.inputStyles,
-                                            notchedOutline:
-                                                classes.notchedOutlineStyles,
-                                        },
-                                    }}
-                                />
-                                {touched.businessWebsite &&
-                                    errors.businessWebsite && (
-                                        <div
-                                            className={classes.errorWrapStyles}
-                                        >
-                                            <InputErrorText
-                                                text={errors.businessWebsite}
-                                            />
-                                        </div>
-                                    )}
-                                <DialogTooltip
-                                    text={BETA_TOOLTIP_TEXT}
-                                    childComponent={
-                                        <span
-                                            className={`${classes.betaBadge} ${classes.betaBadgeColumn}`}
-                                        >
-                                            BETA
-                                        </span>
-                                    }
-                                />
-                            </div>
-                        )}
+                            )}
+                            {touched.businessWebsite && errors.businessWebsite && (
+                                <div className={classes.errorWrapStyles}>
+                                    <InputErrorText
+                                        text={errors.businessWebsite}
+                                    />
+                                </div>
+                            )}
+                            <ShowOnProfileSwitch
+                                checked={
+                                    formData.facilityWebsitePubliclyVisible
+                                }
+                                onChange={checked =>
+                                    handleChange(
+                                        'facilityWebsitePubliclyVisible',
+                                        checked,
+                                    )
+                                }
+                                ariaLabel="Show company website on profile"
+                                label="Show on profile: company website"
+                            />
+                            <DialogTooltip
+                                text={BETA_TOOLTIP_TEXT}
+                                childComponent={
+                                    <span
+                                        className={`${classes.betaBadge} ${classes.betaBadgeColumn}`}
+                                    >
+                                        BETA
+                                    </span>
+                                }
+                            />
+                        </div>
                     </div>
                     <div className={classes.textareaFieldContainer}>
                         <FormFieldTitle
@@ -411,6 +506,7 @@ const ProfileStep = ({
                         <TextField
                             fullWidth
                             variant="outlined"
+                            value={formData.parentCompanyName || ''}
                             onChange={e =>
                                 handleChange(
                                     'parentCompanyName',
@@ -543,6 +639,13 @@ const ProfileStep = ({
                             aria-label="Office country"
                             isMulti={false}
                             options={countryOptions || []}
+                            value={
+                                (countryOptions || []).find(
+                                    option =>
+                                        option.value ===
+                                        formData.officeCountryCode,
+                                ) || null
+                            }
                             onChange={option =>
                                 handleChange(
                                     'officeCountryCode',
@@ -829,6 +932,38 @@ const ProfileStep = ({
                                 )}
                         </div>
                     </div>
+                    <FeatureFlag flag={ENABLE_ISIC_TAXONOMY}>
+                        <div className={classes.fieldContainer}>
+                            <FormFieldTitle
+                                label="Industry Classification (ISIC)"
+                                classes={{ title: classes.formLabel }}
+                            />
+                            <IsicValuePicker
+                                value={{
+                                    4: formData.isic4 || [],
+                                    5: formData.isic5 || [],
+                                }}
+                                onChange={value => {
+                                    handleChange('isic4', value[4]);
+                                    handleChange('isic5', value[5]);
+                                }}
+                            />
+                            {['isic4', 'isic5'].map(
+                                field =>
+                                    touched[field] &&
+                                    errors[field] && (
+                                        <div
+                                            key={field}
+                                            className={classes.errorWrapStyles}
+                                        >
+                                            <InputErrorText
+                                                text={errors[field]}
+                                            />
+                                        </div>
+                                    ),
+                            )}
+                        </div>
+                    </FeatureFlag>
                     <div className={classes.doubleFieldContainer}>
                         <div className={classes.fieldContainer}>
                             <FormFieldTitle
@@ -1101,7 +1236,7 @@ const ProfileStep = ({
                             name="affiliations"
                             aria-label="Affiliations"
                             isMulti
-                            options={AFFILIATIONS_OPTIONS}
+                            options={affiliationOptions}
                             value={formData.facilityAffiliations || []}
                             onChange={values =>
                                 handleChange('facilityAffiliations', values)
@@ -1116,6 +1251,10 @@ const ProfileStep = ({
                                 DropdownIndicator: null,
                                 IndicatorSeparator: null,
                             }}
+                        />
+                        <MissingOptionHint
+                            subject="affiliation"
+                            className={classes.missingOptionHint}
                         />
                         <DialogTooltip
                             text={BETA_TOOLTIP_TEXT}
@@ -1139,7 +1278,7 @@ const ProfileStep = ({
                             name="certifications"
                             aria-label="Certifications"
                             isMulti
-                            options={CERTIFICATIONS_OPTIONS}
+                            options={certificationOptions}
                             value={formData.facilityCertifications || []}
                             onChange={values =>
                                 handleChange('facilityCertifications', values)
@@ -1154,6 +1293,10 @@ const ProfileStep = ({
                                 DropdownIndicator: null,
                                 IndicatorSeparator: null,
                             }}
+                        />
+                        <MissingOptionHint
+                            subject="certification"
+                            className={classes.missingOptionHint}
                         />
                         <DialogTooltip
                             text={BETA_TOOLTIP_TEXT}
@@ -1203,6 +1346,9 @@ const ProfileStep = ({
                 <div className={classes.emissionsEstimateContainer}>
                     <ClaimEmissionsEstimate
                         onValidationChange={setClaimEmissionsEstimateHasErrors}
+                        formData={emissionsFormData}
+                        onEmissionsValueChange={onEmissionsValueChange}
+                        onEmissionsEnabledChange={onEmissionsEnabledChange}
                     />
                 </div>
             )}
@@ -1220,6 +1366,9 @@ ProfileStep.propTypes = {
     countryOptions: array,
     processingTypeOptions: array,
     onEmissionsValidationChange: func,
+    emissionsFormData: object,
+    onEmissionsValueChange: func,
+    onEmissionsEnabledChange: func,
 };
 
 ProfileStep.defaultProps = {
@@ -1228,6 +1377,9 @@ ProfileStep.defaultProps = {
     countryOptions: null,
     processingTypeOptions: null,
     onEmissionsValidationChange: null,
+    emissionsFormData: null,
+    onEmissionsValueChange: null,
+    onEmissionsEnabledChange: null,
 };
 
 export default withStyles(profileStepStyles)(withScrollReset(ProfileStep));

@@ -34,13 +34,13 @@ class FacilityIndex(models.Model):
         help_text='Unique identifier for the facility index.'
     )
     name = models.CharField(
-        max_length=200,
+        max_length=300,
         null=False,
         blank=False,
         db_index=True,
         help_text='The name of the facility.')
     address = models.CharField(
-        max_length=200,
+        max_length=300,
         null=False,
         blank=False,
         db_index=True,
@@ -140,6 +140,106 @@ class FacilityIndex(models.Model):
         db_index=True,
         help_text='ExtendedField for processing type.'),
         default=list)
+    isic_section = postgres.ArrayField(models.CharField(
+        max_length=10,
+        null=False,
+        blank=False,
+        help_text=(
+            'Normalized ISIC Rev 4 section codes from isic_4 ExtendedField.'
+        )),
+        default=list)
+    isic_division = postgres.ArrayField(models.CharField(
+        max_length=10,
+        null=False,
+        blank=False,
+        help_text=(
+            'Normalized ISIC Rev 4 division codes from isic_4 ExtendedField.'
+        )),
+        default=list)
+    isic_group = postgres.ArrayField(models.CharField(
+        max_length=10,
+        null=False,
+        blank=False,
+        help_text=(
+            'Normalized ISIC Rev 4 group codes from isic_4 ExtendedField.'
+        )),
+        default=list)
+    isic_class = postgres.ArrayField(models.CharField(
+        max_length=10,
+        null=False,
+        blank=False,
+        help_text=(
+            'Normalized ISIC Rev 4 class codes from isic_4 ExtendedField.'
+        )),
+        default=list)
+    isic5_section = postgres.ArrayField(models.CharField(
+        max_length=10,
+        null=False,
+        blank=False,
+        help_text=(
+            'ISIC Rev 5 section codes from isic_5 ExtendedField.'
+        )),
+        default=list)
+    isic5_division = postgres.ArrayField(models.CharField(
+        max_length=10,
+        null=False,
+        blank=False,
+        help_text=(
+            'ISIC Rev 5 division codes from isic_5 ExtendedField.'
+        )),
+        default=list)
+    isic5_group = postgres.ArrayField(models.CharField(
+        max_length=10,
+        null=False,
+        blank=False,
+        help_text=(
+            'ISIC Rev 5 group codes from isic_5 ExtendedField.'
+        )),
+        default=list)
+    isic5_class = postgres.ArrayField(models.CharField(
+        max_length=10,
+        null=False,
+        blank=False,
+        help_text=(
+            'ISIC Rev 5 class codes from isic_5 ExtendedField.'
+        )),
+        default=list)
+    isic_mapped_section = postgres.ArrayField(models.CharField(
+        max_length=10,
+        null=False,
+        blank=False,
+        help_text=(
+            'ISIC Rev 4 section codes mapped from the facility and '
+            'processing type through the crosswalk.'
+        )),
+        default=list)
+    isic_mapped_division = postgres.ArrayField(models.CharField(
+        max_length=10,
+        null=False,
+        blank=False,
+        help_text=(
+            'ISIC Rev 4 division codes mapped from the facility and '
+            'processing type through the crosswalk.'
+        )),
+        default=list)
+    isic_mapped_group = postgres.ArrayField(models.CharField(
+        max_length=10,
+        null=False,
+        blank=False,
+        help_text=(
+            'ISIC Rev 4 group codes mapped from the facility and '
+            'processing type through the crosswalk.'
+        )),
+        default=list)
+    isic_mapped_class = postgres.ArrayField(models.CharField(
+        max_length=10,
+        null=False,
+        blank=False,
+        help_text=(
+            'ISIC Rev 4 class codes mapped from the facility and '
+            'processing type through the crosswalk.'
+        )),
+        default=list)
     product_type = postgres.ArrayField(models.CharField(
         max_length=2000,
         null=False,
@@ -212,6 +312,16 @@ class FacilityIndex(models.Model):
         help_text="Claims' sectors information for given facility."),
         default=list
         )
+    zone_set_ids = postgres.ArrayField(models.IntegerField(
+        help_text='The id of a zone set with a zone covering the location.',
+    ),
+        default=list,
+        help_text=(
+            'The ids of every zone set (active or not) with a zone '
+            'covering the location, kept current by index_facilities_by. '
+            'Search resolves the active sets to look for; see '
+            'get_active_zone_sets_for_fields.'
+        ))
     origin_source = models.CharField(
         choices=OriginSource.CHOICES,
         blank=True,

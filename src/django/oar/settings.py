@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/2.0/ref/settings/
 """
 
+import logging
 import os
 import requests
 import sys
@@ -63,8 +64,36 @@ ENVIRONMENT = os.getenv('DJANGO_ENV', 'Local')
 # Set environment instance source
 INSTANCE_SOURCE = os.getenv('INSTANCE_SOURCE', 'os_hub')
 
+# The account the claims automation pipeline acts as. Review notes it
+# authors (LLM review notes, reminder emails) are flagged is_automated
+# on the claim payloads so the claims dashboard can distinguish a
+# moderator's ask from an automated nudge (OSDEV-3357).
+#
+# Fail-closed by design: empty means NO note is ever flagged automated,
+# so an environment must explicitly name the account. Deployed
+# environments receive the value via the task/job definitions
+# (deployment/terraform, claims_automation_account_email); local dev
+# sets it in docker-compose.yml.
+CLAIMS_AUTOMATION_ACCOUNT_EMAIL = os.getenv(
+    'CLAIMS_AUTOMATION_ACCOUNT_EMAIL', ''
+)
+
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = (ENVIRONMENT == 'Local')
+
+# The live claim check (OSDEV-3804). CLAIMS_LIVE_REVIEW_FUNCTION is the
+# name or ARN of the claims automation pipeline's Lambda function.
+# Empty (the default) means the live check is not configured: nothing
+# is called and the claimant is told the check is not available.
+CLAIMS_LIVE_REVIEW_FUNCTION = os.getenv('CLAIMS_LIVE_REVIEW_FUNCTION', '')
+# The region that function runs in, which is not the app's own.
+CLAIMS_LIVE_REVIEW_REGION = os.getenv(
+    'CLAIMS_LIVE_REVIEW_REGION', 'us-east-1'
+)
+# Local development only: fake the live check's answer (`pass`,
+# `timeout`, `not_pass:<fix>,<fix>` or `late_not_pass:<fix>,<fix>`).
+# Honoured only when DEBUG is on, see claim_live_check_service.
+CLAIMS_LIVE_REVIEW_DEV_STUB = os.getenv('CLAIMS_LIVE_REVIEW_DEV_STUB', '')
 
 VALID_ENVIRONMENTS = ('Production', 'Staging', 'Development', 'Test',
                       'Preprod', 'Rba', 'Local')
@@ -76,6 +105,38 @@ if ENVIRONMENT not in VALID_ENVIRONMENTS:
 # A non-empty value of BATCH_MODE signals that we will only be running batch
 # processing management commands.
 BATCH_MODE = os.getenv('BATCH_MODE', '')
+
+# OSDEV-3726: contributor-facing list-cleaning feedback. The feature itself is
+# gated by the `enable_list_cleaning_feedback` waffle switch; these only say
+# how a run is executed once the switch is on. `stub` runs deterministic
+# local rules (no AWS); `stepfunctions` starts the OSDEV-3724 state machine.
+LIST_CLEANING_RUNNER = os.getenv(
+    'LIST_CLEANING_RUNNER', 'stub' if DEBUG else 'stepfunctions')
+LIST_CLEANING_STATE_MACHINE_ARN = os.getenv(
+    'LIST_CLEANING_STATE_MACHINE_ARN', '')
+LIST_CLEANING_AWS_REGION = os.getenv('LIST_CLEANING_AWS_REGION', 'us-east-1')
+# The stack's results bucket (ResultsBucketName output) and the AWS
+# account id that owns it. Results are read from `lists/*` with that
+# owner checked, and a list too large for the 256 KB execution input is
+# uploaded to `inbox/*` there first.
+LIST_CLEANING_RESULTS_BUCKET = os.getenv('LIST_CLEANING_RESULTS_BUCKET', '')
+LIST_CLEANING_RESULTS_BUCKET_OWNER = os.getenv(
+    'LIST_CLEANING_RESULTS_BUCKET_OWNER', '')
+# Local development only: an AWS CLI profile (from the mounted ~/.aws) for
+# the Step Functions and S3 clients. docker-compose sets
+# AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY to the MinIO credentials, which
+# would otherwise be sent to AWS. Leave unset in deployed environments,
+# where the task role is used.
+LIST_CLEANING_AWS_PROFILE = os.getenv('LIST_CLEANING_AWS_PROFILE') or None
+# A role in the stack's account for an environment whose task role is in
+# another account: Step Functions cannot grant StartExecution across
+# accounts, so the app assumes this role for its Step Functions and S3
+# calls. Empty when the stack and the app share an account.
+LIST_CLEANING_ROLE_ARN = os.getenv('LIST_CLEANING_ROLE_ARN', '')
+# How long after upload a contributor may submit changes from the review
+# screen before the list goes through as uploaded.
+LIST_CLEANING_REVIEW_MINUTES = int(
+    os.getenv('LIST_CLEANING_REVIEW_MINUTES', '60'))
 
 BATCH_JOB_QUEUE_NAME = os.getenv('BATCH_JOB_QUEUE_NAME')
 if (
@@ -242,6 +303,7 @@ REST_FRAMEWORK = {
         'burst': '100/minute',
         'sustained': '10000/day',
         'data_upload': '30/minute',
+        'claim_invite': '20/day',
         'tiles': '300/minute',
     },
     # By default, the value of NON_FIELD_ERRORS_KEY is 'non_field_errors'.
@@ -353,9 +415,11 @@ MEMCACHED_VIEW_CACHE_TIMEOUT_SECONDS = int(
     os.getenv('MEMCACHED_VIEW_CACHE_TIMEOUT_SECONDS', 60 * 10)
 )
 # Compressed payloads over this size are not cached, leaving headroom
-# below memcached's ~5 MB per-item limit for key and protocol overhead.
+# below memcached's 1 MB per-item limit (`max_item_size`, set by
+# `ec_memcached_max_item_size` in deployment/terraform) for the key and
+# item overhead. Keep this below that limit if the limit changes.
 VIEW_RESPONSE_CACHE_MAX_BYTES = int(
-    os.getenv('VIEW_RESPONSE_CACHE_MAX_BYTES', 4 * 1024 * 1024)
+    os.getenv('VIEW_RESPONSE_CACHE_MAX_BYTES', 900 * 1024)
 )
 CACHE_BACKEND = 'django.core.cache.backends.memcached.PyLibMCCache'
 
@@ -373,8 +437,38 @@ CACHES = {
         'BACKEND': CACHE_BACKEND,
         'LOCATION': MEMCACHED_LOCATION,
         'KEY_PREFIX': 'view',
-    }
+    },
+    'facility_downloads': {
+        # Facility download sessions must be visible to every Django
+        # process, so they can't live in the per-process default cache.
+        'BACKEND': CACHE_BACKEND,
+        'LOCATION': MEMCACHED_LOCATION,
+        'KEY_PREFIX': 'facility_downloads',
+    },
+    'waffle': {
+        # Waffle switch and flag state must be visible to every Django
+        # process, so toggling a switch in admin takes effect everywhere
+        # without a restart (OSDEV-3742).
+        'BACKEND': CACHE_BACKEND,
+        'LOCATION': MEMCACHED_LOCATION,
+        'KEY_PREFIX': 'waffle',
+    },
+    'candidate_lists': {
+        # Ordered OS ID lists of the candidate list endpoint when it sorts
+        # or filters on nearby confirmed facilities (OSDEV-3754): the
+        # ordering query probes the location index once per candidate,
+        # so the result is shared across processes rather than recomputed
+        # on every page.
+        'BACKEND': CACHE_BACKEND,
+        'LOCATION': MEMCACHED_LOCATION,
+        'KEY_PREFIX': 'candidate_lists',
+    },
 }
+
+WAFFLE_CACHE_NAME = 'waffle'
+# Switches are runtime controls, so bound staleness well below the
+# django-waffle default of 30 days.
+WAFFLE_MAX_AGE = 300
 
 # Logging
 # https://docs.djangoproject.com/en/2.1/topics/logging/
@@ -629,6 +723,13 @@ CORS_ALLOWED_ORIGIN_REGEXES = [
 # Reference # https://django-storages.readthedocs.io/en/latest/backends/amazon-S3.html
 
 AWS_S3_ENDPOINT_URL = os.getenv('AWS_S3_ENDPOINT_URL')
+# The AWS account id that owns the application buckets. When set, S3
+# downloads made by management commands pass it as ExpectedBucketOwner so
+# a bucket name taken over by another account is refused. Unset locally
+# (MinIO has no account id).
+AWS_S3_EXPECTED_BUCKET_OWNER = (
+    os.getenv('AWS_S3_EXPECTED_BUCKET_OWNER') or None
+)
 
 if DEBUG and AWS_S3_ENDPOINT_URL:
     AWS_ACCESS_KEY_ID = os.getenv('AWS_ACCESS_KEY_ID')
@@ -637,11 +738,37 @@ if DEBUG and AWS_S3_ENDPOINT_URL:
 
 AWS_S3_FILE_OVERWRITE = False
 
+# Deliberately NOT overriding AWS_QUERYSTRING_EXPIRE (default 1 hour):
+# django-storages presigned URLs are consumed by the facility-list file
+# download in the dashboard and by PartnerFieldGroup.icon_file, which is
+# rendered as an image from an API response that CloudFront caches — a
+# shorter expiry breaks those. Claim attachments do not rely on this
+# default: they are excluded from serializers entirely and downloads go
+# through FacilityClaimViewSet's endpoint, which mints 60-second
+# single-object URLs, with a 15-minute s3:signatureAge cap enforced at
+# the bucket policy for the claim_attachments/ prefix.
+
+# IAM role assumed to sign claim-attachment download URLs (OSDEV-3370).
+# Scoped to s3:GetObject on claim attachments, so a minted URL is never
+# backed by the app task role's broader permissions. Unset locally and
+# in tests, where default storage URL generation is used instead.
+CLAIM_ATTACHMENTS_SIGNING_ROLE_ARN = os.getenv(
+    'CLAIM_ATTACHMENTS_SIGNING_ROLE_ARN'
+)
+
 TESTING = "test" in sys.argv
 
 if TESTING:
     CACHES["view_cache"] = {
         "BACKEND": "django.core.cache.backends.dummy.DummyCache",
+    }
+    # Keep waffle state per process in tests so parallel runs can't leak
+    # switch overrides through a shared memcached.
+    CACHES["waffle"] = {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+    }
+    CACHES["candidate_lists"] = {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
     }
 
 # Use filesystem for "default" when running tests (so tests never use S3/MinIO) or
@@ -723,3 +850,85 @@ DARK_VISITORS_TOKEN = os.getenv('DARK_VISITORS_TOKEN', '')
 
 # Email anonymization secret for the sync_databases management command.
 EMAIL_ANONYMIZATION_SECRET = os.getenv('EMAIL_ANONYMIZATION_SECRET', '')
+
+
+def _env_int(name, default=None):
+    """Read an integer environment variable, tolerating bad values.
+
+    Unset or blank returns ``default``. A non-numeric value also returns
+    ``default`` but logs a warning naming the variable, so a typo in an
+    env var degrades to the safe default instead of raising at import
+    time and taking the service down at boot.
+    """
+    raw = (os.getenv(name) or '').strip()
+    if not raw:
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        logging.getLogger(__name__).warning(
+            'Environment variable %s=%r is not an integer; using %r.',
+            name, raw, default,
+        )
+        return default
+
+# Earth Genome candidate validation (OSDEV-3245). States are derived from
+# the live vote tally (design decision D6) by
+# api/services/candidate_validation.py; these knobs are the thresholds.
+# Numeric values are pilot defaults pending Product sign-off.
+#
+# CANDIDATE_VOTE_THRESHOLD: minimum total votes before a candidate can
+#   leave 'unverified'.
+# CANDIDATE_CONFIRM_MARGIN / CANDIDATE_RETIRE_MARGIN: the share of the
+#   total a side needs for consensus (confirmed / retired). Asymmetric on
+#   purpose: retiring is irreversible, so it needs a higher bar.
+# CANDIDATE_AUTO_RETIRE: True retires a candidate (hard delete + tombstone)
+#   on the vote that reaches consensus-no; False (default, pilot safety)
+#   opens a FacilityCandidateRetirementRequest for a moderator instead.
+CANDIDATE_VOTE_THRESHOLD = int(os.getenv('CANDIDATE_VOTE_THRESHOLD', '3'))
+CANDIDATE_CONFIRM_MARGIN = float(
+    os.getenv('CANDIDATE_CONFIRM_MARGIN', '0.6')
+)
+CANDIDATE_RETIRE_MARGIN = float(os.getenv('CANDIDATE_RETIRE_MARGIN', '0.75'))
+CANDIDATE_AUTO_RETIRE = (
+    os.getenv('CANDIDATE_AUTO_RETIRE', 'False').strip().lower()
+    in ('true', '1', 'yes')
+)
+
+# Candidate proximity suggestions (OSDEV-3244). Confirmed facilities within
+# CANDIDATE_SUGGESTION_RADIUS_M metres of a candidate's centroid are
+# suggested as possible existing records for it, nearest first, at most
+# CANDIDATE_SUGGESTION_LIMIT of them. Computed on read by
+# api/services/candidate_matches.py; nothing is stored.
+CANDIDATE_SUGGESTION_RADIUS_M = _env_int('CANDIDATE_SUGGESTION_RADIUS_M', 500)
+CANDIDATE_SUGGESTION_LIMIT = _env_int('CANDIDATE_SUGGESTION_LIMIT', 5)
+# How long the candidate list endpoint keeps the ordered OS IDs of a
+# nearby-sorted or nearby-filtered request (OSDEV-3754). Within this window
+# a vote that changes a candidate's state can leave it on a state-filtered
+# nearby-sorted page it no longer belongs to; the row itself is always
+# served live. 0 disables the cache.
+CANDIDATE_LIST_ORDER_CACHE_SECONDS = _env_int(
+    'CANDIDATE_LIST_ORDER_CACHE_SECONDS', 600
+)
+
+# Earth Index API (OSDEV-3244): the service hosting Earth Genome's deep
+# searches. `ingest_satellite_detections --project` exports a project's
+# finished deep-search results straight from it (api/services/earth_index.py).
+# EARTH_INDEX_API_KEY: an Earth Index API key, sent as a bearer token.
+#   Unset means the command can only ingest from a file.
+# EARTH_INDEX_PROJECT_ID: the project `--project` uses when given no value.
+EARTH_INDEX_API_URL = (
+    os.getenv('EARTH_INDEX_API_URL') or 'https://api.earthindex.ai'
+).rstrip('/')
+EARTH_INDEX_API_KEY = os.getenv('EARTH_INDEX_API_KEY') or None
+EARTH_INDEX_PROJECT_ID = os.getenv('EARTH_INDEX_PROJECT_ID') or None
+
+# Earth Genome pilot guardrail (OSDEV-3248). The id of the Contributor that
+# the candidate ingest pipeline writes under. Only a Facility created from a
+# list item whose Source belongs to this contributor may be a candidate
+# (is_candidate=True) or carry an empty name or address; every other ORM
+# creation path is rejected in Facility.save(). Unset, blank or
+# non-numeric means None: nobody may create such rows. Contributor ids
+# differ per environment (OS Hub and RBA each need their own value). See
+# api/services/candidate_guard.py.
+EARTH_GENOME_CONTRIBUTOR_ID = _env_int('EARTH_GENOME_CONTRIBUTOR_ID')

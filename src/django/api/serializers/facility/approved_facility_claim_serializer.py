@@ -9,13 +9,26 @@ from ...facility_type_processing_type import (
     ALL_FACILITY_TYPE_CHOICES,
     ALL_PROCESSING_TYPE_CHOICES
 )
-from ...models import Contributor, FacilityClaim
+from ...models import (
+    ClaimAffiliation,
+    ClaimCertification,
+    Contributor,
+    FacilityClaim,
+)
 from .facility_index_details_serializer import FacilityIndexDetailsSerializer
 from .utils import _get_parent_company
 
 
 class ApprovedFacilityClaimSerializer(ModelSerializer):
     facility = SerializerMethodField()
+    # The name and address the production location itself holds, read
+    # from the same row the claimed-details PUT compares against when it
+    # decides whether an echoed value asserts anything. The claimed-
+    # details form pre-fills a claim that asserts no name or address
+    # with these, rather than with the indexed `facility.properties`,
+    # which could lag behind the location.
+    location_name = SerializerMethodField()
+    location_address = SerializerMethodField()
     countries = SerializerMethodField()
     contributors = SerializerMethodField()
     facility_types = SerializerMethodField()
@@ -50,12 +63,20 @@ class ApprovedFacilityClaimSerializer(ModelSerializer):
                   'affiliation_choices', 'certification_choices',
                   'facility_affiliations', 'facility_certifications',
                   'facility_product_types', 'facility_production_types',
-                  'production_type_choices', 'sector')
+                  'isic_4', 'isic_5',
+                  'production_type_choices', 'sector',
+                  'location_name', 'location_address')
 
     def get_facility(self, claim):
         facility_index = FacilityIndex.objects.get(id=claim.facility.id)
         return FacilityIndexDetailsSerializer(
             facility_index, context=self.context).data
+
+    def get_location_name(self, claim):
+        return claim.facility.name
+
+    def get_location_address(self, claim):
+        return claim.facility.address
 
     def get_countries(self, _):
         return COUNTRY_CHOICES
@@ -73,11 +94,29 @@ class ApprovedFacilityClaimSerializer(ModelSerializer):
     def get_facility_parent_company(self, claim):
         return _get_parent_company(claim)
 
-    def get_affiliation_choices(self, _):
-        return FacilityClaim.AFFILIATION_CHOICES
+    @staticmethod
+    def _option_choices(option_model, current_values):
+        """
+        The active options, plus any value this claim already holds that
+        is no longer offered (deactivated, or otherwise not an option),
+        so editing the claim never silently drops it.
+        """
+        names = option_model.objects.active_names()
+        names += [
+            value for value in (current_values or [])
+            if value not in names
+        ]
+        return [(name, name) for name in names]
 
-    def get_certification_choices(self, _):
-        return FacilityClaim.CERTIFICATION_CHOICES
+    def get_affiliation_choices(self, claim):
+        return self._option_choices(
+            ClaimAffiliation, claim.facility_affiliations
+        )
+
+    def get_certification_choices(self, claim):
+        return self._option_choices(
+            ClaimCertification, claim.facility_certifications
+        )
 
     def get_production_type_choices(self, _):
         return ALL_PROCESSING_TYPE_CHOICES

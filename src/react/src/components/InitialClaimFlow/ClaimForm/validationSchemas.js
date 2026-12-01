@@ -27,6 +27,8 @@ const documentEmploymentVerificationBasedLabels = new Set(
 );
 
 const WEBSITE_MAX_LENGTH = 200;
+// Matches BE CharField(max_length=200) on your_name and your_title.
+const CLAIMANT_TEXT_MAX_LENGTH = 200;
 
 const getClaimantUrlValidationSchema = label =>
     Yup.string().when('claimantEmploymentVerificationMethod', {
@@ -45,9 +47,19 @@ const getClaimantUrlValidationSchema = label =>
 
 export const contactStepSchema = Yup.object().shape({
     // Always required (claimant fields).
-    yourName: Yup.string().trim().required('Your full name is required field!'),
+    yourName: Yup.string()
+        .trim()
+        .max(
+            CLAIMANT_TEXT_MAX_LENGTH,
+            `Your full name must be ${CLAIMANT_TEXT_MAX_LENGTH} characters or fewer`,
+        )
+        .required('Your full name is required field!'),
     yourTitle: Yup.string()
         .trim()
+        .max(
+            CLAIMANT_TEXT_MAX_LENGTH,
+            `Your job title must be ${CLAIMANT_TEXT_MAX_LENGTH} characters or fewer`,
+        )
         .required('Your job title is required field!'),
 
     claimantEmploymentVerificationMethod: Yup.string().required(
@@ -122,7 +134,30 @@ const getCompanyUrlValidationSchema = label =>
                 .required('The company address verification URL is required'),
     });
 
-export const businessStepSchema = Yup.object().shape({
+const COMPANY_NAME_MAX_LENGTH = 200;
+const COMPANY_ADDRESS_MAX_LENGTH = 200;
+
+// Company name and address are only editable (and therefore only validated)
+// while the `enable_claim_name_address_edit` switch is active. When it is
+// off, the fields are read-only copies of the production location's values.
+const editableNameAddressSchema = {
+    facilityNameEnglish: Yup.string()
+        .trim()
+        .max(
+            COMPANY_NAME_MAX_LENGTH,
+            `Company name must be ${COMPANY_NAME_MAX_LENGTH} characters or fewer`,
+        )
+        .required('Company name is required'),
+    facilityAddress: Yup.string()
+        .trim()
+        .max(
+            COMPANY_ADDRESS_MAX_LENGTH,
+            `Company address must be ${COMPANY_ADDRESS_MAX_LENGTH} characters or fewer`,
+        )
+        .required('Company address is required'),
+};
+
+const businessStepBaseSchema = {
     locationAddressVerificationMethod: Yup.string().required(
         'Company address verification method is required',
     ),
@@ -140,12 +175,25 @@ export const businessStepSchema = Yup.object().shape({
                     .required('Verification documents are required'),
         },
     ),
+};
+
+export const businessStepSchema = Yup.object().shape(businessStepBaseSchema);
+
+const editableBusinessStepSchema = Yup.object().shape({
+    ...editableNameAddressSchema,
+    ...businessStepBaseSchema,
 });
+
+// Both variants are built once so the schema identity is stable across
+// renders, as it was when the business step had a single constant schema.
+export const getBusinessStepSchema = ({ isNameAddressEditable = false } = {}) =>
+    isNameAddressEditable ? editableBusinessStepSchema : businessStepSchema;
 
 const SELECT_OPTION_MAX_LENGTH = 50;
 const FACILITY_TYPE_JOINED_MAX_LENGTH = 300;
 const TEXT_FIELD_MAX_LENGTH = 200;
 const DESCRIPTION_MAX_LENGTH = 1000;
+const ISIC_MAX_SELECTIONS = 15;
 
 const maxLengthTextField = (fieldLabel, baseSchema = Yup.string()) =>
     baseSchema.max(
@@ -200,12 +248,14 @@ export const profileStepSchema = Yup.object().shape({
         'Company phone',
         Yup.string().trim(),
     ),
+    facilityPhoneNumberPubliclyVisible: Yup.boolean(),
     businessWebsite: Yup.string()
         .url('Invalid URL. Example: https://company.com')
         .max(
             WEBSITE_MAX_LENGTH,
             `Website URL must be ${WEBSITE_MAX_LENGTH} characters or fewer`,
         ),
+    facilityWebsitePubliclyVisible: Yup.boolean(),
     facilityDescription: Yup.string()
         .trim()
         .max(
@@ -224,6 +274,15 @@ export const profileStepSchema = Yup.object().shape({
     facilityType: facilityTypeJoinedMaxLengthSchema,
     facilityProductionTypes: selectOptionsMaxLengthSchema('processing type'),
     facilityProductTypes: selectOptionsMaxLengthSchema('product type'),
+    // Matches BE ListField(max_length=15) on isic_4 and isic_5.
+    isic4: Yup.array().max(
+        ISIC_MAX_SELECTIONS,
+        `Select up to ${ISIC_MAX_SELECTIONS} ISIC Rev. 4 codes`,
+    ),
+    isic5: Yup.array().max(
+        ISIC_MAX_SELECTIONS,
+        `Select up to ${ISIC_MAX_SELECTIONS} ISIC Rev. 5 codes`,
+    ),
     numberOfWorkers: Yup.string()
         .nullable()
         .test(
@@ -298,11 +357,16 @@ export const profileStepSchema = Yup.object().shape({
     facilityCertifications: Yup.array(),
 });
 
-export const getValidationSchemaForStep = stepIndex => {
+export const getValidationSchemaForStep = (
+    stepIndex,
+    { isNameAddressEditable = false } = {},
+) => {
     const schemas = {
         [CLAIM_FORM_STEPS.ELIGIBILITY]: eligibilityStepSchema,
         [CLAIM_FORM_STEPS.CONTACT]: contactStepSchema,
-        [CLAIM_FORM_STEPS.BUSINESS]: businessStepSchema,
+        [CLAIM_FORM_STEPS.BUSINESS]: getBusinessStepSchema({
+            isNameAddressEditable,
+        }),
         [CLAIM_FORM_STEPS.PROFILE]: profileStepSchema,
     };
 

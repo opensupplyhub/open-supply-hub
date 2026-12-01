@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useFormik } from 'formik';
 import { isEmpty } from 'lodash';
 import { getValidationSchemaForStep } from './validationSchemas';
@@ -75,10 +75,12 @@ export const useClaimForm = (
     onSubmit,
     emissionsHasErrors,
     clearSubmissionError,
+    isNameAddressEditable = false,
 ) => {
+    const schemaOptions = { isNameAddressEditable };
     const formik = useFormik({
         initialValues,
-        validationSchema: getValidationSchemaForStep(activeStep),
+        validationSchema: getValidationSchemaForStep(activeStep, schemaOptions),
         onSubmit,
     });
 
@@ -89,7 +91,9 @@ export const useClaimForm = (
      * changes.
      */
     useEffect(() => {
-        const schema = getValidationSchemaForStep(activeStep);
+        const schema = getValidationSchemaForStep(activeStep, {
+            isNameAddressEditable,
+        });
         const currentStepFields = Object.keys(schema.describe().fields);
 
         // Mark fields with values as touched when returning to a step.
@@ -105,7 +109,7 @@ export const useClaimForm = (
             // Validate to populate errors for current step.
             formik.validateForm();
         }
-    }, [activeStep]);
+    }, [activeStep, isNameAddressEditable]);
 
     // Custom field change handler that syncs to Redux.
     // Clears the stale server error banner; setFieldValue(..., true) revalidates
@@ -137,7 +141,7 @@ export const useClaimForm = (
 
     // Calculate button disabled state for current step.
     const getButtonDisabledState = () => {
-        const schema = getValidationSchemaForStep(activeStep);
+        const schema = getValidationSchemaForStep(activeStep, schemaOptions);
         const currentStepFields = Object.keys(schema.describe().fields);
 
         // Check if there are validation errors on touched fields only.
@@ -166,26 +170,58 @@ export const useClaimFormSubmission = (
     submissionError,
     osID,
     resetForm,
+    submittedClaimId = null,
 ) => {
     const [submittingForm, setSubmittingForm] = useState(false);
     const [dialogIsOpen, setDialogIsOpen] = useState(false);
+    // The claim to run the live check on. Latched here because
+    // resetting the form clears it from the store.
+    const [liveCheckClaimId, setLiveCheckClaimId] = useState(null);
 
     // Show success dialog and reset form when submission completes.
+    // submittingForm is cleared as soon as the request finishes, whether
+    // it succeeded or failed. Otherwise a failed submission leaves it set,
+    // and editing a field afterwards (which clears submissionError) would
+    // be mistaken for a successful submission: the form would reset and
+    // show the success dialog although no claim was created.
     useEffect(() => {
         if (submissionFetching) {
             setSubmittingForm(true);
+            return;
         }
-        if (submittingForm && !submissionFetching && !submissionError) {
+        if (submittingForm) {
             setSubmittingForm(false);
-            sessionStorage.removeItem(`claim-form-access-${osID}`);
-            resetForm();
-            setDialogIsOpen(true);
+            if (!submissionError) {
+                sessionStorage.removeItem(`claim-form-access-${osID}`);
+                resetForm();
+                if (submittedClaimId) {
+                    setLiveCheckClaimId(submittedClaimId);
+                } else {
+                    setDialogIsOpen(true);
+                }
+            }
         }
-    }, [submittingForm, submissionFetching, submissionError, osID, resetForm]);
+    }, [
+        submittingForm,
+        submissionFetching,
+        submissionError,
+        osID,
+        resetForm,
+        submittedClaimId,
+    ]);
+
+    // The live check could not be started, so the submission ends the
+    // way it always has: with the thank-you dialog.
+    const skipLiveCheck = useCallback(() => {
+        setLiveCheckClaimId(null);
+        setDialogIsOpen(true);
+    }, []);
 
     return {
         dialogIsOpen,
         setDialogIsOpen,
+        liveCheckClaimId,
+        skipLiveCheck,
     };
 };
 
