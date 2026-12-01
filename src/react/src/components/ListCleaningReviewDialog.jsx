@@ -403,12 +403,17 @@ const Done = ({ listID, summary, lastApplied, asUploaded, onContinue }) => {
                 )}
                 <li>
                     No further changes can be made here. To see the status of
-                    your list, go to your list page.
+                    your list, go to your list page; the download below stays
+                    available there.
                 </li>
             </ul>
             <WhatHappensNext />
             <div style={styles.actions}>
-                <DownloadFixedList listID={listID} applied={!asUploaded} />
+                <DownloadFixedList
+                    listID={listID}
+                    applied={!asUploaded}
+                    closed
+                />
                 <Button
                     variant="contained"
                     color="primary"
@@ -447,8 +452,9 @@ const closedText = (run, summary) => {
     )}${how}. No further changes are possible.`;
 };
 
-// Reopened after the window closed: nothing to decide any more.
-const Closed = ({ run, summary, onContinue }) => (
+// Reopened after the window closed: nothing to decide any more, but
+// the list as it went to the moderator can still be downloaded.
+const Closed = ({ listID, run, summary, onContinue }) => (
     <div style={styles.centred}>
         <Typography style={styles.heading}>
             {run.closed_reason === 'submitted'
@@ -456,14 +462,22 @@ const Closed = ({ run, summary, onContinue }) => (
                 : 'The review window has closed'}
         </Typography>
         <Typography>{closedText(run, summary)}</Typography>
-        <Button variant="contained" color="primary" onClick={onContinue}>
-            Go to my list
-        </Button>
+        <div style={styles.actions}>
+            <DownloadFixedList
+                listID={listID}
+                applied={!!summary?.changes_applied}
+                closed
+            />
+            <Button variant="contained" color="primary" onClick={onContinue}>
+                Go to my list
+            </Button>
+        </div>
     </div>
 );
 
 Closed.defaultProps = { summary: null };
 Closed.propTypes = {
+    listID: number.isRequired,
     run: object.isRequired,
     summary: object,
     onContinue: func.isRequired,
@@ -907,7 +921,12 @@ const ListCleaningReviewDialog = ({
     } else if (!windowOpen) {
         activeStep = STEP.SUBMIT;
         content = (
-            <Closed run={run} summary={summary} onContinue={onContinue} />
+            <Closed
+                listID={listID}
+                run={run}
+                summary={summary}
+                onContinue={onContinue}
+            />
         );
     } else {
         activeStep = STEP.REVIEW;

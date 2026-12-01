@@ -9,14 +9,19 @@ import {
     resetFacilityListCleaning,
 } from '../actions/facilityListCleaning';
 import ListCleaningReviewDialog from './ListCleaningReviewDialog';
-import { plural } from './FacilityListCleaningSuggestions';
+import { DownloadFixedList, plural } from './FacilityListCleaningSuggestions';
 import COLOURS from '../util/COLOURS';
 
 /*
  * v3 of the list-cleaning feedback (OSDEV-3726): the list page no longer
  * carries the review itself. It carries one line about where the
  * contributor's single submission stands, and, while the window is still
- * open, a way for the owner to get back to the review screen.
+ * open, a way for the owner to get back to the review screen. Once the
+ * run has closed on a submission or a lapse, the fixed list is offered
+ * here too (OSDEV-3934): the review's own download goes with the review,
+ * and that file is the only place the rows the checks could not read
+ * are tagged. A clean run offers nothing: that file would be the upload
+ * again, next to the download of the submitted file.
  */
 const styles = Object.freeze({
     box: Object.freeze({
@@ -154,6 +159,10 @@ const ListCleaningStatusNote = ({
     const run = data?.run;
     if (run?.status !== 'COMPLETE') return null;
     const text = statusText(run, data, { open, isListOwner, isAdminUser });
+    const downloadable =
+        !open &&
+        (run.closed_reason === 'submitted' || run.closed_reason === 'lapsed') &&
+        (isListOwner || isAdminUser);
 
     return (
         <>
@@ -168,6 +177,13 @@ const ListCleaningStatusNote = ({
                     >
                         Resume review
                     </Button>
+                )}
+                {downloadable && (
+                    <DownloadFixedList
+                        listID={listID}
+                        applied={!!data.summary?.changes_applied}
+                        closed
+                    />
                 )}
             </div>
             {reviewing && (

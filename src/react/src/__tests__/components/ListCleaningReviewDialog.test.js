@@ -216,6 +216,10 @@ describe('ListCleaningReviewDialog', () => {
             'href',
             'https://info.opensupplyhub.org/resources/data-processing-timelines',
         );
+        expect(screen.getByText(/the download below stays available there/)).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Download fixed list (CSV)' }),
+        ).toHaveAttribute('href', '/api/facility-lists/42/cleaning/download/');
         expect(screen.getByRole('button', { name: /Go to my list/ })).toBeInTheDocument();
     });
 
@@ -229,6 +233,10 @@ describe('ListCleaningReviewDialog', () => {
         );
         expect(screen.getByText('The review window has closed')).toBeInTheDocument();
         expect(screen.getByText(/went to a human moderator exactly as uploaded/)).toBeInTheDocument();
+        const asUploaded = screen.getByRole('button', { name: 'Download fixed list (CSV)' });
+        expect(asUploaded).toHaveAttribute('href', '/api/facility-lists/42/cleaning/download/');
+        expect(asUploaded).toHaveAttribute('title', expect.stringMatching(/could not read are tagged/));
+        expect(screen.getByRole('button', { name: /Go to my list/ })).toBeInTheDocument();
         unmount();
         const lapsedWithChanges = renderDialog(
             reviewData({
@@ -251,6 +259,9 @@ describe('ListCleaningReviewDialog', () => {
         );
         expect(screen.getByText('This list has already been submitted')).toBeInTheDocument();
         expect(screen.getByText(/with 3 changes\. No further changes/)).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Download fixed list (CSV)' }),
+        ).toHaveAttribute('title', expect.stringMatching(/applied changes/));
     });
 
     test('a clean list goes straight to moderation', () => {

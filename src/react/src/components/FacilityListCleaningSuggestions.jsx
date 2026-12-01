@@ -2599,24 +2599,42 @@ GroupTabs.propTypes = {
     onShowAuto: func,
 };
 
-export const DownloadFixedList = ({ listID, applied }) => (
+const downloadTitle = (applied, closed) => {
+    if (applied) {
+        return 'Download your list with the applied changes, removed rows last';
+    }
+    if (closed) {
+        return (
+            'Download your list as it went to the moderator; rows the ' +
+            'automated checks could not read are tagged at the end'
+        );
+    }
+    return 'Apply your changes first; the download reflects the list as it stands';
+};
+
+/*
+ * The list as it stands, as CSV (OSDEV-3934): offered on the review's
+ * apply bar while the window is open, and, once the run has closed, on
+ * the Done and Closed screens and on the list page, so the file with
+ * the os_hub_cleaning tags stays reachable after the review is gone.
+ */
+export const DownloadFixedList = ({ listID, applied, closed }) => (
     <Button
         size="small"
         variant="outlined"
         color="primary"
         href={makeFacilityListCleaningDownloadURL(listID)}
         download
-        title={
-            applied
-                ? 'Download your list with the applied changes, removed rows last'
-                : 'Apply your changes first; the download reflects the list as it stands'
-        }
+        title={downloadTitle(applied, closed)}
     >
-        Download {applied ? 'fixed' : 'current'} list (CSV)
+        Download {applied || closed ? 'fixed' : 'current'} list (CSV)
     </Button>
 );
+
+DownloadFixedList.defaultProps = { closed: false };
 
 DownloadFixedList.propTypes = {
     listID: number.isRequired,
     applied: bool.isRequired,
+    closed: bool,
 };

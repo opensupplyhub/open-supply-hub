@@ -226,4 +226,83 @@ describe('ListCleaningStatusNote', () => {
             screen.getByText(/found nothing to fix, so the list went straight/),
         ).toBeInTheDocument();
     });
+
+    const DOWNLOAD_URL = '/api/facility-lists/42/cleaning/download/';
+    const submitted = (summary = {}) =>
+        reviewData({
+            window_open: false,
+            seconds_left: 0,
+            run: {
+                closed_reason: 'submitted',
+                submitted_at: '2026-11-09T10:40:00Z',
+                closed_at: '2026-11-09T10:40:00Z',
+            },
+            summary: { changes_unapplied: 0, ...summary },
+        });
+    const lapsed = (summary = {}) =>
+        reviewData({
+            window_open: false,
+            seconds_left: 0,
+            run: { closed_reason: 'lapsed', closed_at: '2026-11-09T11:00:00Z' },
+            summary: { changes_unapplied: 0, ...summary },
+        });
+
+    test('the owner can download the fixed list after submitting', () => {
+        renderNote(submitted({ changes_applied: 3 }));
+        const link = screen.getByRole('button', { name: 'Download fixed list (CSV)' });
+        expect(link).toHaveAttribute('href', DOWNLOAD_URL);
+        expect(link).toHaveAttribute('download');
+        expect(link).toHaveAttribute('title', expect.stringMatching(/applied changes/));
+    });
+
+    test('a lapsed window still offers the list as it went through', () => {
+        renderNote(lapsed());
+        const link = screen.getByRole('button', { name: 'Download fixed list (CSV)' });
+        expect(link).toHaveAttribute('href', DOWNLOAD_URL);
+        expect(link).toHaveAttribute(
+            'title',
+            expect.stringMatching(/could not read are tagged/),
+        );
+    });
+
+    test('while the window is open the download lives in the review', () => {
+        renderNote(reviewData());
+        expect(screen.queryByRole('button', { name: /Download .* list \(CSV\)/ })).toBeNull();
+        expect(screen.getByRole('button', { name: /Resume review/ })).toBeInTheDocument();
+    });
+
+    test('a clean run and a failed run offer no download', () => {
+        const { unmount } = renderNote(
+            reviewData({
+                window_open: false,
+                run: { closed_reason: 'clean', closed_at: '2026-11-09T10:00:05Z' },
+            }),
+        );
+        expect(screen.queryByRole('button', { name: /Download .* list \(CSV\)/ })).toBeNull();
+        unmount();
+        const { container } = renderNote(
+            reviewData({
+                window_open: false,
+                run: { status: 'FAILED', closed_reason: 'failed' },
+            }),
+        );
+        expect(container).toBeEmptyDOMElement();
+    });
+
+    test('only the owner and admins see the download', () => {
+        const { unmount } = renderNote(submitted({ changes_applied: 1 }), {
+            isListOwner: false,
+            isAdminUser: false,
+        });
+        expect(screen.getByText(/Submitted .* with 1 change/)).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /Download .* list \(CSV\)/ })).toBeNull();
+        unmount();
+        renderNote(submitted({ changes_applied: 1 }), {
+            isListOwner: false,
+            isAdminUser: true,
+        });
+        expect(
+            screen.getByRole('button', { name: 'Download fixed list (CSV)' }),
+        ).toHaveAttribute('href', DOWNLOAD_URL);
+    });
 });
