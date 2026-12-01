@@ -210,6 +210,23 @@ describe('TableProperty', () => {
         );
     });
 
+    it('tabulates the schema default when the value lacks the property', () => {
+        render(
+            <TableProperty
+                propertyKey="average_days_per_year"
+                value={{}}
+                schemaProperties={{
+                    average_days_per_year: {
+                        ...nestedSchema.properties.average_days_per_year,
+                        default: { days_above_32c: { '1.5': 1, '2': 2 } },
+                    },
+                }}
+            />,
+        );
+
+        expect(getCells(getRow('Days above 32°C'))).toEqual(['1', '2']);
+    });
+
     it('renders the nested object without a title when the schema has none', () => {
         const { title, ...untitled } = nestedSchema.properties.average_days_per_year;
         render(

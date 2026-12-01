@@ -4,12 +4,8 @@ import { withStyles } from '@material-ui/core/styles';
 import { getTitleFromSchema } from '../../utils';
 import PartnerFieldSchemaValue from '../../PartnerFieldSchemaValue/PartnerFieldSchemaValue';
 import DefaultProperty from '../../TypeComponents/DefaultProperty/DefaultProperty';
+import { isPlainObject } from './utils';
 import tablePropertyStyles from './styles';
-
-const isPlainObject = candidate =>
-    Boolean(candidate) &&
-    typeof candidate === 'object' &&
-    !Array.isArray(candidate);
 
 /**
  * A nested object property whose schema carries the table marker:
@@ -17,8 +13,10 @@ const isPlainObject = candidate =>
  * renderer, which lays the marked rows out as a table and the rest of
  * the nested properties as they render today.
  *
- * A marker on a property whose value is not an object has nothing to
- * tabulate, so the value renders as plain text.
+ * A property the value does not carry renders its schema `default`
+ * when that is an object, as the line-per-property renderer treats a
+ * default. A marker on a property whose value is not an object has
+ * nothing to tabulate, so the value renders as plain text.
  */
 const TableProperty = ({
     propertyKey,
@@ -28,7 +26,11 @@ const TableProperty = ({
     gaSpotlightAnalytics,
     classes,
 }) => {
-    const nestedValue = value[propertyKey];
+    const propertySchema = schemaProperties[propertyKey] || {};
+    const nestedValue =
+        value[propertyKey] === undefined
+            ? propertySchema.default
+            : value[propertyKey];
     if (!isPlainObject(nestedValue)) {
         return (
             <DefaultProperty
@@ -46,7 +48,7 @@ const TableProperty = ({
             {title && <div className={classes.title}>{title}</div>}
             <PartnerFieldSchemaValue
                 value={nestedValue}
-                jsonSchema={schemaProperties[propertyKey]}
+                jsonSchema={propertySchema}
                 partnerConfigFields={partnerConfigFields}
                 gaSpotlightAnalytics={gaSpotlightAnalytics}
             />

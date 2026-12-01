@@ -41,7 +41,7 @@ const PartnerFieldTable = ({ jsonSchema, value, classes }) => {
                 </thead>
                 <tbody>
                     {rows.map(row => (
-                        <tr key={row.key}>
+                        <tr key={row.propertyKey}>
                             <th scope="row" className={classes.rowLabel}>
                                 {row.label}
                             </th>

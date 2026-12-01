@@ -1,10 +1,27 @@
 export const TABLE_FORMAT = 'table';
 export const DEFAULT_TABLE_DELIMITER = '|';
 
-const isPlainObject = candidate =>
+export const isPlainObject = candidate =>
     Boolean(candidate) &&
     typeof candidate === 'object' &&
     !Array.isArray(candidate);
+
+// `key in object` is also true for inherited names such as
+// "constructor", which a schema or value never means.
+const hasOwn = (object, key) =>
+    Object.prototype.hasOwnProperty.call(object, key);
+
+const uniqueBy = (items, getKey) => {
+    const seen = new Set();
+    return items.filter(item => {
+        const key = getKey(item);
+        if (seen.has(key)) {
+            return false;
+        }
+        seen.add(key);
+        return true;
+    });
+};
 
 const normaliseColumn = column => {
     if (typeof column === 'string' || typeof column === 'number') {
@@ -64,7 +81,10 @@ const getColumnsFromRowSchemas = (rowKeys, properties) => {
  *     objects. When absent, the columns come from the rows' nested
  *     property titles.
  *   - `delimiter`: the separator that splits a string row value into
- *     cells (default `|`; surrounding whitespace is ignored).
+ *     cells (default `|`; surrounding whitespace is ignored, and a
+ *     delimiter that is only whitespace splits on that whitespace).
+ *
+ * Duplicate row keys and column keys keep their first occurrence.
  *
  * Returns null when the schema is not marked or no table could be
  * built from it, so the caller renders the value unchanged.
@@ -79,8 +99,11 @@ export const getTableConfig = schema => {
     const options = isPlainObject(schema.table) ? schema.table : {};
 
     const rowKeys = Array.isArray(options.rows)
-        ? options.rows.filter(
-              key => typeof key === 'string' && key in properties,
+        ? uniqueBy(
+              options.rows.filter(
+                  key => typeof key === 'string' && hasOwn(properties, key),
+              ),
+              key => key,
           )
         : Object.keys(properties);
     if (!rowKeys.length) {
@@ -88,15 +111,21 @@ export const getTableConfig = schema => {
     }
 
     const columns = Array.isArray(options.columns)
-        ? options.columns.map(normaliseColumn).filter(Boolean)
+        ? uniqueBy(
+              options.columns.map(normaliseColumn).filter(Boolean),
+              column => column.key,
+          )
         : getColumnsFromRowSchemas(rowKeys, properties);
     if (!columns.length) {
         return null;
     }
 
+    // A delimiter that is only whitespace (a space-separated row) is
+    // kept as written; any other delimiter is trimmed because the cell
+    // parts are trimmed anyway.
     const delimiter =
-        typeof options.delimiter === 'string' && options.delimiter.trim()
-            ? options.delimiter.trim()
+        typeof options.delimiter === 'string' && options.delimiter
+            ? options.delimiter.trim() || options.delimiter
             : DEFAULT_TABLE_DELIMITER;
 
     return { rowKeys, columns, delimiter };
@@ -143,13 +172,13 @@ export const getRowLabel = (rowKey, properties) =>
 export const getTableRows = (config, properties, value) =>
     config.rowKeys.reduce((rows, rowKey) => {
         const propertySchema = properties[rowKey] || {};
-        const hasValue = isPlainObject(value) && rowKey in value;
+        const hasValue = isPlainObject(value) && hasOwn(value, rowKey);
         if (!hasValue && !propertySchema.default) {
             return rows;
         }
         const rowValue = hasValue ? value[rowKey] : propertySchema.default;
         rows.push({
-            key: rowKey,
+            propertyKey: rowKey,
             label: getRowLabel(rowKey, properties),
             cells: getCellValues(rowValue, config.columns, config.delimiter),
         });

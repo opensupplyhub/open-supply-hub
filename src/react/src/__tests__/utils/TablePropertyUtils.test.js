@@ -157,6 +157,41 @@ describe('getTableConfig', () => {
     it('returns null when the schema has no properties', () => {
         expect(getTableConfig({ format: 'table', table: { columns: ['a'] } })).toBeNull();
     });
+
+    it('keeps a whitespace-only delimiter as written', () => {
+        const config = getTableConfig({
+            format: 'table',
+            table: { columns: ['a', 'b'], delimiter: ' ' },
+            properties: thresholdProperties,
+        });
+        expect(config.delimiter).toBe(' ');
+    });
+
+    it('drops repeated row and column keys', () => {
+        const config = getTableConfig({
+            format: 'table',
+            table: {
+                rows: ['days_above_32c', 'days_above_32c'],
+                columns: ['a', { key: 'a', title: 'A again' }, 'b'],
+            },
+            properties: thresholdProperties,
+        });
+        expect(config.rowKeys).toEqual(['days_above_32c']);
+        expect(config.columns).toEqual([
+            { key: 'a', title: 'a' },
+            { key: 'b', title: 'b' },
+        ]);
+    });
+
+    it('ignores inherited object names listed as rows', () => {
+        expect(
+            getTableConfig({
+                format: 'table',
+                table: { columns: ['a'], rows: ['constructor', 'toString'] },
+                properties: thresholdProperties,
+            }),
+        ).toBeNull();
+    });
 });
 
 describe('getCellValues', () => {
@@ -234,12 +269,12 @@ describe('getTableRows', () => {
 
         expect(rows).toEqual([
             {
-                key: 'days_above_32c',
+                propertyKey: 'days_above_32c',
                 label: 'Days above 32°C (90°F)',
                 cells: ['234', '246', '260', '274'],
             },
             {
-                key: 'days_above_35c',
+                propertyKey: 'days_above_35c',
                 label: 'Days above 35°C (95°F)',
                 cells: ['146', '157', '173', '188'],
             },
@@ -250,7 +285,7 @@ describe('getTableRows', () => {
         const rows = getTableRows(config, thresholdProperties, {
             days_above_35c: '1|2|3|4',
         });
-        expect(rows.map(row => row.key)).toEqual(['days_above_35c']);
+        expect(rows.map(row => row.propertyKey)).toEqual(['days_above_35c']);
     });
 
     it('uses the schema default for a missing row', () => {
@@ -264,7 +299,7 @@ describe('getTableRows', () => {
         );
         expect(rows).toEqual([
             {
-                key: 'days_above_32c',
+                propertyKey: 'days_above_32c',
                 label: 'Days above 32°C',
                 cells: ['0', '0', '0', '0'],
             },
@@ -273,5 +308,23 @@ describe('getTableRows', () => {
 
     it('returns no rows for a non-object value', () => {
         expect(getTableRows(config, thresholdProperties, 'text')).toEqual([]);
+    });
+
+    it('splits on a whitespace delimiter', () => {
+        const rows = getTableRows(
+            { ...config, delimiter: ' ' },
+            thresholdProperties,
+            { days_above_32c: '234 246 260 274' },
+        );
+        expect(rows[0].cells).toEqual(['234', '246', '260', '274']);
+    });
+
+    it('does not read a row from an inherited object name', () => {
+        const rows = getTableRows(
+            { ...config, rowKeys: ['constructor'] },
+            { constructor: { title: 'Constructor' } },
+            { days_above_32c: '1|2|3|4' },
+        );
+        expect(rows).toEqual([]);
     });
 });
