@@ -62,6 +62,27 @@ export function fetchClaimLiveCheckFixes(claimID) {
     };
 }
 
+// Whether the API answered a request with a refusal (a 4xx): the check
+// has been switched off, or the claimant is signed out. Asking again
+// cannot help.
+const isRefused = error => {
+    const status = error?.response?.status;
+    return status >= 400 && status < 500;
+};
+
+// One poll that fails on the network or the server is skipped: the
+// check is still running, so the page keeps asking until it has waited
+// its minute. Only a refusal ends the wait early.
 export function pollClaimLiveCheck(claimID) {
-    return request(claimID, url => apiRequest.get(url));
+    return dispatch =>
+        apiRequest
+            .get(makeClaimLiveCheckURL(claimID))
+            .then(({ data }) =>
+                dispatch(completeClaimLiveCheck({ claimID, data })),
+            )
+            .catch(error =>
+                isRefused(error)
+                    ? dispatch(failClaimLiveCheck({ claimID }))
+                    : null,
+            );
 }
