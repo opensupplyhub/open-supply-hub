@@ -1,0 +1,157 @@
+export const TABLE_FORMAT = 'table';
+export const DEFAULT_TABLE_DELIMITER = '|';
+
+const isPlainObject = candidate =>
+    Boolean(candidate) &&
+    typeof candidate === 'object' &&
+    !Array.isArray(candidate);
+
+const normaliseColumn = column => {
+    if (typeof column === 'string' || typeof column === 'number') {
+        return { key: String(column), title: String(column) };
+    }
+    if (
+        isPlainObject(column) &&
+        column.key !== undefined &&
+        column.key !== null
+    ) {
+        const key = String(column.key);
+        return { key, title: column.title ? String(column.title) : key };
+    }
+    return null;
+};
+
+/**
+ * Columns derived from the row properties when the marker lists none:
+ * the union of the rows' nested property keys in schema order, headed
+ * by each nested property's title. This is the shape where every row
+ * value is an object keyed by column.
+ *
+ * JavaScript orders integer-like keys ("2", "3") ahead of the others
+ * ("1.5") whatever order the schema wrote them in, so a schema whose
+ * column keys look like integers should list `columns` explicitly to
+ * fix their order.
+ */
+const getColumnsFromRowSchemas = (rowKeys, properties) => {
+    const seen = new Set();
+    return rowKeys.reduce((columns, rowKey) => {
+        const nestedProperties = properties[rowKey]?.properties;
+        if (!isPlainObject(nestedProperties)) {
+            return columns;
+        }
+        Object.keys(nestedProperties).forEach(columnKey => {
+            if (seen.has(columnKey)) {
+                return;
+            }
+            seen.add(columnKey);
+            columns.push({
+                key: columnKey,
+                title: nestedProperties[columnKey]?.title || columnKey,
+            });
+        });
+        return columns;
+    }, []);
+};
+
+/**
+ * Read the table marker off an object schema.
+ *
+ * A schema opts in with `"format": "table"` and may refine the table
+ * through a `table` object:
+ *   - `rows`: the property keys to show as rows (default: every
+ *     property). Properties not listed render as they do today.
+ *   - `columns`: the column headers, as strings or `{key, title}`
+ *     objects. When absent, the columns come from the rows' nested
+ *     property titles.
+ *   - `delimiter`: the separator that splits a string row value into
+ *     cells (default `|`; surrounding whitespace is ignored).
+ *
+ * Returns null when the schema is not marked or no table could be
+ * built from it, so the caller renders the value unchanged.
+ */
+export const getTableConfig = schema => {
+    if (!isPlainObject(schema) || schema.format !== TABLE_FORMAT) {
+        return null;
+    }
+    const properties = isPlainObject(schema.properties)
+        ? schema.properties
+        : {};
+    const options = isPlainObject(schema.table) ? schema.table : {};
+
+    const rowKeys = Array.isArray(options.rows)
+        ? options.rows.filter(
+              key => typeof key === 'string' && key in properties,
+          )
+        : Object.keys(properties);
+    if (!rowKeys.length) {
+        return null;
+    }
+
+    const columns = Array.isArray(options.columns)
+        ? options.columns.map(normaliseColumn).filter(Boolean)
+        : getColumnsFromRowSchemas(rowKeys, properties);
+    if (!columns.length) {
+        return null;
+    }
+
+    const delimiter =
+        typeof options.delimiter === 'string' && options.delimiter.trim()
+            ? options.delimiter.trim()
+            : DEFAULT_TABLE_DELIMITER;
+
+    return { rowKeys, columns, delimiter };
+};
+
+const formatCell = cell =>
+    cell === null || cell === undefined ? '' : String(cell);
+
+/**
+ * The cells of one row, one per column, as strings. A missing cell is
+ * an empty string so the rest of the table still lines up.
+ *
+ * An object row value is read by column key; an array by position; any
+ * other value is split on the delimiter and read by position.
+ */
+export const getCellValues = (
+    rowValue,
+    columns,
+    delimiter = DEFAULT_TABLE_DELIMITER,
+) => {
+    if (rowValue === null || rowValue === undefined) {
+        return columns.map(() => '');
+    }
+    if (isPlainObject(rowValue)) {
+        return columns.map(column => formatCell(rowValue[column.key]));
+    }
+    if (Array.isArray(rowValue)) {
+        return columns.map((column, index) => formatCell(rowValue[index]));
+    }
+    const parts = String(rowValue)
+        .split(delimiter)
+        .map(part => part.trim());
+    return columns.map((column, index) => formatCell(parts[index]));
+};
+
+export const getRowLabel = (rowKey, properties) =>
+    properties[rowKey]?.title || rowKey.replace(/_/g, ' ');
+
+/**
+ * The rows to render: every row key the value carries (or whose schema
+ * has a default, as the line-per-property renderer treats it), with
+ * its label and cells.
+ */
+export const getTableRows = (config, properties, value) =>
+    config.rowKeys.reduce((rows, rowKey) => {
+        const propertySchema = properties[rowKey] || {};
+        const hasValue = isPlainObject(value) && rowKey in value;
+        if (!hasValue && !propertySchema.default) {
+            return rows;
+        }
+        const rowValue = hasValue ? value[rowKey] : propertySchema.default;
+        rows.push({
+            key: rowKey,
+            label: getRowLabel(rowKey, properties),
+            cells: getCellValues(rowValue, config.columns, config.delimiter),
+        });
+        return rows;
+    }, []);
