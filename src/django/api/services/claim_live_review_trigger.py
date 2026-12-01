@@ -38,6 +38,25 @@ TRIGGER_CLIENT_CONFIG = Config(
 # What Lambda answers when it has queued an asynchronous invocation.
 ACCEPTED = 202
 
+_client = None
+
+
+def _lambda_client():
+    '''
+    The Lambda client, built on first use and kept for the life of the
+    process. Its region and configuration come from settings and are
+    the same for every call, and building one on each request would add
+    to a request the claimant is waiting on.
+    '''
+    global _client
+    if _client is None:
+        _client = boto3.client(
+            'lambda',
+            region_name=settings.CLAIMS_LIVE_REVIEW_REGION,
+            config=TRIGGER_CLIENT_CONFIG,
+        )
+    return _client
+
 
 def trigger_live_review(claim_id: int, check_id: int) -> bool:
     '''
@@ -47,11 +66,7 @@ def trigger_live_review(claim_id: int, check_id: int) -> bool:
     any reason. Never raises.
     '''
     try:
-        response = boto3.client(
-            'lambda',
-            region_name=settings.CLAIMS_LIVE_REVIEW_REGION,
-            config=TRIGGER_CLIENT_CONFIG,
-        ).invoke(
+        response = _lambda_client().invoke(
             FunctionName=settings.CLAIMS_LIVE_REVIEW_FUNCTION,
             InvocationType='Event',
             Payload=json.dumps({
