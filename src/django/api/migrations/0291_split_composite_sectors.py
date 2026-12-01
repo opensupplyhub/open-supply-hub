@@ -151,7 +151,7 @@ class Migration(migrations.Migration):
     """
 
     dependencies = [
-        ('api', '0289_facility_claim_live_check'),
+        ('api', '0290_facility_claim_live_check_no_result_reason'),
     ]
 
     operations = [
