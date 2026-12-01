@@ -71,6 +71,7 @@ This project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html
     * `migrate`
     * `reindex_database`
 * Applying the Terraform for this release lets the production app call the claims automation pipeline (OSDEV-3913). Before turning on the `claim_live_check` switch, confirm that the pipeline's stack names the production app task role in its `LiveCheckCallerRoleArn` parameter and that the pipeline's single-claim guards (OSDEV-3803) are deployed. Until the switch is on, nothing is called.
+* Revoke the two API tokens that were previously committed, on every environment already seeded with them (Development confirmed). They remain valid until deleted; this release only stops them being recreated. See [OSDEV-3961](https://opensupplyhub.atlassian.net/browse/OSDEV-3961).
 
 
 ## Release 2.33.0
