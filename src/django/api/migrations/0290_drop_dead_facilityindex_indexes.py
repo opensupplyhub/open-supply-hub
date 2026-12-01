@@ -66,7 +66,7 @@ class Migration(Migration):
     atomic = False
 
     dependencies = [
-        ('api', '0284_zone_set_last_upload_sha256'),
+        ('api', '0289_facility_claim_live_check'),
     ]
 
     operations = [
