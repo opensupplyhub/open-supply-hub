@@ -1,7 +1,7 @@
 from datetime import timedelta
 
 from api.admin import admin_site
-from api.models import ApiBlock, Contributor, User
+from api.models import ApiBlock, ApiLimit, Contributor, User
 from django.conf import settings
 from django.test import TestCase, override_settings
 from django.urls import reverse
@@ -156,24 +156,77 @@ class ApiBlockAdminTest(TestCase):
         self.assertTrue(self.api_block.active)
         self.assertIsNone(self.api_block.grace_created_by)
 
-    def test_granting_a_grace_limit_records_who_granted_it(self):
+    def test_an_override_cannot_be_granted_from_the_admin(self):
+        # An override lapses with the block, so it postpones a block
+        # rather than resolving one. The admin shows it but does not
+        # offer it; the dashboard still grants one.
         response = self.__post_change(
             active='on', grace_limit=500, grace_reason='Agreed on a call.'
         )
 
         self.assertEqual(response.status_code, 302)
         self.api_block.refresh_from_db()
-        self.assertEqual(self.api_block.grace_limit, 500)
-        self.assertEqual(self.api_block.grace_created_by, self.superuser)
+        self.assertIsNone(self.api_block.grace_limit)
+        self.assertIsNone(self.api_block.grace_created_by)
 
-    def test_removing_a_grace_limit_clears_who_granted_it(self):
+    def test_an_override_granted_elsewhere_survives_a_save(self):
+        # Read-only means untouched, not cleared: a moderator unticking
+        # active must not wipe the audit trail of an override the
+        # dashboard recorded.
         self.api_block.grace_limit = 500
         self.api_block.grace_created_by = self.superuser
+        self.api_block.grace_reason = 'Agreed on a call.'
         self.api_block.save()
 
         response = self.__post_change(active='on')
 
         self.assertEqual(response.status_code, 302)
         self.api_block.refresh_from_db()
-        self.assertIsNone(self.api_block.grace_limit)
-        self.assertIsNone(self.api_block.grace_created_by)
+        self.assertEqual(self.api_block.grace_limit, 500)
+        self.assertEqual(self.api_block.grace_created_by, self.superuser)
+        self.assertEqual(self.api_block.grace_reason, 'Agreed on a call.')
+
+    def __change_page(self):
+        return self.client.get(
+            reverse('admin:api_apiblock_change', args=[self.api_block.pk])
+        )
+
+    def test_the_page_says_when_the_contributor_has_no_api_limit(self):
+        # The absence of an ApiLimit is what causes the block: that
+        # contributor takes the free path, which has no threshold and
+        # blocks on the first successful call.
+        response = self.__change_page()
+
+        self.assertContains(response, 'first successful call')
+        self.assertContains(response, reverse('admin:api_apilimit_add'))
+
+    def test_the_page_links_an_api_limit_that_exists(self):
+        api_limit = ApiLimit.objects.create(
+            contributor=self.contributor,
+            period_limit=0,
+            renewal_period=ApiLimit.MONTHLY,
+        )
+
+        response = self.__change_page()
+
+        self.assertContains(
+            response,
+            reverse('admin:api_apilimit_change', args=[api_limit.pk]),
+        )
+        # 0 reads as "no calls allowed" but actually means exempt.
+        self.assertContains(response, '0 means exempt')
+        self.assertNotContains(response, 'first successful call')
+
+    def test_the_page_calls_out_a_blank_renewal_period(self):
+        # check_contributor_api_limit tests the renewal period before
+        # the limit, so a blank one takes the free path and blocks
+        # however large the limit is.
+        ApiLimit.objects.create(
+            contributor=self.contributor,
+            period_limit=10000,
+            renewal_period='',
+        )
+
+        response = self.__change_page()
+
+        self.assertContains(response, 'no renewal period')

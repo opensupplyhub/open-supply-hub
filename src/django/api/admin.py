@@ -13,6 +13,7 @@ from django.contrib.auth.admin import UserAdmin
 from django.contrib.auth.models import Group
 from django.shortcuts import render
 from django.urls import reverse
+from django.utils.html import format_html
 from django.utils.safestring import mark_safe
 from django.utils.translation import gettext as _
 from api.models.claim_profile_option import (
@@ -601,47 +602,28 @@ class ApiLimitAdmin(admin.ModelAdmin):
             return []
 
 
-class ApiBlockAdminForm(forms.ModelForm):
-    """Moderator-facing labels for the limit override fields.
-
-    The columns are named grace_* and are read by limits.py and
-    ApiBlockSerializer, so they are relabelled on the form rather than
-    renamed (OSDEV-3368).
-    """
-
-    class Meta:
-        model = models.ApiBlock
-        fields = '__all__'
-        labels = {
-            'grace_limit': 'Override limit',
-            'grace_reason': 'Reason for override',
-        }
-        help_texts = {
-            'grace_limit': (
-                'An ad-hoc increase in the limit, for this block only.'
-            ),
-            'grace_reason': 'Why the override was granted.',
-        }
-
-
 class ApiBlockAdmin(SimpleHistoryAdmin):
     """Admin for API blocks.
 
     Blocks were previously reachable only through the dashboard, which
     times out when fetching every block (OSDEV-961), so a moderator had
     no practical way to see why a contributor was blocked or to clear it.
+
+    The durable remedy for a block is an API limit, not an override, so
+    the page reports whether the contributor has one and the grace_*
+    columns are shown for audit only (OSDEV-3368).
     """
-    form = ApiBlockAdminForm
     autocomplete_fields = ('contributor', )
     list_display = ('contributor', 'active', 'until', 'limit', 'actual',
-                    'grace_limit', 'created_at')
+                    'override_limit', 'created_at')
     list_filter = ('active', )
     search_fields = ('contributor__name', 'contributor__admin__email')
     history_list_display = ('contributor', 'active', 'limit', 'actual',
                             'grace_limit', 'until')
     fieldsets = (
         (None, {
-            'fields': ('contributor', 'active', 'until', 'limit', 'actual'),
+            'fields': ('contributor', 'api_limit', 'active', 'until',
+                       'limit', 'actual'),
             'description': (
                 'Unticking <b>active</b> on its own is usually not enough, '
                 'and neither is deleting the block. If the contributor has '
@@ -653,12 +635,13 @@ class ApiBlockAdmin(SimpleHistoryAdmin):
             ),
         }),
         ('Limit override', {
-            'fields': ('grace_limit', 'override_set_by', 'grace_reason'),
+            'fields': ('override_limit', 'override_set_by',
+                       'override_reason'),
             'description': (
-                'Raises the ceiling for this block alone, without granting '
-                'an API limit. Set the override limit above both '
-                '<b>limit</b> and <b>actual</b> to stop the hourly job '
-                're-activating this block.'
+                'Shown for reference only. An override raises the ceiling '
+                'for this block alone and lapses with it, so it postpones a '
+                'block rather than resolving one. Grant an API limit '
+                'instead; overrides are still set through the dashboard.'
             ),
         }),
         ('Timestamps', {
@@ -666,26 +649,72 @@ class ApiBlockAdmin(SimpleHistoryAdmin):
         }),
     )
 
+    # The grace_* columns are read by limits.py and ApiBlockSerializer,
+    # so they keep their names and are relabelled for moderators here.
+    # A read-only field is left out of the form, which means a ModelForm
+    # `labels` entry never reaches it and it falls back to the model's
+    # own name and help text, so each one needs a display method.
+    def override_limit(self, obj):
+        return obj.grace_limit
+    override_limit.short_description = 'Override limit'
+
     def override_set_by(self, obj):
         return obj.grace_created_by
     override_set_by.short_description = 'Override set by'
 
+    def override_reason(self, obj):
+        return obj.grace_reason
+    override_reason.short_description = 'Reason for override'
+
+    def api_limit(self, obj):
+        """Report the API limit, because its absence is what blocks.
+
+        A contributor with no ApiLimit row takes the free path in
+        check_contributor_api_limit, which carries no threshold and
+        blocks on the first successful call. A blank renewal period
+        takes the same path, whatever the limit says.
+        """
+        if obj is None or obj.contributor_id is None:
+            return '-'
+
+        api_limit = models.ApiLimit.objects.filter(
+            contributor_id=obj.contributor_id
+        ).first()
+
+        if api_limit is None:
+            return format_html(
+                '<b>None.</b> This contributor is re-blocked on their '
+                'first successful call until one exists. '
+                '<a href="{}?contributor={}">Add an API limit</a>.',
+                reverse('admin:api_apilimit_add'),
+                obj.contributor_id,
+            )
+
+        url = reverse('admin:api_apilimit_change', args=[api_limit.pk])
+
+        if not api_limit.renewal_period:
+            return format_html(
+                '<a href="{}">{}</a> with <b>no renewal period</b>, which '
+                'is read as no limit at all and still blocks.',
+                url,
+                api_limit.period_limit,
+            )
+
+        return format_html(
+            '<a href="{}">{} per {}</a>{}',
+            url,
+            api_limit.period_limit,
+            api_limit.renewal_period,
+            ' - 0 means exempt' if api_limit.period_limit == 0 else '',
+        )
+    api_limit.short_description = 'API limit'
+
     def get_readonly_fields(self, request, obj=None):
-        # override_set_by displays grace_created_by, which save_model
-        # stamps. The model declares that column null but not blank, so
-        # an editable field would demand a user before a block could be
-        # saved at all.
-        readonly = ['created_at', 'updated_at', 'override_set_by']
+        readonly = ['created_at', 'updated_at', 'api_limit',
+                    'override_limit', 'override_set_by', 'override_reason']
         if obj:
             readonly.append('contributor')
         return readonly
-
-    def save_model(self, request, obj, form, change):
-        if obj.grace_limit is None:
-            obj.grace_created_by = None
-        elif 'grace_limit' in form.changed_data:
-            obj.grace_created_by = request.user
-        super().save_model(request, obj, form, change)
 
 
 class FacilityDownloadLimitAdmin(admin.ModelAdmin):
