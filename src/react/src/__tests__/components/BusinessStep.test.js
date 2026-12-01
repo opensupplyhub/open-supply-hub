@@ -226,7 +226,7 @@ describe('BusinessStep component', () => {
         renderComponent(propsWithDocumentVerification);
 
         expect(screen.getByTestId('attachments-uploader')).toBeInTheDocument();
-        expect(screen.getByText(/^Upload your documents/)).toBeInTheDocument();
+        expect(screen.getByText('Upload your documents')).toBeInTheDocument();
     });
 
     test('calls handleChange when URL input value changes', () => {
@@ -364,7 +364,7 @@ describe('BusinessStep component', () => {
         );
     });
 
-    test('lists documents first as preferred, then the website and LinkedIn options as can delay', () => {
+    test('lists documents first without a tag, then the website and LinkedIn options as can delay', () => {
         renderComponent();
 
         const options = Array.from(
@@ -374,13 +374,13 @@ describe('BusinessStep component', () => {
             .map(option => [option.textContent, option.dataset.tag]);
 
         expect(options).toEqual([
-            ['Utility bill showing company name and address', 'Preferred'],
-            ['Business registration document', 'Preferred'],
-            ['Tax document or business license', 'Preferred'],
-            ['Property lease or ownership document', 'Preferred'],
+            ['Utility bill showing company name and address', undefined],
+            ['Business registration document', undefined],
+            ['Tax document or business license', undefined],
+            ['Property lease or ownership document', undefined],
             [
                 'Upload other official documents (business registration, utility bills, etc.)',
-                'Preferred',
+                undefined,
             ],
             [
                 'Company website showing the production location address (e.g., Contact Us, Locations page)',

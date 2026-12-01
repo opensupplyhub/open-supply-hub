@@ -112,7 +112,7 @@ const ContactInfoStep = ({
             <Grid item>
                 <div className={classes.fieldContainer}>
                     <FormFieldTitle
-                        label="Your Work Email"
+                        label="Your Email"
                         classes={{ title: classes.formLabelRoot }}
                         required
                     />
@@ -136,8 +136,9 @@ const ContactInfoStep = ({
                         variant="body1"
                         className={classes.fieldHelperText}
                     >
-                        Use your work email. A personal email may not be
-                        accepted and can significantly delay approval.
+                        This is the email on your Open Supply Hub account and
+                        cannot be changed here. Claims from a work email are
+                        reviewed fastest.
                     </Typography>
                 </div>
                 <div className={classes.fieldContainer}>

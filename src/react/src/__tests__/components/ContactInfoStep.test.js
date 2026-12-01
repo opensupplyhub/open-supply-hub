@@ -165,13 +165,13 @@ describe('ContactInfoStep component', () => {
         );
     });
 
-    test('asks for a work email and warns about personal emails', () => {
+    test('says the email is the account email and that work emails are reviewed fastest', () => {
         renderComponent();
 
-        expect(screen.getByText('Your Work Email')).toBeInTheDocument();
+        expect(screen.getByText('Your Email')).toBeInTheDocument();
         expect(
             screen.getByText(
-                'Use your work email. A personal email may not be accepted and can significantly delay approval.',
+                'This is the email on your Open Supply Hub account and cannot be changed here. Claims from a work email are reviewed fastest.',
             ),
         ).toBeInTheDocument();
     });
@@ -186,7 +186,7 @@ describe('ContactInfoStep component', () => {
         ).toBeInTheDocument();
     });
 
-    test('lists documents first as preferred, then the website and LinkedIn options as can delay', () => {
+    test('lists documents first without a tag, then the website and LinkedIn options as can delay', () => {
         renderComponent();
 
         const options = Array.from(
@@ -196,16 +196,16 @@ describe('ContactInfoStep component', () => {
             .map(option => [option.textContent, option.dataset.tag]);
 
         expect(options).toEqual([
-            ['Employment letter or contract showing your name, title, and company', 'Preferred'],
+            ['Employment letter or contract showing your name, title, and company', undefined],
             [
                 'Signed and/or stamped letter on company letterhead that confirms your name, your title with the company, and your email address',
-                'Preferred',
+                undefined,
             ],
-            ['Company ID badge or access card (photo showing name and title)', 'Preferred'],
-            ['Official organizational chart showing your position', 'Preferred'],
-            ['Business card showing your name, title and company', 'Preferred'],
-            ['An official company document showing your name and title', 'Preferred'],
-            ['Audit reports showing your name and role at the facility', 'Preferred'],
+            ['Company ID badge or access card (photo showing name and title)', undefined],
+            ['Official organizational chart showing your position', undefined],
+            ['Business card showing your name, title and company', undefined],
+            ['An official company document showing your name and title', undefined],
+            ['Audit reports showing your name and role at the facility', undefined],
             ['Company website showing your name and title (e.g., About Us, Team page)', 'Can delay review'],
             ['Your LinkedIn page showing your name, title and company', 'Can delay review'],
         ]);

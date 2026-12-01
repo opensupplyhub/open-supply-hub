@@ -5,24 +5,13 @@ import { VERIFICATION_OPTION_TAGS } from './constants';
 import styles from './styles';
 
 /**
- * A choice in a verification dropdown, with a small tag that says whether
- * it is a preferred kind of proof or one that can delay the review.
+ * A choice in a verification dropdown, with a small tag that says this
+ * kind of proof can delay the review.
  */
 const VerificationOptionLabel = ({ label, tag, classes }) => (
     <span className={classes.root}>
         <span className={classes.label}>{label}</span>
-        <span
-            className={
-                tag === VERIFICATION_OPTION_TAGS.PREFERRED
-                    ? classes.preferredTag
-                    : classes.canDelayTag
-            }
-        >
-            {tag === VERIFICATION_OPTION_TAGS.PREFERRED && (
-                <span aria-hidden="true">★ </span>
-            )}
-            {tag}
-        </span>
+        <span className={classes.tag}>{tag}</span>
     </span>
 );
 
@@ -38,13 +27,13 @@ const StyledVerificationOptionLabel = withStyles(styles)(
 
 /**
  * How an option in a verification dropdown is drawn (react-select's
- * `formatOptionLabel`). In the open list an option shows its `tag` beside
- * its label. The chosen value shows the label alone. The tag is display
- * only: the option's `label` is what the claim stores, so the tag must
- * never be folded into it.
+ * `formatOptionLabel`). In the open list an option that has a `tag` shows
+ * it beside its label. An option without one, and the chosen value, show
+ * the label alone. The tag is display only: the option's `label` is what
+ * the claim stores, so the tag must never be folded into it.
  */
 export const formatVerificationOptionLabel = (option, { context }) =>
-    context === 'menu' ? (
+    context === 'menu' && option.tag ? (
         <StyledVerificationOptionLabel label={option.label} tag={option.tag} />
     ) : (
         option.label

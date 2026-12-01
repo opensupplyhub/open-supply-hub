@@ -5,15 +5,17 @@ import VerificationOptionLabel, {
 } from '../../components/InitialClaimFlow/Shared/VerificationOptionLabel/VerificationOptionLabel';
 
 describe('VerificationOptionLabel', () => {
-    test.each(['Preferred', 'Can delay review'])(
-        'shows the "%s" tag beside the label',
-        tag => {
-            render(<VerificationOptionLabel label="Utility bill" tag={tag} />);
+    test('shows the tag beside the label', () => {
+        render(
+            <VerificationOptionLabel
+                label="Company website"
+                tag="Can delay review"
+            />,
+        );
 
-            expect(screen.getByText('Utility bill')).toBeInTheDocument();
-            expect(screen.getByText(tag)).toBeInTheDocument();
-        },
-    );
+        expect(screen.getByText('Company website')).toBeInTheDocument();
+        expect(screen.getByText('Can delay review')).toBeInTheDocument();
+    });
 });
 
 describe('formatVerificationOptionLabel', () => {
@@ -28,6 +30,14 @@ describe('formatVerificationOptionLabel', () => {
 
         expect(screen.getByText(option.label)).toBeInTheDocument();
         expect(screen.getByText('Can delay review')).toBeInTheDocument();
+    });
+
+    test('shows the label alone for an option without a tag', () => {
+        const untagged = { value: 'utility-bill', label: 'Utility bill' };
+
+        expect(
+            formatVerificationOptionLabel(untagged, { context: 'menu' }),
+        ).toBe(untagged.label);
     });
 
     test('shows the label alone for the chosen value', () => {
