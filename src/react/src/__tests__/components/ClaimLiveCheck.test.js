@@ -368,6 +368,17 @@ describe('ClaimLiveCheck component', () => {
         expect(getByText(UNAVAILABLE)).toBeInTheDocument();
     });
 
+    test('a device clock that is set back does not break the waiting screen', async () => {
+        const { getByRole, getByTestId } = renderCheck();
+        await flush();
+
+        now -= 10 * 60 * 1000;
+        await advance(1000);
+
+        expect(barValue(getByRole)).toBeGreaterThanOrEqual(0);
+        expect(getByTestId('claim-live-check-fact')).not.toBeEmptyDOMElement();
+    });
+
     test('with reduced motion facts still change and the result is not held back', async () => {
         setReducedMotion(true);
         const { getByTestId, getByText } = renderCheck();

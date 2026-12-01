@@ -414,10 +414,36 @@ def _resolve(
     has waited long enough. A settled check is left alone. A check that
     is settled here as NOT_PASSED is emailed to the claimant, as one
     settled by the pipeline's note is.
+
+    The row is locked and read again first. The pipeline's note can
+    settle the check between the caller's read and this write
+    (record_live_check_review, _record_no_result), and settling from
+    the caller's stale copy would overwrite that: a result that was
+    already emailed, or the reason a check ended without one.
     '''
     if check.status != FacilityClaimLiveCheckStatuses.CHECKING:
         return
 
+    with transaction.atomic():
+        (FacilityClaimLiveCheck.objects
+            .select_for_update()
+            .filter(pk=check.pk)
+            .first())
+        check.refresh_from_db()
+        if check.status != FacilityClaimLiveCheckStatuses.CHECKING:
+            return
+        _settle(request, claim, check)
+
+
+def _settle(
+    request,
+    claim: FacilityClaim,
+    check: FacilityClaimLiveCheck,
+) -> None:
+    '''
+    The settling itself. The caller holds the lock on the check's row
+    and has just read it as CHECKING.
+    '''
     stub = get_dev_stub()
     if stub:
         _resolve_with_stub(request, check, stub)

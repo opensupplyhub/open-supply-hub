@@ -1817,6 +1817,42 @@ class ClaimLiveCheckNoResultTest(ClaimLiveCheckTestBase):
         )
         self.assertEqual('', self.check().no_result_reason)
 
+    def test_read_with_a_stale_copy_keeps_the_no_result(self):
+        # A read loads the check as CHECKING, then the pipeline's note
+        # says no result is coming before the read settles it as timed
+        # out. The read must not overwrite what the note recorded.
+        self.start()
+        self.age_checks(LIVE_CHECK_TIMEOUT_SECONDS + 1)
+        stale = self.check()
+        self.assertEqual(CHECKING, stale.status)
+        self.pipeline_posts(status_note(stale.id))
+        recorded = self.check()
+        self.assertTrue(recorded.no_result_reason)
+
+        claim_live_check_service._resolve(None, self.claim, stale)
+
+        check = self.check()
+        self.assertEqual(recorded.no_result_reason, check.no_result_reason)
+        self.assertEqual(UNAVAILABLE, check.status)
+        self.assertEqual(recorded.no_result_reason, stale.no_result_reason)
+        state = self.poll()
+        self.assertTrue(state['no_result'])
+        self.assertEqual(MAX_LIVE_CHECKS_PER_CLAIM, state['checks_left'])
+
+    def test_read_with_a_stale_copy_keeps_an_emailed_result(self):
+        self.start()
+        self.age_checks(LIVE_CHECK_TIMEOUT_SECONDS + 1)
+        stale = self.check()
+        self.pipeline_posts(review_note(review_block([CHECK_ADDRESS])))
+        self.assertEqual(NOT_PASSED, self.check().status)
+
+        claim_live_check_service._resolve(None, self.claim, stale)
+
+        check = self.check()
+        self.assertEqual(NOT_PASSED, check.status)
+        self.assertTrue(check.fixes)
+        self.assertEqual(1, len(mail.outbox))
+
     def test_closed_page_past_its_minute_is_emailed_the_no_result(self):
         # The page was closed, so it never said it gave up and the
         # check is still waiting when the note arrives.

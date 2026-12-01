@@ -143,6 +143,29 @@ describe('claimLiveCheck reducer', () => {
         });
     });
 
+    test('a late "still checking" answer does not undo a settled one', () => {
+        const answer = status =>
+            completeClaimLiveCheck({
+                claimID: 5,
+                data: { status, fixes: [], checks_left: 2 },
+            });
+        const checking = claimLiveCheckReducer(started, answer('CHECKING'));
+
+        ['PASSED', 'UNAVAILABLE'].forEach(status => {
+            const settled = claimLiveCheckReducer(checking, answer(status));
+
+            expect(claimLiveCheckReducer(settled, answer('CHECKING'))).toBe(
+                settled,
+            );
+        });
+        // The first answer of a check, and the ones while it runs, are
+        // still taken.
+        expect(checking.status).toBe('CHECKING');
+        expect(
+            claimLiveCheckReducer(checking, answer('CHECKING')).status,
+        ).toBe('CHECKING');
+    });
+
     test('drops an answer or a failure for another claim', () => {
         const stale = { claimID: 4, data: { status: 'PASSED', fixes: [] } };
 

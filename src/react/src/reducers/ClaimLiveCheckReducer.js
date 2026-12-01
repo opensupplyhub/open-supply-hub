@@ -79,6 +79,16 @@ const makeLiveCheckReducer = (start, fail, complete, reset) =>
                 const { status, fixes, checksLeft, noResult } = readAnswer(
                     data,
                 );
+                // Polls can be answered out of order. Once the check
+                // has ended, an older "still checking" answer must not
+                // send the page back to waiting.
+                if (
+                    status === CLAIM_LIVE_CHECK_STATUSES.CHECKING &&
+                    state.status !== null &&
+                    state.status !== CLAIM_LIVE_CHECK_STATUSES.CHECKING
+                ) {
+                    return state;
+                }
                 return update(state, {
                     status: { $set: status },
                     fixes: { $set: fixes },
