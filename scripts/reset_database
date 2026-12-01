@@ -71,6 +71,12 @@ function ensure_api_tokens() {
       sed -i.bak "s|^${var}=.*|${var}=${value}|" "$env_file"
       rm -f "${env_file}.bak"
     else
+      # A .env written before this change need not end in a newline, and a
+      # bare append would join the variable onto whatever the last line is.
+      if [ -s "$env_file" ] && [ -n "$(tail -c 1 "$env_file")" ]; then
+        echo >> "$env_file"
+      fi
+
       echo "${var}=${value}" >> "$env_file"
     fi
 
