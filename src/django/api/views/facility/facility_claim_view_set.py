@@ -632,6 +632,14 @@ class FacilityClaimViewSet(ModelViewSet):
                     {'dismissed_warnings': exc.detail}
                 ) from exc
 
+            # Also read before any write: an unknown contributor id is a
+            # field error and must leave the claim as it was.
+            parent_company, parent_company_name = (
+                self.__read_parent_company(
+                    request.data.get('facility_parent_company')
+                )
+            )
+
             prev_location = claim.facility_location
             location_data = request.data.get('facility_location') or ''
             if location_data != '':
@@ -639,26 +647,6 @@ class FacilityClaimViewSet(ModelViewSet):
                     json.dumps(location_data))
             if claimed_name_address['facility_address'] is None:
                 claim.facility_location = None
-
-            parent_company_data = request.data.get('facility_parent_company')
-
-            if not parent_company_data:
-                parent_company = None
-                parent_company_name = None
-            elif 'id' not in parent_company_data:
-                parent_company = None
-                parent_company_name = None
-            else:
-                try:
-                    parent_company = (
-                        Contributor
-                        .objects
-                        .get(pk=parent_company_data['id'])
-                    )
-                    parent_company_name = parent_company.name
-                except ValueError:
-                    parent_company = None
-                    parent_company_name = parent_company_data['name']
 
             claim.parent_company = parent_company
             claim.parent_company_name = parent_company_name
@@ -870,6 +858,39 @@ class FacilityClaimViewSet(ModelViewSet):
             raise NotFound() from exc
         except Contributor.DoesNotExist as exc:
             raise NotFound('No contributor found for that user') from exc
+
+    @staticmethod
+    def __read_parent_company(data):
+        """
+        The parent company sent with a claimed-details save, as
+        (contributor, name).
+
+        The form sends {id, name}. An integer id names a contributor. A
+        value the claimant typed has no contributor: its id is missing,
+        null (a new value) or the name itself (a typed value that was
+        saved before and is sent back as it was read), and it is kept
+        as the name alone. An integer id that matches no contributor is
+        a field error, so the save answers 400 and not 404.
+        """
+        if not isinstance(data, dict):
+            return None, None
+
+        contributor_id = data.get('id')
+        if (isinstance(contributor_id, int)
+                and not isinstance(contributor_id, bool)):
+            try:
+                contributor = Contributor.objects.get(pk=contributor_id)
+            except Contributor.DoesNotExist as exc:
+                raise ValidationError({
+                    'facility_parent_company': [
+                        'No contributor was found for that parent company.'
+                    ]
+                }) from exc
+            return contributor, contributor.name
+
+        name = data.get('name')
+        name = name.strip() if isinstance(name, str) else ''
+        return None, name or None
 
     @staticmethod
     def __stamp_claimant_update(claim):

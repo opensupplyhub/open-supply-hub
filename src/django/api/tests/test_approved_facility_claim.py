@@ -13,6 +13,7 @@ from api.models import (
     Source,
     User,
 )
+from api.models.extended_field import ExtendedField
 from api.models.facility.facility_index import FacilityIndex
 from rest_framework.test import APITestCase
 from waffle.testutils import override_switch
@@ -192,6 +193,123 @@ class ApprovedFacilityClaimTest(APITestCase):
         self.assertEqual(updated_description, "test_facility_description")
 
         self.assertEqual(len(mail.outbox), 1)
+
+    def save_parent_company(self, parent_company, **fields):
+        self.facility_claim.status = FacilityClaimStatuses.APPROVED
+        self.facility_claim.save()
+        payload = {
+            "facility_description": "description",
+            "facility_phone_number_publicly_visible": False,
+            "point_of_contact_publicly_visible": False,
+            "office_info_publicly_visible": False,
+            "facility_website_publicly_visible": False,
+            "facility_parent_company": parent_company,
+        }
+        payload.update(fields)
+        return self.client.put(
+            "/api/facility-claims/{}/claimed/".format(self.facility_claim.id),
+            payload,
+            format="json",
+        )
+
+    def saved_claim(self):
+        return FacilityClaim.objects.get(pk=self.facility_claim.id)
+
+    @override_switch("claim_a_facility", active=True)
+    def test_typed_parent_company_is_saved_with_the_other_changes(self):
+        # The form sends a newly typed value with a null id (OSDEV-3914).
+        response = self.save_parent_company(
+            {"id": None, "name": "  New Parent Group "},
+            facility_description="a new description",
+        )
+
+        self.assertEqual(200, response.status_code)
+        claim = self.saved_claim()
+        self.assertEqual("New Parent Group", claim.parent_company_name)
+        self.assertIsNone(claim.parent_company)
+        self.assertEqual("a new description", claim.facility_description)
+        self.assertEqual(
+            "New Parent Group",
+            response.json()["facility_parent_company"]["name"],
+        )
+        extended_field = ExtendedField.objects.get(
+            facility_claim=claim,
+            field_name=ExtendedField.PARENT_COMPANY,
+        )
+        self.assertIn(
+            "New Parent Group", json.dumps(extended_field.value)
+        )
+
+    @override_switch("claim_a_facility", active=True)
+    def test_parent_company_saved_before_is_kept_when_sent_back(self):
+        # A typed value is read back with the name as its id, and the
+        # form sends it back unchanged.
+        self.facility_claim.parent_company_name = "Old Parent Co. Ltd."
+        response = self.save_parent_company(
+            {"id": "Old Parent Co. Ltd.", "name": "Old Parent Co. Ltd."}
+        )
+
+        self.assertEqual(200, response.status_code)
+        claim = self.saved_claim()
+        self.assertEqual("Old Parent Co. Ltd.", claim.parent_company_name)
+        self.assertIsNone(claim.parent_company)
+
+    @override_switch("claim_a_facility", active=True)
+    def test_typed_parent_company_made_of_digits_is_not_a_contributor(self):
+        response = self.save_parent_company(
+            {"id": str(self.list_contributor.id),
+             "name": str(self.list_contributor.id)}
+        )
+
+        self.assertEqual(200, response.status_code)
+        claim = self.saved_claim()
+        self.assertEqual(
+            str(self.list_contributor.id), claim.parent_company_name
+        )
+        self.assertIsNone(claim.parent_company)
+
+    @override_switch("claim_a_facility", active=True)
+    def test_parent_company_without_an_id_is_saved_as_typed(self):
+        response = self.save_parent_company({"name": "Typed Group"})
+
+        self.assertEqual(200, response.status_code)
+        self.assertEqual("Typed Group", self.saved_claim().parent_company_name)
+
+    @override_switch("claim_a_facility", active=True)
+    def test_parent_company_with_a_contributor_id_links_the_contributor(self):
+        response = self.save_parent_company(
+            {"id": self.list_contributor.id, "name": "ignored"}
+        )
+
+        self.assertEqual(200, response.status_code)
+        claim = self.saved_claim()
+        self.assertEqual(self.list_contributor, claim.parent_company)
+        self.assertEqual(
+            self.list_contributor.name, claim.parent_company_name
+        )
+
+    @override_switch("claim_a_facility", active=True)
+    def test_unknown_parent_company_id_is_a_field_error_and_saves_nothing(
+        self
+    ):
+        response = self.save_parent_company(
+            {"id": 987654321, "name": "Nobody"},
+            facility_description="must not be saved",
+        )
+
+        self.assertEqual(400, response.status_code)
+        self.assertIn("facility_parent_company", response.json())
+        claim = self.saved_claim()
+        self.assertEqual("description", claim.facility_description)
+        self.assertIsNone(claim.parent_company_name)
+
+    @override_switch("claim_a_facility", active=True)
+    def test_empty_parent_company_clears_it(self):
+        self.facility_claim.parent_company_name = "Old Group"
+        response = self.save_parent_company({"id": None, "name": "  "})
+
+        self.assertEqual(200, response.status_code)
+        self.assertIsNone(self.saved_claim().parent_company_name)
 
     @override_switch("claim_a_facility", active=True)
     def test_noop_claim_profile_update_skips_save(self):

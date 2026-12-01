@@ -1118,7 +1118,10 @@ function mapStateToProps({
     return {
         fetching: fetchingData,
         data,
-        errors: error || errorUpdating,
+        // Only a failed load replaces the page. A failed save is listed
+        // beside the Save button (errorUpdating), with the form and what
+        // the claimant typed still on screen.
+        errors: error,
         updating,
         errorUpdating,
         userHasSignedIn: !user.isAnon,
