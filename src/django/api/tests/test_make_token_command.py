@@ -77,6 +77,25 @@ class MakeTokenCommandTest(SimpleTestCase):
 
         self.assertIn("key='{}'".format(key), source)
 
+    def test_the_key_is_reported_by_default(self):
+        # An operator minting a token by hand has no other way to read it.
+        source = self.__generated_source(
+            user_id=2, is_admin=True, token_key=None
+        )
+
+        self.assertIn('{token.key}', source)
+
+    def test_the_key_is_withheld_when_the_output_is_published(self):
+        # `reset_database` sets this because `deployment/run_cli_task`
+        # prints the task's log stream into a public GitHub Actions log,
+        # which would republish the generated superuser key (OSDEV-3961).
+        source = self.__generated_source(
+            user_id=2, is_admin=True, token_key=None, no_echo_key=True
+        )
+
+        self.assertNotIn('{token.key}', source)
+        self.assertIn('{user.email}', source)
+
     def test_a_key_that_is_not_forty_hex_characters_is_rejected(self):
         # The key reaches this command from the environment and is
         # interpolated into the shell source, so a value that could carry

@@ -58,6 +58,14 @@ class Command(BaseCommand):
                   'Omit it to let the token be generated, which is what '
                   'every deployed environment does.')
         )
+        parser.add_argument(
+            '--no-echo-key',
+            action='store_true',
+            help=('Report the user without the key. `reset_database` sets '
+                  'this because its deployed run is echoed into a public '
+                  'build log, and nothing downstream of it needs to read '
+                  'the key back.')
+        )
 
     def handle(self, *args, **options):
         user_id = options['user_id']
@@ -72,6 +80,17 @@ class Command(BaseCommand):
         # Without an explicit key, Token.objects.create generates one.
         key_argument = f", key='{token_key}'" if token_key else ''
 
+        # `reset_database` runs against the hosted Development environment on
+        # every restore-enabled deploy, and `deployment/run_cli_task` prints
+        # that task's whole log stream, which lands in a GitHub Actions log
+        # this public repository publishes. Echoing a generated superuser key
+        # there would reintroduce the exposure (OSDEV-3961).
+        report = (
+            "print(f'Token created for {user.email}.')"
+            if options.get('no_echo_key')
+            else "print(f'Token for {user.email}: {token.key}')"
+        )
+
         call_command(
             'shell',
             '-c',
@@ -84,6 +103,6 @@ class Command(BaseCommand):
                 "user.save();"
                 "token = Token.objects.create(user=user"
                 f"{key_argument});"
-                "print(f'Token for {user.email}: {token.key}')"
+                f"{report}"
             )
         )

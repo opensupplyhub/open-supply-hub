@@ -17,8 +17,11 @@ services:
       - REACT_PORT=6543
       # Set by scripts/reset_database in .env, which also seeds the matching
       # tokens in the database. Never commit values here (OSDEV-3961).
-      - ADMIN_API_TOKEN=${ADMIN_API_TOKEN:-}
-      - USER_API_TOKEN=${USER_API_TOKEN:-}
+      # Unset has to fail here: an empty token reaches the suite as a bare
+      # `Authorization: Token ` header and every test fails with a 401 that
+      # points at the API rather than at the missing variable.
+      - ADMIN_API_TOKEN=${ADMIN_API_TOKEN:?run scripts/reset_database first}
+      - USER_API_TOKEN=${USER_API_TOKEN:?run scripts/reset_database first}
     command: uvicorn main:app --host 0.0.0.0 --port 84
     networks:
       - my-proxy-net

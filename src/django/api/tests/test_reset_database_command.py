@@ -53,6 +53,14 @@ class ResetDatabaseTokenSeedingTest(SimpleTestCase):
         self.assertEqual(options['user_id'], 2)
         self.assertIs(options['is_admin'], True)
 
+    def test_the_seeded_key_is_never_echoed(self):
+        # This command's deployed run is printed into a public GitHub
+        # Actions log by `deployment/run_cli_task`, so a generated
+        # superuser key must not reach its output (OSDEV-3961).
+        options = self.__seed({}, 2, True, 'ADMIN_API_TOKEN')
+
+        self.assertIs(options['no_echo_key'], True)
+
     def test_an_empty_variable_is_treated_as_unset(self):
         # `.env.sample` ships both variables empty, so a developer who
         # copied it without running `scripts/reset_database` reaches here

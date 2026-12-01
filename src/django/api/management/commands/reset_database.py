@@ -24,8 +24,16 @@ class Command(BaseCommand):
         integration tests can agree on a value without one being committed.
         Deployed environments do not set these variables, so their tokens are
         generated and unguessable (OSDEV-3961).
+
+        The key is never echoed: this command's deployed output is published
+        in a GitHub Actions log, and every consumer of these tokens reads
+        them from the environment rather than from this output.
         """
-        options = {'user_id': user_id, 'is_admin': is_admin}
+        options = {
+            'user_id': user_id,
+            'is_admin': is_admin,
+            'no_echo_key': True,
+        }
         token_key = os.environ.get(environment_variable)
 
         if token_key:
