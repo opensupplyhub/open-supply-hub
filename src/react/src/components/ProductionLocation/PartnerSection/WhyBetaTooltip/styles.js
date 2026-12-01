@@ -11,6 +11,19 @@ const whyBetaTooltipStyles = theme => {
             cursor: 'help',
             borderRadius: 9999,
         }),
+        // Read by screen readers, never seen: the live region that
+        // announces the card's text when the chip is activated.
+        srOnly: Object.freeze({
+            position: 'absolute',
+            width: '1px',
+            height: '1px',
+            padding: 0,
+            margin: '-1px',
+            overflow: 'hidden',
+            clip: 'rect(0, 0, 0, 0)',
+            whiteSpace: 'nowrap',
+            border: 0,
+        }),
         popper: Object.freeze({
             opacity: 1,
         }),

@@ -33,12 +33,14 @@ let nextTooltipId = 0;
  *  - hover opens after a short rest on the chip and closes when the
  *    pointer has left both the chip and the tooltip, so the suggestions
  *    link inside it can be clicked;
- *  - the chip is a disclosure button: focus alone does not open it;
- *    Enter, Space, a click or a tap toggles it, and opening from the
- *    keyboard moves focus to the link (the popper is portaled, so Tab
- *    alone would not reach it); from the link, Tab moves on past the
- *    chip, Shift+Tab goes back to it, and Escape returns to it, each
- *    closing the tooltip;
+ *  - the chip is a disclosure button (WAI-ARIA disclosure pattern):
+ *    focus alone does not open it; Enter, Space, a click or a tap
+ *    toggles it and focus stays on the chip, and the card's text is
+ *    announced through a polite live region so a screen reader user
+ *    hears it without going looking; Tab from the open chip moves into
+ *    the link (the popper is portaled, so Tab alone would not reach
+ *    it); from the link, Tab moves on past the chip, Shift+Tab goes
+ *    back to it, and Escape returns to it, each closing the tooltip;
  *  - a press anywhere outside the chip and the tooltip closes it.
  * Escape, the outside press, the one-open-at-a-time rule and the return
  * of focus to the chip on any close come from `useInteractiveTooltip`.
@@ -73,36 +75,31 @@ const BetaChipWithWhyBetaTooltip = ({ classes, gaSpotlightContext }) => {
         triggerRef,
     });
 
-    // Set by Enter or Space on the chip: once the tooltip is open, move
-    // focus to its link. The counter re-runs the focus effect when the
-    // tooltip was already open.
-    const focusLinkOnOpenRef = useRef(false);
-    const [focusLinkRequest, setFocusLinkRequest] = useState(0);
+    // What the live region says: the card's text once the chip has been
+    // activated (not on hover, which a screen reader user rarely does by
+    // accident), cleared on close so the next activation is announced
+    // again.
+    const [announcement, setAnnouncement] = useState('');
     // Where a touch on the chip started, so a finger that drifts a little
     // during a tap still counts as a tap and a real scroll does not.
     const touchStartRef = useRef(null);
 
-    // The popper mounts a tick after `open` turns true, so the focus move
-    // Enter or Space asked for waits for it. A close in between drops the
-    // request, so a later hover or tap does not pull focus into the link.
     useEffect(() => {
         if (!open) {
-            focusLinkOnOpenRef.current = false;
-            return undefined;
+            setAnnouncement('');
         }
-        if (!focusLinkOnOpenRef.current) {
-            return undefined;
-        }
-        const timer = setTimeout(() => {
-            focusLinkOnOpenRef.current = false;
-            contentRef.current?.querySelector('a')?.focus();
-        }, 0);
-        return () => clearTimeout(timer);
-    }, [open, focusLinkRequest]);
+    }, [open]);
 
     const focusTrigger = () => triggerRef.current?.focus();
 
-    const toggle = () => (open ? closeNow() : openNow());
+    const toggle = () => {
+        if (open) {
+            closeNow();
+            return;
+        }
+        setAnnouncement(`${WHY_BETA_TITLE} ${WHY_BETA_BODY}`);
+        openNow();
+    };
 
     const handleTriggerMouseEnter = () => {
         // Coming back from the tooltip onto the chip: it is already open,
@@ -125,17 +122,20 @@ const BetaChipWithWhyBetaTooltip = ({ classes, gaSpotlightContext }) => {
     };
 
     const handleTriggerKeyDown = event => {
-        if (event.key !== 'Enter' && event.key !== ' ') {
+        if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            toggle();
             return;
         }
-        event.preventDefault();
-        if (open) {
-            closeNow();
-            return;
+        // The open card is the next thing after the chip, as a disclosure
+        // panel would be, though the popper sits at the end of the body.
+        if (event.key === 'Tab' && !event.shiftKey && open) {
+            const link = contentRef.current?.querySelector('a');
+            if (link) {
+                event.preventDefault();
+                link.focus();
+            }
         }
-        focusLinkOnOpenRef.current = true;
-        setFocusLinkRequest(count => count + 1);
-        openNow();
     };
 
     // iOS Safari does not promise a click on an element that is not a
@@ -238,40 +238,52 @@ const BetaChipWithWhyBetaTooltip = ({ classes, gaSpotlightContext }) => {
     );
 
     return (
-        <Tooltip
-            id={tooltipIdRef.current}
-            title={content}
-            placement="top"
-            open={open}
-            disableHoverListener
-            disableFocusListener
-            disableTouchListener
-            classes={{ popper: classes.popper, tooltip: classes.tooltip }}
-            PopperProps={{
-                onMouseEnter: handlePopperEnter,
-                // Delayed, so a move back onto the chip cancels it.
-                onMouseLeave: handleTriggerLeave,
-            }}
-        >
-            <span
-                ref={triggerRef}
-                className={classes.trigger}
-                role="button"
-                tabIndex={0}
-                aria-expanded={open}
-                onMouseEnter={handleTriggerMouseEnter}
-                onMouseLeave={handleTriggerLeave}
-                onBlur={handleTriggerBlur}
-                onClick={toggle}
-                onKeyDown={handleTriggerKeyDown}
-                onTouchStart={handleTriggerTouchStart}
-                onTouchMove={handleTriggerTouchMove}
-                onTouchEnd={handleTriggerTouchEnd}
-                data-testid="why-beta-chip"
+        <>
+            <Tooltip
+                id={tooltipIdRef.current}
+                title={content}
+                placement="top"
+                open={open}
+                disableHoverListener
+                disableFocusListener
+                disableTouchListener
+                classes={{ popper: classes.popper, tooltip: classes.tooltip }}
+                PopperProps={{
+                    onMouseEnter: handlePopperEnter,
+                    // Delayed, so a move back onto the chip cancels it.
+                    onMouseLeave: handleTriggerLeave,
+                }}
             >
-                <BetaChip />
+                <span
+                    ref={triggerRef}
+                    className={classes.trigger}
+                    role="button"
+                    tabIndex={0}
+                    aria-expanded={open}
+                    onMouseEnter={handleTriggerMouseEnter}
+                    onMouseLeave={handleTriggerLeave}
+                    onBlur={handleTriggerBlur}
+                    onClick={toggle}
+                    onKeyDown={handleTriggerKeyDown}
+                    onTouchStart={handleTriggerTouchStart}
+                    onTouchMove={handleTriggerTouchMove}
+                    onTouchEnd={handleTriggerTouchEnd}
+                    data-testid="why-beta-chip"
+                >
+                    <BetaChip />
+                </span>
+            </Tooltip>
+            {/* Beside the chip, not inside it, so the card's text does not
+                become part of the button's name. */}
+            <span
+                className={classes.srOnly}
+                aria-live="polite"
+                aria-atomic="true"
+                data-testid="why-beta-announcement"
+            >
+                {announcement}
             </span>
-        </Tooltip>
+        </>
     );
 };
 

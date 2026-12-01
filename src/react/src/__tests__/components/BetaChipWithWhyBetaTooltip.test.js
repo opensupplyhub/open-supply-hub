@@ -203,12 +203,15 @@ describe('BetaChipWithWhyBetaTooltip component (OSDEV-3940)', () => {
         expect(sendLocationPartnerBetaFeedbackLinkClick).not.toHaveBeenCalled();
     });
 
-    test('the chip is a disclosure button: focus alone does not open it, Enter does, Escape closes', () => {
+    test('the chip is a disclosure button: Enter toggles it, focus stays, the text is announced', () => {
         renderWithProviders(<BetaChipWithWhyBetaTooltip />);
+        const announcement = () => screen.getByTestId('why-beta-announcement');
 
         expect(chip()).toHaveAttribute('tabindex', '0');
         expect(chip()).toHaveAttribute('role', 'button');
         expect(chip()).toHaveAttribute('aria-expanded', 'false');
+        expect(announcement()).toHaveAttribute('aria-live', 'polite');
+        expect(announcement()).toHaveTextContent('');
 
         chip().focus();
         expect(tooltip()).not.toBeInTheDocument();
@@ -217,45 +220,58 @@ describe('BetaChipWithWhyBetaTooltip component (OSDEV-3940)', () => {
         fireEvent.keyDown(chip(), { key: 'Enter' });
         expect(tooltip()).toBeInTheDocument();
         expect(chip()).toHaveAttribute('aria-expanded', 'true');
+        // Focus stays on the chip, and the card's text is announced.
+        expect(document.activeElement).toBe(chip());
+        expect(announcement()).toHaveTextContent(
+            `${WHY_BETA_TITLE} ${WHY_BETA_BODY}`,
+        );
         // The tooltip relationship is aria-describedby (set by
         // Material-UI), not aria-controls.
         expect(chip()).toHaveAttribute('aria-describedby', expect.any(String));
         expect(chip()).not.toHaveAttribute('aria-controls');
 
-        fireEvent.keyDown(document, { key: 'Escape' });
-        advance(EXIT_MS);
-        expect(tooltip()).not.toBeInTheDocument();
-        expect(chip()).toHaveAttribute('aria-expanded', 'false');
-        expect(document.activeElement).toBe(chip());
-
         // A second press collapses it, as the button's state promises,
-        // and focus stays on the chip.
-        fireEvent.keyDown(chip(), { key: 'Enter' });
-        expect(chip()).toHaveAttribute('aria-expanded', 'true');
+        // and the announcement is cleared for the next time.
         fireEvent.keyDown(chip(), { key: 'Enter' });
         expect(chip()).toHaveAttribute('aria-expanded', 'false');
         expect(document.activeElement).toBe(chip());
+        expect(announcement()).toHaveTextContent('');
         advance(EXIT_MS);
         expect(tooltip()).not.toBeInTheDocument();
 
-        // So does a click when it is open.
+        // Escape closes too, and a click toggles like Enter.
+        fireEvent.keyDown(chip(), { key: ' ' });
+        expect(chip()).toHaveAttribute('aria-expanded', 'true');
+        fireEvent.keyDown(document, { key: 'Escape' });
+        expect(chip()).toHaveAttribute('aria-expanded', 'false');
+        expect(document.activeElement).toBe(chip());
         fireEvent.click(chip());
         expect(chip()).toHaveAttribute('aria-expanded', 'true');
         fireEvent.click(chip());
         expect(chip()).toHaveAttribute('aria-expanded', 'false');
-    });
 
-    test('Enter moves focus to the link; Escape and Shift+Tab return to the chip, Tab moves on past it', () => {
+        // A hover open says nothing: only activation is announced.
+        hoverChip();
+        expect(tooltip()).toBeInTheDocument();
+        expect(announcement()).toHaveTextContent('');
+    });
+    test('Tab from the open chip moves into the link; Escape and Shift+Tab return to the chip, Tab moves on past it', () => {
         renderWithProviders(
             <div>
                 <button type="button">Elsewhere</button>
                 <BetaChipWithWhyBetaTooltip />
             </div>,
         );
+        const openFromKeyboard = () => {
+            chip().focus();
+            fireEvent.keyDown(chip(), { key: 'Enter' });
+            expect(document.activeElement).toBe(chip());
+        };
 
-        chip().focus();
-        fireEvent.keyDown(chip(), { key: 'Enter' });
-        advance(0);
+        // Tab from the open chip goes into the card rather than past it
+        // (fireEvent returns false when the default move was prevented).
+        openFromKeyboard();
+        expect(fireEvent.keyDown(chip(), { key: 'Tab' })).toBe(false);
         expect(document.activeElement).toBe(suggestionsLink());
 
         // The blur the focus move caused must not close the tooltip.
@@ -270,13 +286,12 @@ describe('BetaChipWithWhyBetaTooltip component (OSDEV-3940)', () => {
         advance(EXIT_MS);
         expect(tooltip()).not.toBeInTheDocument();
 
-        // Space opens again; Tab from the link closes and puts focus on
-        // the chip, leaving the key's default move to run from there, so
-        // the browser carries focus on to whatever follows the chip
-        // rather than off the end of the document. (fireEvent returns
-        // true when nothing prevented the default.)
-        fireEvent.keyDown(chip(), { key: ' ' });
-        advance(0);
+        // Tab from the link closes and puts focus on the chip, leaving
+        // the key's default move to run from there, so the browser
+        // carries focus on to whatever follows the chip rather than off
+        // the end of the document.
+        openFromKeyboard();
+        fireEvent.keyDown(chip(), { key: 'Tab' });
         expect(document.activeElement).toBe(suggestionsLink());
         expect(fireEvent.keyDown(suggestionsLink(), { key: 'Tab' })).toBe(
             true,
@@ -287,8 +302,8 @@ describe('BetaChipWithWhyBetaTooltip component (OSDEV-3940)', () => {
 
         // Shift+Tab closes and stays on the chip: its default is
         // prevented, or it would move on backwards from there.
-        fireEvent.keyDown(chip(), { key: 'Enter' });
-        advance(0);
+        openFromKeyboard();
+        fireEvent.keyDown(chip(), { key: 'Tab' });
         expect(
             fireEvent.keyDown(suggestionsLink(), { key: 'Tab', shiftKey: true }),
         ).toBe(false);
@@ -296,15 +311,23 @@ describe('BetaChipWithWhyBetaTooltip component (OSDEV-3940)', () => {
         advance(EXIT_MS);
         expect(tooltip()).not.toBeInTheDocument();
 
+        // Shift+Tab from the chip itself is left alone (it closes through
+        // the blur), and Tab from a closed chip moves on as usual.
+        openFromKeyboard();
+        expect(
+            fireEvent.keyDown(chip(), { key: 'Tab', shiftKey: true }),
+        ).toBe(true);
+        fireEvent.keyDown(document, { key: 'Escape' });
+        expect(fireEvent.keyDown(chip(), { key: 'Tab' })).toBe(true);
+
         // Focus leaving the link any other way closes it too.
-        fireEvent.keyDown(chip(), { key: 'Enter' });
-        advance(0);
+        openFromKeyboard();
+        fireEvent.keyDown(chip(), { key: 'Tab' });
         const elsewhere = screen.getByRole('button', { name: 'Elsewhere' });
         fireEvent.blur(suggestionsLink(), { relatedTarget: elsewhere });
         advance(EXIT_MS);
         expect(tooltip()).not.toBeInTheDocument();
     });
-
     test('tabbing off the chip closes the tooltip', () => {
         renderWithProviders(
             <div>
@@ -322,22 +345,6 @@ describe('BetaChipWithWhyBetaTooltip component (OSDEV-3940)', () => {
         });
         advance(LEAVE_TRIGGER_DELAY_MS + EXIT_MS);
         expect(tooltip()).not.toBeInTheDocument();
-    });
-
-    test('a close before the focus move drops the request, so a later hover does not pull focus into the link', () => {
-        renderWithProviders(<BetaChipWithWhyBetaTooltip />);
-
-        chip().focus();
-        fireEvent.keyDown(chip(), { key: 'Enter' });
-        // Closed before the focus move (a tick later) could run.
-        fireEvent.keyDown(document, { key: 'Escape' });
-        advance(EXIT_MS);
-        expect(tooltip()).not.toBeInTheDocument();
-
-        hoverChip();
-        advance(0);
-        expect(tooltip()).toBeInTheDocument();
-        expect(document.activeElement).not.toBe(suggestionsLink());
     });
 
     test('a press on the link after the chip was clicked does not close it', () => {
@@ -446,7 +453,7 @@ describe('BetaChipWithWhyBetaTooltip component (OSDEV-3940)', () => {
 
         chip().focus();
         fireEvent.keyDown(chip(), { key: 'Enter' });
-        advance(0);
+        fireEvent.keyDown(chip(), { key: 'Tab' });
         expect(document.activeElement).toBe(suggestionsLink());
 
         // The pointer crosses the chip and leaves: the hover close.
@@ -468,7 +475,7 @@ describe('BetaChipWithWhyBetaTooltip component (OSDEV-3940)', () => {
 
         chip().focus();
         fireEvent.keyDown(chip(), { key: 'Enter' });
-        advance(0);
+        fireEvent.keyDown(chip(), { key: 'Tab' });
         expect(document.activeElement).toBe(suggestionsLink());
 
         // The section info icon takes no part in the one-open rule.
