@@ -31,6 +31,10 @@ import DialogTooltip from '../../../../Contribute/DialogTooltip';
 import FormFieldTitle from '../../../Shared/FormFieldTitle/FormFieldTitle';
 import ImportantNote from '../../../Shared/ImportantNote/ImportantNote';
 import findSelectedOption from '../utils';
+import {
+    formatVerificationOptionLabel,
+    verificationAriaLiveMessages,
+} from '../../../Shared/VerificationOptionLabel/VerificationOptionLabel';
 import InputErrorText from '../../../../Contribute/InputErrorText';
 import ClaimLiveCheckFieldFixes from '../../../../ClaimLiveCheck/ClaimLiveCheckFieldFixes';
 import { selectStyles } from '../../styles';
@@ -139,6 +143,14 @@ const ContactInfoStep = ({
                         className={classes.textField}
                         placeholder="opensupplyhubuser@company.com"
                     />
+                    <Typography
+                        variant="body1"
+                        className={classes.fieldHelperText}
+                    >
+                        This is the email on your Open Supply Hub account and
+                        cannot be changed here. Claims from a work email are
+                        reviewed fastest.
+                    </Typography>
                 </div>
                 <div className={classes.fieldContainer}>
                     <FormFieldTitle
@@ -213,8 +225,8 @@ const ContactInfoStep = ({
                         variant="body1"
                         className={classes.sectionDescription}
                     >
-                        You need to select and provide one of the below items
-                        for employment verification.
+                        Select one item below. Documents are reviewed fastest.
+                        Links can take longer.
                     </Typography>
                     <StyledSelect
                         id="claimantEmploymentVerificationMethod"
@@ -222,6 +234,8 @@ const ContactInfoStep = ({
                         aria-label="Select employment verification option"
                         label={null}
                         options={EMPLOYMENT_VERIFICATION_OPTIONS}
+                        formatOptionLabel={formatVerificationOptionLabel}
+                        ariaLiveMessages={verificationAriaLiveMessages}
                         onBlur={() =>
                             handleBlur('claimantEmploymentVerificationMethod')
                         }

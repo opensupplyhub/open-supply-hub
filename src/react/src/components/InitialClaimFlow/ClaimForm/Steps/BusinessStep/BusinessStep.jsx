@@ -28,6 +28,10 @@ import useVerificationMethodChange from './hooks';
 import { getSelectStyles } from '../../../../../util/util';
 import findSelectedOption from '../utils';
 import {
+    formatVerificationOptionLabel,
+    verificationAriaLiveMessages,
+} from '../../../Shared/VerificationOptionLabel/VerificationOptionLabel';
+import {
     facilityDetailsRoute,
     contributeProductionLocationRoute,
     ENABLE_CLAIM_NAME_ADDRESS_EDIT,
@@ -251,14 +255,16 @@ const BusinessStep = ({
                     variant="body1"
                     className={classes.sectionDescription}
                 >
-                    You need to select and provide one of the below items for
-                    company address verification.
+                    Select one item below. Documents are reviewed fastest. Links
+                    can take longer.
                 </Typography>
                 <StyledSelect
                     id="locationAddressVerificationMethod"
                     name="locationAddressVerificationMethod"
                     aria-label="Company Address Verification"
                     options={COMPANY_ADDRESS_VERIFICATION_OPTIONS}
+                    formatOptionLabel={formatVerificationOptionLabel}
+                    ariaLiveMessages={verificationAriaLiveMessages}
                     value={selectedVerificationMethod}
                     onChange={valueObject => {
                         handleChange(

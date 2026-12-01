@@ -41,8 +41,10 @@ const ClaimLiveCheckWaiting = ({
             return undefined;
         }
         const startedAt = Date.now();
+        // Never negative: a device clock that is set back while the
+        // page waits must not break the bar or the facts.
         const interval = setInterval(
-            () => setElapsedMs(Date.now() - startedAt),
+            () => setElapsedMs(Math.max(0, Date.now() - startedAt)),
             WAITING_TICK_MS,
         );
         return () => clearInterval(interval);

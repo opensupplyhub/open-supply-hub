@@ -316,6 +316,36 @@ describe('ClaimLiveCheck component', () => {
         expect(queryByRole('progressbar')).toBeNull();
     });
 
+    test('a check the pipeline ended without a result promises no email', async () => {
+        apiRequest.get.mockResolvedValue({
+            data: {
+                status: 'UNAVAILABLE',
+                fixes: [],
+                checks_left: 3,
+                no_result: true,
+            },
+        });
+        const { getByRole, getByText, queryByText } = renderCheck();
+        await flush();
+
+        await advance(POLL_INTERVAL_MS);
+
+        expect(
+            getByRole('heading', {
+                name: 'We could not check your claim right now.',
+            }),
+        ).toBeInTheDocument();
+        expect(
+            getByText(
+                'Your claim is submitted. A person will review it. You do not need to do anything.',
+            ),
+        ).toBeInTheDocument();
+        expect(queryByText(EMAIL_FOLLOWS)).not.toBeInTheDocument();
+        expect(queryByText(UNAVAILABLE)).not.toBeInTheDocument();
+        expect(onNotStarted).not.toHaveBeenCalled();
+        expect(getByRole('button', { name: 'To My Claims' })).toBeInTheDocument();
+    });
+
     test('gives up after one minute, tells the API once and stops asking', async () => {
         const { getByText, queryByText } = renderCheck();
         await settle();
@@ -336,6 +366,17 @@ describe('ClaimLiveCheck component', () => {
         });
         expect(onNotStarted).not.toHaveBeenCalled();
         expect(getByText(UNAVAILABLE)).toBeInTheDocument();
+    });
+
+    test('a device clock that is set back does not break the waiting screen', async () => {
+        const { getByRole, getByTestId } = renderCheck();
+        await flush();
+
+        now -= 10 * 60 * 1000;
+        await advance(1000);
+
+        expect(barValue(getByRole)).toBeGreaterThanOrEqual(0);
+        expect(getByTestId('claim-live-check-fact')).not.toBeEmptyDOMElement();
     });
 
     test('with reduced motion facts still change and the result is not held back', async () => {

@@ -2,7 +2,7 @@
 <html lang="en">
     <head>
         <title>
-            Your claim on Open Supply Hub needs one more step
+            {% if no_result %}Your claim on Open Supply Hub is waiting for review{% else %}Your claim on Open Supply Hub needs one more step{% endif %}
         </title>
     </head>
     <body>
@@ -25,7 +25,7 @@
             </li>
         </ul>
         <p>
-            The claim did not pass the automatic check.
+            {% if no_result %}We could not finish the automatic check of your claim.{% else %}The claim did not pass the automatic check.{% endif %}
         </p>
         {% if fixes %}
         <p>
