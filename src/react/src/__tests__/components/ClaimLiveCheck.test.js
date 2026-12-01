@@ -488,13 +488,53 @@ describe('ClaimLiveCheck component', () => {
         expect(queryByText(/Raw model text/)).toBeNull();
     });
 
-    test('a failed poll fails open', async () => {
+    test('a poll that fails on the network or the server is skipped and the page keeps asking', async () => {
+        apiRequest.get
+            .mockRejectedValueOnce(new Error('network'))
+            .mockRejectedValueOnce({ response: { status: 502 } })
+            .mockResolvedValue(answer('PASSED'));
+        const { getByText, queryByText } = renderCheck();
+        await settle();
+
+        await advance(POLL_INTERVAL_MS * 2);
+        expect(getByText(STAY)).toBeInTheDocument();
+        expect(queryByText(UNAVAILABLE)).toBeNull();
+
+        await advance(POLL_INTERVAL_MS);
+        await settle();
+
+        expect(apiRequest.get).toHaveBeenCalledTimes(3);
+        expect(getByText('Your claim is approved.')).toBeInTheDocument();
+    });
+
+    test('polls that keep failing still end at the minute', async () => {
         apiRequest.get.mockRejectedValue(new Error('network'));
+        apiRequest.post.mockResolvedValueOnce(answer('CHECKING'));
+        apiRequest.post.mockResolvedValue(answer('UNAVAILABLE', [], 2));
+        const { getByText } = renderCheck();
+        await settle();
+
+        await advance(CHECK_TIMEOUT_MS);
+        const polls = apiRequest.get.mock.calls.length;
+        await advance(POLL_INTERVAL_MS * 3);
+
+        expect(apiRequest.get).toHaveBeenCalledTimes(polls);
+        expect(apiRequest.post).toHaveBeenLastCalledWith(CHECK_URL, {
+            timed_out: true,
+        });
+        expect(getByText(UNAVAILABLE)).toBeInTheDocument();
+    });
+
+    test('a poll the API refuses ends the wait at once', async () => {
+        apiRequest.get.mockRejectedValue({ response: { status: 404 } });
         const { getByText } = renderCheck();
         await settle();
 
         await advance(POLL_INTERVAL_MS);
+        const polls = apiRequest.get.mock.calls.length;
+        await advance(POLL_INTERVAL_MS * 3);
 
+        expect(apiRequest.get).toHaveBeenCalledTimes(polls);
         expect(getByText(UNAVAILABLE)).toBeInTheDocument();
     });
 
