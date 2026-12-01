@@ -45,6 +45,7 @@ This project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html
 * Ensure that the following commands are included in the `post_deployment` command:
     * `migrate`
     * `reindex_database`
+* Applying the Terraform for this release lets the production app call the claims automation pipeline (OSDEV-3913). Before turning on the `claim_live_check` switch, confirm that the pipeline's stack names the production app task role in its `LiveCheckCallerRoleArn` parameter and that the pipeline's single-claim guards (OSDEV-3803) are deployed. Until the switch is on, nothing is called.
 
 
 ## Release 2.33.0
