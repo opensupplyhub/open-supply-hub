@@ -715,6 +715,10 @@ class USCountyTigerlineAdmin(admin.ModelAdmin):
 
 
 class PartnerDataFileUploadAdmin(admin.ModelAdmin):
+    # Production holds thousands of contributors, and a plain select only
+    # type-ahead matches from the start of an option label. Autocomplete
+    # searches ContributorAdmin.search_fields instead. (OSDEV-3966)
+    autocomplete_fields = ("contributor", )
     list_display = (
         "uuid",
         "contributor",
