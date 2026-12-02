@@ -242,6 +242,40 @@ describe('ClaimedFacilitiesDetails', () => {
         expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
     });
 
+    it.each(['112', '-3', '45.5', 'abc'])(
+        'blocks Save for a percentage of female workers of %p',
+        value => {
+            renderComponent({
+                data: {
+                    ...baseClaimData,
+                    facility_female_workers_percentage: value,
+                },
+            });
+
+            expect(
+                screen.getByText('Enter a whole number from 0 to 100'),
+            ).toBeInTheDocument();
+            expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+        },
+    );
+
+    it.each(['', '0', '100', 40, null])(
+        'allows Save for a percentage of female workers of %p',
+        value => {
+            renderComponent({
+                data: {
+                    ...baseClaimData,
+                    facility_female_workers_percentage: value,
+                },
+            });
+
+            expect(
+                screen.queryByText('Enter a whole number from 0 to 100'),
+            ).not.toBeInTheDocument();
+            expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+        },
+    );
+
     it('shows a validation error for an over-long English name', () => {
         renderComponent({
             isNameAddressEditable: true,

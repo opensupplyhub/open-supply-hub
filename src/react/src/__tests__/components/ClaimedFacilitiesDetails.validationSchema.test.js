@@ -1,5 +1,7 @@
 import claimedFacilityDetailsSchema, {
     CLAIMED_TEXT_MAX_LENGTH,
+    FEMALE_WORKERS_PERCENTAGE_ERROR,
+    claimedFacilityDetailsBaseSchema,
 } from '../../components/ClaimedFacilitiesDetails/validationSchema';
 
 const validate = values =>
@@ -56,5 +58,34 @@ describe('Claimed facility details schema: English name and address', () => {
                 'Facility address cannot consist solely of punctuation or whitespace',
             ]),
         });
+    });
+});
+
+describe('Claimed facility details schema: percentage of female workers', () => {
+    const check = value =>
+        claimedFacilityDetailsBaseSchema.isValidSync({
+            facility_female_workers_percentage: value,
+        });
+
+    it.each([null, undefined, '', 0, 100, 40, '0', '100', '40'])(
+        'accepts %p',
+        value => {
+            expect(check(value)).toBe(true);
+        },
+    );
+
+    it.each([112, -3, '112', '-3', '45.5', 45.5, 'abc', ' '])(
+        'rejects %p',
+        value => {
+            expect(check(value)).toBe(false);
+        },
+    );
+
+    it('names the allowed range in the error', async () => {
+        await expect(
+            claimedFacilityDetailsBaseSchema.validate({
+                facility_female_workers_percentage: '112',
+            }),
+        ).rejects.toMatchObject({ errors: [FEMALE_WORKERS_PERCENTAGE_ERROR] });
     });
 });

@@ -640,6 +640,12 @@ class FacilityClaimViewSet(ModelViewSet):
                 )
             )
 
+            female_workers_percentage = (
+                self.__read_female_workers_percentage(
+                    request.data.get('facility_female_workers_percentage')
+                )
+            )
+
             prev_location = claim.facility_location
             location_data = request.data.get('facility_location') or ''
             if location_data != '':
@@ -663,15 +669,6 @@ class FacilityClaimViewSet(ModelViewSet):
                 workers_count = None
 
             claim.facility_workers_count = workers_count
-
-            try:
-                female_workers_percentage = int(
-                    request.data.get('facility_female_workers_percentage')
-                )
-            except ValueError:
-                female_workers_percentage = None
-            except TypeError:
-                female_workers_percentage = None
 
             claim.facility_female_workers_percentage = (
                 female_workers_percentage
@@ -858,6 +855,33 @@ class FacilityClaimViewSet(ModelViewSet):
             raise NotFound() from exc
         except Contributor.DoesNotExist as exc:
             raise NotFound('No contributor found for that user') from exc
+
+    @staticmethod
+    def __read_female_workers_percentage(value):
+        """
+        The percentage of female workers as a whole number from 0 to
+        100, or None when the field is empty. Anything else is a field
+        error: it used to be saved as it was (112) or cleared without a
+        word (45.5).
+        """
+        if value is None or value == '':
+            return None
+        percentage = None
+        if isinstance(value, bool):
+            pass
+        elif isinstance(value, int):
+            percentage = value
+        elif isinstance(value, float) and value.is_integer():
+            percentage = int(value)
+        elif isinstance(value, str) and value.strip().isdecimal():
+            percentage = int(value.strip())
+        if percentage is None or not 0 <= percentage <= 100:
+            raise ValidationError({
+                'facility_female_workers_percentage': [
+                    'Enter a whole number from 0 to 100.'
+                ]
+            })
+        return percentage
 
     @staticmethod
     def __read_parent_company(data):

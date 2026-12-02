@@ -216,6 +216,64 @@ class ApprovedFacilityClaimTest(APITestCase):
         return FacilityClaim.objects.get(pk=self.facility_claim.id)
 
     @override_switch("claim_a_facility", active=True)
+    def test_female_workers_percentage_is_saved(self):
+        for sent, stored in ((40, 40), ("40", 40), (0, 0), (100, 100),
+                             (" 7 ", 7), (55.0, 55)):
+            with self.subTest(sent=sent):
+                response = self.save_parent_company(
+                    None, facility_female_workers_percentage=sent
+                )
+
+                self.assertEqual(200, response.status_code)
+                self.assertEqual(
+                    stored,
+                    self.saved_claim().facility_female_workers_percentage,
+                )
+
+    @override_switch("claim_a_facility", active=True)
+    def test_empty_female_workers_percentage_clears_the_value(self):
+        self.save_parent_company(None, facility_female_workers_percentage=40)
+
+        for sent in (None, ""):
+            with self.subTest(sent=sent):
+                self.save_parent_company(
+                    None, facility_female_workers_percentage=40
+                )
+                response = self.save_parent_company(
+                    None, facility_female_workers_percentage=sent
+                )
+
+                self.assertEqual(200, response.status_code)
+                self.assertIsNone(
+                    self.saved_claim().facility_female_workers_percentage
+                )
+
+    @override_switch("claim_a_facility", active=True)
+    def test_invalid_female_workers_percentage_is_rejected(self):
+        # Used to be saved as sent (112, -3) or cleared without an
+        # error (45.5, "abc").
+        self.save_parent_company(None, facility_female_workers_percentage=40)
+        # The helper saves this copy of the claim again on every call.
+        self.facility_claim.refresh_from_db()
+
+        for sent in (112, -3, "112", "45.5", 45.5, "abc", True, [40]):
+            with self.subTest(sent=sent):
+                response = self.save_parent_company(
+                    None,
+                    facility_female_workers_percentage=sent,
+                    facility_description="must not be saved",
+                )
+
+                self.assertEqual(400, response.status_code)
+                self.assertEqual(
+                    ["Enter a whole number from 0 to 100."],
+                    response.json()["facility_female_workers_percentage"],
+                )
+                claim = self.saved_claim()
+                self.assertEqual(40, claim.facility_female_workers_percentage)
+                self.assertEqual("description", claim.facility_description)
+
+    @override_switch("claim_a_facility", active=True)
     def test_typed_parent_company_is_saved_with_the_other_changes(self):
         # The form sends a newly typed value with a null id (OSDEV-3914).
         response = self.save_parent_company(

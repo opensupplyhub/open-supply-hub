@@ -15,7 +15,6 @@ import memoize from 'lodash/memoize';
 import isEmpty from 'lodash/isEmpty';
 import get from 'lodash/get';
 import map from 'lodash/map';
-import { isInt } from 'validator';
 import { toast } from 'react-toastify';
 import { Link } from 'react-router-dom';
 import AppOverflow from '../AppOverflow';
@@ -300,6 +299,8 @@ function ClaimedFacilitiesDetails({
             facility_website: facilityData.facility_website,
             point_of_contact_email: facilityData.point_of_contact_email,
             facility_workers_count: facilityData.facility_workers_count,
+            facility_female_workers_percentage:
+                facilityData.facility_female_workers_percentage,
         }),
         [facilityData, isNameAddressEditable],
     );
@@ -723,24 +724,23 @@ function ClaimedFacilitiesDetails({
                             value={data.facility_female_workers_percentage}
                             onChange={updateFacilityFemaleWorkersPercentage}
                             disabled={updating}
-                            hasValidationErrorFn={() => {
-                                if (
-                                    isEmpty(
-                                        data.facility_female_workers_percentage,
-                                    )
-                                ) {
-                                    return false;
-                                }
-
-                                return !isInt(
-                                    data.facility_female_workers_percentage,
-                                    {
-                                        min: 0,
-                                        max: 100,
-                                    },
-                                );
-                            }}
+                            hasValidationErrorFn={() =>
+                                Boolean(
+                                    getClaimedValidationError(
+                                        'facility_female_workers_percentage',
+                                    ),
+                                )
+                            }
                         />
+                        {getClaimedValidationError(
+                            'facility_female_workers_percentage',
+                        ) && (
+                            <InputErrorText
+                                text={getClaimedValidationError(
+                                    'facility_female_workers_percentage',
+                                )}
+                            />
+                        )}
                         <InputSection
                             label="Affiliations"
                             value={get(data, 'facility_affiliations', [])}

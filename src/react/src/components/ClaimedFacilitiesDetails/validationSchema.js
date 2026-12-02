@@ -1,6 +1,6 @@
 import * as Yup from 'yup';
 import isEmpty from 'lodash/isEmpty';
-import { isEmail } from 'validator';
+import { isEmail, isInt } from 'validator';
 
 import {
     isValidFacilityURL,
@@ -9,6 +9,8 @@ import {
 } from '../../util/util';
 
 export const CLAIMED_TEXT_MAX_LENGTH = 200;
+export const FEMALE_WORKERS_PERCENTAGE_ERROR =
+    'Enter a whole number from 0 to 100';
 
 // The backend rejects a claimed name or address that ContriCleaner's clean()
 // reduces to nothing; this is the set of characters clean() strips, so a
@@ -57,6 +59,19 @@ export const claimedFacilityDetailsBaseSchema = Yup.object().shape({
                 message: getNumberOfWorkersValidationError(value),
             });
         }),
+    // The form holds what was typed as text and a stored value as a
+    // number, so both are checked as text.
+    facility_female_workers_percentage: Yup.mixed()
+        .nullable()
+        .test(
+            'is-valid-percentage',
+            FEMALE_WORKERS_PERCENTAGE_ERROR,
+            value =>
+                value === null ||
+                value === undefined ||
+                value === '' ||
+                isInt(String(value), { min: 0, max: 100 }),
+        ),
 });
 
 const claimedFacilityDetailsSchema = claimedFacilityDetailsBaseSchema.concat(
