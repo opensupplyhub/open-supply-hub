@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { bool, func, object } from 'prop-types';
+import { arrayOf, bool, func, object, shape, string } from 'prop-types';
 import { connect } from 'react-redux';
 import { withStyles } from '@material-ui/core/styles';
 import Grid from '@material-ui/core/Grid';
@@ -12,6 +12,7 @@ import ImportantNote from '../../../Shared/ImportantNote/ImportantNote';
 import StyledSelect from '../../../../Filters/StyledSelect';
 import InputErrorText from '../../../../Contribute/InputErrorText';
 import ClaimAttachmentsUploader from '../../../../ClaimAttachmentsUploader';
+import ClaimLiveCheckFieldFixes from '../../../../ClaimLiveCheck/ClaimLiveCheckFieldFixes';
 import withScrollReset from '../../../HOCs/withScrollReset';
 
 import businessStepStyles from './styles';
@@ -26,6 +27,10 @@ import {
 import useVerificationMethodChange from './hooks';
 import { getSelectStyles } from '../../../../../util/util';
 import findSelectedOption from '../utils';
+import {
+    formatVerificationOptionLabel,
+    verificationAriaLiveMessages,
+} from '../../../Shared/VerificationOptionLabel/VerificationOptionLabel';
 import {
     facilityDetailsRoute,
     contributeProductionLocationRoute,
@@ -45,6 +50,7 @@ const BusinessStep = ({
     updateFieldWithoutTouch,
     isNameAddressEditable,
     fieldsDisabled,
+    liveCheckFixes,
 }) => {
     const [prevVerificationMethod, setPrevVerificationMethod] = useState(
         formData.locationAddressVerificationMethod || '',
@@ -78,6 +84,11 @@ const BusinessStep = ({
     const showDocumentUpload = requiresDocumentUpload(
         selectedVerificationMethod?.value,
     );
+
+    // A live check fix about this proof is shown on the upload area
+    // when there is one, and on the selector otherwise.
+    const isAddressSelectFlagged =
+        Boolean(liveCheckFixes.address) && !showDocumentUpload;
 
     const osId = productionLocationData?.os_id || '';
     const locationName = productionLocationData?.name || '';
@@ -244,14 +255,16 @@ const BusinessStep = ({
                     variant="body1"
                     className={classes.sectionDescription}
                 >
-                    You need to select and provide one of the below items for
-                    company address verification.
+                    Select one item below. Documents are reviewed fastest. Links
+                    can take longer.
                 </Typography>
                 <StyledSelect
                     id="locationAddressVerificationMethod"
                     name="locationAddressVerificationMethod"
                     aria-label="Company Address Verification"
                     options={COMPANY_ADDRESS_VERIFICATION_OPTIONS}
+                    formatOptionLabel={formatVerificationOptionLabel}
+                    ariaLiveMessages={verificationAriaLiveMessages}
                     value={selectedVerificationMethod}
                     onChange={valueObject => {
                         handleChange(
@@ -263,7 +276,8 @@ const BusinessStep = ({
                         handleBlur('locationAddressVerificationMethod')
                     }
                     styles={getSelectStyles(
-                        isCompanyAddressVerificationError,
+                        isCompanyAddressVerificationError ||
+                            isAddressSelectFlagged,
                         selectStyles,
                     )}
                     placeholder="You need to provide one of the below items for address verification"
@@ -275,6 +289,9 @@ const BusinessStep = ({
                             text={errors.locationAddressVerificationMethod}
                         />
                     </div>
+                )}
+                {isAddressSelectFlagged && (
+                    <ClaimLiveCheckFieldFixes fixes={liveCheckFixes.address} />
                 )}
             </div>
             <div className={classes.documentUploadContainer}>
@@ -294,6 +311,10 @@ const BusinessStep = ({
                                     files,
                                 )
                             }
+                            flagged={Boolean(liveCheckFixes.address)}
+                        />
+                        <ClaimLiveCheckFieldFixes
+                            fixes={liveCheckFixes.address}
                         />
                         {isCompanyAddressVerificationDocumentsError && (
                             <div className={classes.errorWrapStyles}>
@@ -386,6 +407,7 @@ BusinessStep.defaultProps = {
     productionLocationData: {},
     isNameAddressEditable: false,
     fieldsDisabled: false,
+    liveCheckFixes: {},
 };
 
 BusinessStep.propTypes = {
@@ -399,6 +421,9 @@ BusinessStep.propTypes = {
     productionLocationData: object,
     isNameAddressEditable: bool,
     fieldsDisabled: bool,
+    // Live check fixes to mark, by field. Only the pending claim edit
+    // page passes them.
+    liveCheckFixes: shape({ address: arrayOf(string) }),
 };
 
 const mapStateToProps = ({

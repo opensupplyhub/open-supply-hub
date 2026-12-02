@@ -1,4 +1,5 @@
 import json
+import logging
 from datetime import datetime
 from api.models.transactions.index_facilities_new import index_facilities_new
 
@@ -23,12 +24,22 @@ from waffle import switch_is_active
 from api.constants import (
     FacilityClaimReviewNoteTypes,
     FacilityClaimStatuses,
+    FacilityClaimWaitingOn,
 )
 from ...exceptions import BadRequestException
 from ...extended_fields import create_extendedfields_for_claim
 from ...services.claim_contribution_service import (
     CLAIM_NAME_ADDRESS_EDIT_SWITCH,
     record_claim_contribution,
+)
+from ...services.claim_live_check_service import (
+    get_live_check_state,
+    give_up_live_check,
+    is_claim_live_check_active,
+    record_live_check_review,
+    request_review,
+    start_live_check,
+    unavailable_state,
 )
 from ...services.claim_quality_check_service import (
     SOURCE_CLAIMED_DETAILS,
@@ -37,6 +48,12 @@ from ...services.claim_quality_check_service import (
 from ...services.claim_quality_warnings import validate_dismissed_warnings
 from ...services.facility_claim_review_note_service import (
     create_review_note,
+)
+from ...services.facility_claim_status_service import (
+    mark_waiting_on_claimant,
+    record_ai_approval,
+    record_ai_review,
+    resolve_denial_type,
 )
 from ...mail import (
     describe_pending_claim_changes,
@@ -82,6 +99,8 @@ from ...serializers.facility.facility_create_claim_serializer import (
     validate_claimed_name_or_address,
 )
 from ..make_report import _report_facility_claim_email_error_to_rollbar
+
+log = logging.getLogger(__name__)
 
 
 # Field groups the claimed-details PUT applies in bulk. get_claimed_details
@@ -336,6 +355,20 @@ class FacilityClaimViewSet(ModelViewSet):
         except FacilityClaim.DoesNotExist as exc:
             raise NotFound() from exc
 
+    @staticmethod
+    def _get_claim_for_update(pk):
+        """
+        The claim, with its row locked until the request's transaction
+        ends. The endpoints that decide a claim (approve, deny, revoke)
+        or record the automation account's review read the claim and
+        write it back later; without the lock two of them overlapping
+        can write from a copy the other has already changed
+        (OSDEV-3795). message_claimant takes it late, for its one write,
+        so the lock is never held while an email is sent. Must be called
+        inside a transaction.
+        """
+        return FacilityClaim.objects.select_for_update().get(pk=pk)
+
     @transaction.atomic
     @action(detail=True,
             methods=['post'],
@@ -354,7 +387,16 @@ class FacilityClaimViewSet(ModelViewSet):
             # Creates the CLAIMANT_MESSAGE review note and sends the
             # email as one unit (see mail.py) — @transaction.atomic
             # rolls the note back if the send fails.
+            asked_at = timezone.now()
             send_message_to_claimant_email(request, claim, message)
+            # The row is locked only now, after the email has gone, so a
+            # slow mail service never holds the lock that the claimant's
+            # own edits and the other moderator actions wait on. Reading
+            # the claim again under the lock is what stops a message
+            # that overlaps an approval from marking a decided claim as
+            # waiting on the claimant.
+            claim = self._get_claim_for_update(pk)
+            mark_waiting_on_claimant(claim, asked_at=asked_at)
 
             response_data = FacilityClaimDetailsSerializer(claim).data
             return Response(response_data)
@@ -373,7 +415,7 @@ class FacilityClaimViewSet(ModelViewSet):
             raise PermissionDenied()
 
         try:
-            claim = FacilityClaim.objects.get(pk=pk)
+            claim = self._get_claim_for_update(pk)
 
             if claim.status != FacilityClaimStatuses.PENDING:
                 raise BadRequestException(
@@ -396,6 +438,7 @@ class FacilityClaimViewSet(ModelViewSet):
             claim.status_change_by = request.user
             claim.status_change_date = timezone.now()
             claim.status = FacilityClaimStatuses.APPROVED
+            record_ai_approval(claim, request.user)
             claim.save()
             Facility.update_facility_updated_at_field(claim.facility_id)
 
@@ -441,17 +484,22 @@ class FacilityClaimViewSet(ModelViewSet):
             raise PermissionDenied()
 
         try:
-            claim = FacilityClaim.objects.get(pk=pk)
+            claim = self._get_claim_for_update(pk)
 
             if claim.status != FacilityClaimStatuses.PENDING:
                 raise BadRequestException(
                     'Only PENDING claims can be denied.',
                 )
 
+            denial_type = resolve_denial_type(
+                request.user, request.data.get('denial_type')
+            )
+
             claim.status_change_reason = request.data.get('reason', '')
             claim.status_change_by = request.user
             claim.status_change_date = timezone.now()
             claim.status = FacilityClaimStatuses.DENIED
+            claim.denial_type = denial_type
             claim.save()
             Facility.update_facility_updated_at_field(claim.facility_id)
 
@@ -481,7 +529,7 @@ class FacilityClaimViewSet(ModelViewSet):
             raise PermissionDenied()
 
         try:
-            claim = FacilityClaim.objects.get(pk=pk)
+            claim = self._get_claim_for_update(pk)
 
             if claim.status != FacilityClaimStatuses.APPROVED:
                 raise BadRequestException(
@@ -524,14 +572,17 @@ class FacilityClaimViewSet(ModelViewSet):
             raise PermissionDenied()
 
         try:
-            claim = FacilityClaim.objects.get(pk=pk)
+            claim = self._get_claim_for_update(pk)
 
+            note = request.data.get('note')
             create_review_note(
                 claim,
                 request.user,
-                request.data.get('note'),
+                note,
                 FacilityClaimReviewNoteTypes.INTERNAL,
             )
+            record_ai_review(claim, request.user, note)
+            record_live_check_review(request, claim, request.user, note)
 
             response_data = FacilityClaimDetailsSerializer(claim).data
             return Response(response_data)
@@ -829,7 +880,13 @@ class FacilityClaimViewSet(ModelViewSet):
         this field to surface claims edited since review started.
         """
         claim.claimant_updated_at = timezone.now()
-        claim.save(update_fields=['claimant_updated_at', 'updated_at'])
+        # The claimant acted, so the next move is OS Hub's (OSDEV-3795).
+        claim.waiting_on = FacilityClaimWaitingOn.OS_HUB
+        claim.save(update_fields=[
+            'claimant_updated_at',
+            'waiting_on',
+            'updated_at',
+        ])
 
     @staticmethod
     def __notify_claims_team_of_update(request, claim, changes):
@@ -879,6 +936,65 @@ class FacilityClaimViewSet(ModelViewSet):
         except (FacilityClaim.DoesNotExist, Contributor.DoesNotExist) as exc:
             raise NotFound() from exc
 
+    @action(detail=True,
+            methods=['GET', 'POST'],
+            url_path='live-check',
+            permission_classes=(IsRegisteredAndConfirmed,))
+    def live_check(self, request, pk=None):
+        """
+        The live check of the requesting claimant's own claim
+        (OSDEV-3804). POST asks the claims automation pipeline to
+        review the claim now and returns at once; GET reports where
+        that check stands. A POST with `timed_out` set starts nothing:
+        it records that the page has stopped waiting. All return
+        {status, fixes, checks_left} and nothing a moderator or the
+        pipeline wrote.
+
+        Only the claim's own contributor may call it; anyone else gets
+        a 404, as does everyone while the claim_live_check switch is
+        off. Unlike the pending claim endpoints it also answers for a
+        decided claim, so a claimant whose claim was just approved can
+        read that.
+
+        The check must never cost a claimant their submission, which
+        is already saved by the time this is called. Any failure in
+        here is logged and answered as UNAVAILABLE rather than a 500.
+        """
+        if not switch_is_active('claim_a_facility'):
+            raise NotFound()
+        if not is_claim_live_check_active():
+            raise NotFound()
+
+        starting = request.method == 'POST'
+        try:
+            to_request = None
+            with transaction.atomic():
+                claims = FacilityClaim.objects.filter(
+                    pk=pk, contributor__admin=request.user
+                )
+                if starting:
+                    claims = claims.select_for_update(of=('self',))
+                claim = claims.first()
+                if claim is None:
+                    raise NotFound()
+                if not starting:
+                    state = get_live_check_state(request, claim)
+                elif request.data.get('timed_out'):
+                    state = give_up_live_check(request, claim)
+                else:
+                    state, to_request = start_live_check(request, claim)
+            # Outside the transaction: the claim's row lock is released
+            # and the new check is committed before anything is sent.
+            if to_request is not None:
+                state = request_review(claim, to_request)
+        except NotFound:
+            raise
+        except Exception:
+            log.exception('Live claim check failed for claim %s.', pk)
+            state = unavailable_state()
+
+        return Response(state)
+
     @transaction.atomic
     @action(detail=True,
             methods=['GET', 'PATCH'],
@@ -911,6 +1027,9 @@ class FacilityClaimViewSet(ModelViewSet):
         changed_fields = serializer.apply_to_claim(claim)
         if changed_fields:
             claim.claimant_updated_at = timezone.now()
+            # The claimant acted, so the next move is OS Hub's
+            # (OSDEV-3795).
+            claim.waiting_on = FacilityClaimWaitingOn.OS_HUB
             # simple-history records this save with history_user set to
             # the claimant via HistoryRequestMiddleware, which is what
             # lets moderators see exactly what the claimant changed.

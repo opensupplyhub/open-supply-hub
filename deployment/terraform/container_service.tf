@@ -146,6 +146,15 @@ resource "aws_ecs_cluster" "app" {
   name = "ecs${local.short}Cluster"
 }
 
+# The region of the claims pipeline's review function, read from its ARN.
+# Never empty: Django's own us-east-1 default only applies when the
+# variable is missing, not when it is set to "". With no function set
+# nothing is called, so the fallback only matters if a function is later
+# set on the task by hand.
+locals {
+  claims_live_review_region = var.claims_live_review_function != "" ? split(":", var.claims_live_review_function)[3] : "us-east-1"
+}
+
 data "template_file" "app" {
   template = file("task-definitions/app.json")
 
@@ -185,6 +194,8 @@ data "template_file" "app" {
     list_cleaning_results_bucket_owner            = var.list_cleaning_results_bucket_owner
     list_cleaning_aws_region                      = var.list_cleaning_aws_region
     list_cleaning_role_arn                        = var.list_cleaning_role_arn
+    claims_live_review_function                   = var.claims_live_review_function
+    claims_live_review_region                     = local.claims_live_review_region
     claim_attachments_signing_role_arn            = aws_iam_role.claim_attachments_signer.arn
     kafka_bootstrap_servers                       = join(",", module.msk_cluster.bootstrap_brokers)
     kafka_topic_basic_name                        = var.topic_dedup_basic_name

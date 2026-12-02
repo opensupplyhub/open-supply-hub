@@ -19,5 +19,5 @@ export const GA_EVENTS = Object.freeze({
 export const GA_LINK_PLACEMENT = Object.freeze({
     CONTRIBUTION_LINE: 'contribution_line',
     CONTRIBUTIONS_DRAWER: 'contributions_drawer',
-    WHY_BETA_CARD: 'why_beta_card',
+    BETA_CHIP_TOOLTIP: 'beta_chip_tooltip',
 });
