@@ -263,6 +263,14 @@ describe('ListCleaningStatusNote', () => {
         noDownload();
     });
 
+    test('unread rows keep the download for a submission as uploaded', () => {
+        renderNote(submitted({ rows_unread: 3 }));
+        expect(screen.getByText(/as uploaded\. No further changes/)).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Download fixed list (CSV)' }),
+        ).toHaveAttribute('href', DOWNLOAD_URL);
+    });
+
     test('a lapse after the review was opened keeps the decided changes downloadable', () => {
         renderNote(lapsed({ changes_applied: 2 }));
         expect(screen.getByText(/with the 2 changes decided by then/)).toBeInTheDocument();

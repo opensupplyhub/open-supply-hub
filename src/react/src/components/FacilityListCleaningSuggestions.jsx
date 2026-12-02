@@ -2606,6 +2606,15 @@ GroupTabs.propTypes = {
  * fixed file stays reachable after the review is gone. A list that went
  * through as uploaded offers nothing: that file would repeat the upload.
  */
+/*
+ * Whether the fixed list is worth offering: something was applied to
+ * it, or rows the parser could not read are tagged in it (nothing
+ * about those is ever "applied", and the CSV is the one place they
+ * are pointed out).
+ */
+export const hasFixedList = summary =>
+    !!(summary?.changes_applied || summary?.rows_unread);
+
 export const DownloadFixedList = ({ listID, applied }) => (
     <Button
         size="small"
@@ -2615,7 +2624,7 @@ export const DownloadFixedList = ({ listID, applied }) => (
         download
         title={
             applied
-                ? 'Download your list with the applied changes, removed rows last'
+                ? 'Download your list with the applied changes; removed and unread rows last'
                 : 'Apply your changes first; the download reflects the list as it stands'
         }
     >

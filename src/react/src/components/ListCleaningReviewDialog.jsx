@@ -25,13 +25,14 @@ import {
 } from '../actions/facilityListCleaning';
 
 import {
+    DownloadFixedList,
+    GroupTabs,
+    hasFixedList,
+    ListFindings,
+    plural,
+    ReadinessTracker,
     RESET,
     RUN_STATUS,
-    ReadinessTracker,
-    ListFindings,
-    GroupTabs,
-    DownloadFixedList,
-    plural,
 } from './FacilityListCleaningSuggestions';
 
 import COLOURS from '../util/COLOURS';
@@ -210,6 +211,15 @@ const styles = Object.freeze({
         padding: '12px 0',
         marginTop: '16px',
     }),
+    // The Closed screen's buttons sit inside the centred column, so
+    // they take no footer rule or sticky bottom of their own.
+    closedActions: Object.freeze({
+        display: 'flex',
+        flexWrap: 'wrap',
+        gap: '12px',
+        alignItems: 'center',
+        justifyContent: 'center',
+    }),
     muted: Object.freeze({
         color: COLOURS.DARK_GREY,
         fontSize: '13px',
@@ -369,8 +379,9 @@ const Done = ({ listID, summary, lastApplied, asUploaded, onContinue }) => {
     const flagged = summary.rows_flagged_unresolved || 0;
     // Same condition as the list page: a submission that applied
     // nothing (every fix declined, no automatic ones) has no fixed
-    // list to offer there either.
-    const downloadable = !asUploaded && !!summary.changes_applied;
+    // list to offer there either, unless rows the parser could not
+    // read are tagged in it.
+    const downloadable = hasFixedList(summary);
     const removedNote = summary.rows_removed
         ? `, including ${plural(summary.rows_removed, 'row')} removed`
         : '';
@@ -464,8 +475,8 @@ const Closed = ({ listID, run, summary, onContinue }) => (
                 : 'The review window has closed'}
         </Typography>
         <Typography>{closedText(run, summary)}</Typography>
-        <div style={styles.actions}>
-            {!!summary?.changes_applied && (
+        <div style={styles.closedActions}>
+            {hasFixedList(summary) && (
                 <DownloadFixedList listID={listID} applied />
             )}
             <Button variant="contained" color="primary" onClick={onContinue}>

@@ -9,7 +9,11 @@ import {
     resetFacilityListCleaning,
 } from '../actions/facilityListCleaning';
 import ListCleaningReviewDialog from './ListCleaningReviewDialog';
-import { DownloadFixedList, plural } from './FacilityListCleaningSuggestions';
+import {
+    DownloadFixedList,
+    hasFixedList,
+    plural,
+} from './FacilityListCleaningSuggestions';
 import COLOURS from '../util/COLOURS';
 
 /*
@@ -160,9 +164,7 @@ const ListCleaningStatusNote = ({
     if (run?.status !== 'COMPLETE') return null;
     const text = statusText(run, data, { open, isListOwner, isAdminUser });
     const downloadable =
-        !open &&
-        !!data.summary?.changes_applied &&
-        (isListOwner || isAdminUser);
+        !open && hasFixedList(data.summary) && (isListOwner || isAdminUser);
 
     return (
         <>

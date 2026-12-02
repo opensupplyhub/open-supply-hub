@@ -237,7 +237,7 @@ describe('ListCleaningReviewDialog', () => {
             { lastApplied: { applied: 0, reverted: 0 } },
         );
         expect(screen.getByText(/0 fixes were applied to your list/)).toBeInTheDocument();
-        expect(screen.queryByText('Download fixed list (CSV)')).toBeNull();
+        expect(screen.queryByRole('button', { name: /Download .* list \(CSV\)/ })).toBeNull();
         expect(screen.queryByText(/stays available there/)).toBeNull();
         expect(screen.getByText(/go to your list page\.$/)).toBeInTheDocument();
     });
@@ -266,8 +266,23 @@ describe('ListCleaningReviewDialog', () => {
         });
         expect(screen.getByText(/It went exactly as uploaded/)).toBeInTheDocument();
         // nothing changed, so the upload itself is the file: no download
-        expect(screen.queryByText('Download fixed list (CSV)')).toBeNull();
+        expect(screen.queryByRole('button', { name: /Download .* list \(CSV\)/ })).toBeNull();
         expect(screen.getByText(/go to your list page\.$/)).toBeInTheDocument();
+    });
+
+    test('unread rows keep the download even when nothing was applied', () => {
+        // rows the parser could not read never reach the checks, so the
+        // tagged CSV is the only place they are pointed out
+        renderDialog(
+            reviewData({
+                summary: { rows_flagged_unresolved: 0, changes_applied: 0, rows_unread: 2 },
+            }),
+            { lastApplied: { applied: 0, reverted: 0 } },
+        );
+        expect(
+            screen.getByRole('button', { name: 'Download fixed list (CSV)' }),
+        ).toHaveAttribute('href', '/api/facility-lists/42/cleaning/download/');
+        expect(screen.getByText(/the download below stays available there/)).toBeInTheDocument();
     });
 
     test('a closed window explains itself', () => {
@@ -298,6 +313,19 @@ describe('ListCleaningReviewDialog', () => {
             screen.getByRole('button', { name: 'Download fixed list (CSV)' }),
         ).toHaveAttribute('href', '/api/facility-lists/42/cleaning/download/');
         lapsedWithChanges.unmount();
+        const lapsedWithUnreadRows = renderDialog(
+            reviewData({
+                window_open: false,
+                seconds_left: 0,
+                run: { closed_reason: 'lapsed', closed_at: '2026-11-09T11:00:00Z' },
+                summary: { changes_applied: 0, rows_unread: 1 },
+            }),
+        );
+        expect(screen.getByText(/exactly as uploaded/)).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Download fixed list (CSV)' }),
+        ).toHaveAttribute('href', '/api/facility-lists/42/cleaning/download/');
+        lapsedWithUnreadRows.unmount();
         renderDialog(
             reviewData({
                 window_open: false,
