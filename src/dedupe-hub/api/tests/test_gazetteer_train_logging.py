@@ -13,12 +13,23 @@ from app.matching.matcher.gazeteer.gazetteer_train import (
 PREFIX = '[Matching] Learned model: '
 
 
+def make_variable(field):
+    variable = MagicMock()
+    variable.field = field
+    return variable
+
+
 def make_gazetteer(predicates=None):
     gazetteer = MagicMock()
     gazetteer.predicates = predicates if predicates is not None else {
         'SimplePredicate: (tokenFieldPredicate, name)',
         'SimplePredicate: (firstTokenPredicate, address)',
     }
+    gazetteer.data_model._variables = [
+        make_variable('country'),
+        make_variable('name'),
+        make_variable('address'),
+    ]
     gazetteer.classifier.weights = np.array([1.5, 2.25, 0.75])
     gazetteer.classifier.bias = -3.5
     gazetteer.classifier.alpha = 0.125
@@ -42,7 +53,10 @@ class TestLogLearnedModel(unittest.TestCase):
             set(payload),
             {'predicates', 'weights', 'bias', 'alpha', 'git_commit', 'env'},
         )
-        self.assertEqual(payload['weights'], [1.5, 2.25, 0.75])
+        self.assertEqual(
+            payload['weights'],
+            {'country': 1.5, 'name': 2.25, 'address': 0.75},
+        )
         self.assertEqual(payload['bias'], -3.5)
         self.assertEqual(payload['alpha'], 0.125)
         self.assertEqual(payload['git_commit'], 'abc123')
@@ -61,6 +75,31 @@ class TestLogLearnedModel(unittest.TestCase):
         # The log holds repr() of each predicate.
         self.assertEqual(first, ["'a'", "'b'", "'c'"])
         self.assertEqual(first, second)
+
+    def test_derived_variables_use_dedupe_variable_name(self):
+        gazetteer = make_gazetteer()
+        missing = MagicMock(spec=['name'])
+        missing.name = '(address: Not Missing)'
+        gazetteer.data_model._variables.append(missing)
+        gazetteer.classifier.weights = np.array([1.5, 2.25, 0.75, 0.5])
+
+        with self.assertLogs(module.logger, level='INFO') as logs:
+            log_learned_model(gazetteer)
+
+        self.assertEqual(
+            self.logged_payload(logs)['weights']['(address: Not Missing)'],
+            0.5,
+        )
+
+    def test_weight_count_mismatch_logs_warning(self):
+        gazetteer = make_gazetteer()
+        gazetteer.classifier.weights = np.array([1.5, 2.25])
+
+        with self.assertLogs(module.logger, level='INFO') as logs:
+            log_learned_model(gazetteer)
+
+        self.assertEqual(len(logs.records), 1)
+        self.assertEqual(logs.records[0].levelname, 'WARNING')
 
     def test_failure_logs_warning_and_does_not_raise(self):
         class BrokenClassifier:

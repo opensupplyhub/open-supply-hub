@@ -24,10 +24,22 @@ def log_learned_model(gazetteer: Gazetteer) -> None:
     """
     try:
         classifier = gazetteer.classifier
+        # Weight i belongs to the data model's variable i; name each one so
+        # the log does not depend on field order. Primary fields use their
+        # field name (country, name, address); derived variables (missing
+        # indicators, interactions) use dedupe's own variable name.
+        variables = gazetteer.data_model._variables
+        weights = list(classifier.weights)
+        if len(variables) != len(weights):
+            raise ValueError(
+                f'{len(weights)} weights for {len(variables)} variables'
+            )
         payload = {
             'predicates': sorted(repr(p) for p in gazetteer.predicates),
-            # Order matches the fields: country, name, address.
-            'weights': [float(w) for w in classifier.weights],
+            'weights': {
+                getattr(v, 'field', None) or v.name: float(w)
+                for v, w in zip(variables, weights)
+            },
             'bias': float(classifier.bias),
             'alpha': float(classifier.alpha),
             'git_commit': settings.git_commit,
