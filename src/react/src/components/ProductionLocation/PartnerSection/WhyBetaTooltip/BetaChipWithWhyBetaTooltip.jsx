@@ -35,9 +35,10 @@ let nextTooltipId = 0;
  *    link inside it can be clicked;
  *  - the chip is a disclosure button (WAI-ARIA disclosure pattern):
  *    focus alone does not open it; Enter, Space, a click or a tap
- *    toggles it and focus stays on the chip, and the card's text is
- *    announced through a polite live region so a screen reader user
- *    hears it without going looking; Tab from the open chip moves into
+ *    toggles it without moving focus (a tap gives the chip none at all,
+ *    since its touchend is cancelled), and the card's text is announced
+ *    through a polite live region so a screen reader user hears it
+ *    without going looking; Tab from the open chip moves into
  *    the link (the popper is portaled, so Tab alone would not reach
  *    it); from the link, Tab moves on past the chip, Shift+Tab goes
  *    back to it, and Escape returns to it, each closing the tooltip;
