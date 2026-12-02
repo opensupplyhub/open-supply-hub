@@ -28,7 +28,10 @@ const tablePropertyStyles = () =>
             textAlign: 'right',
             fontWeight: 600,
             color: COLOURS.DARK_SLATE_GREY,
-            padding: '4px 8px',
+            // No top padding: the card already pads the value away from
+            // its title, and the header text sits right-aligned, so any
+            // more reads as an empty band under the title.
+            padding: '0 8px 4px',
             whiteSpace: 'nowrap',
             borderBottom: `1px solid ${COLOURS.GREY}`,
         },
