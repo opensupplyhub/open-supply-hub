@@ -15,8 +15,13 @@ services:
       - OPENSEARCH_PRODUCTION_LOCATIONS_INDEX=production-locations
       - REACT_HOST=react
       - REACT_PORT=6543
-      - ADMIN_API_TOKEN=1d18b962d6f976b0b7e8fcf9fcc39b56cf278051
-      - USER_API_TOKEN=4c2e09b7a3f81e6c9d723f0ebdac15a47f1cb3da
+      # Set by scripts/reset_database in .env, which also seeds the matching
+      # tokens in the database. Never commit values here (OSDEV-3961).
+      # Unset has to fail here: an empty token reaches the suite as a bare
+      # `Authorization: Token ` header and every test fails with a 401 that
+      # points at the API rather than at the missing variable.
+      - ADMIN_API_TOKEN=${ADMIN_API_TOKEN:?run scripts/reset_database first}
+      - USER_API_TOKEN=${USER_API_TOKEN:?run scripts/reset_database first}
     command: uvicorn main:app --host 0.0.0.0 --port 84
     networks:
       - my-proxy-net

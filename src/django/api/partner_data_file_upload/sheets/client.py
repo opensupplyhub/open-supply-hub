@@ -82,7 +82,7 @@ class GoogleSheetClient:
             metadata,
             tab_gid,
         )
-        end_column = self._column_letter(column_count - 1)
+        end_column = self.column_letter(column_count - 1)
         values = self.service.spreadsheets().values().get(
             spreadsheetId=spreadsheet_id,
             range=f"{sheet_name}!A:{end_column}",
@@ -131,10 +131,10 @@ class GoogleSheetClient:
                 continue
 
             column_index = column_indexes[tracking_column]
-            column_letter = self._column_letter(column_index)
+            letter = self.column_letter(column_index)
             self.service.spreadsheets().values().update(
                 spreadsheetId=workbook.spreadsheet_id,
-                range=f"{workbook.sheet_name}!{column_letter}1",
+                range=f"{workbook.sheet_name}!{letter}1",
                 valueInputOption="RAW",
                 body={"values": [[tracking_column]]},
             ).execute()
@@ -257,7 +257,7 @@ class GoogleSheetClient:
         return props["title"], props["sheetId"], column_count
 
     @staticmethod
-    def _column_letter(column_index: int) -> str:
+    def column_letter(column_index: int) -> str:
         if column_index < 0:
             raise ValueError("Column index must be non-negative.")
 
