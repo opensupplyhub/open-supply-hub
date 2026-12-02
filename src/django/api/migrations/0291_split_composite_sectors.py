@@ -27,7 +27,7 @@ WITH rewritten AS (
         source.id,
         source.sector AS old_sector,
         ARRAY(
-            SELECT DISTINCT btrim(part)
+            SELECT DISTINCT part
             FROM unnest(source.sector) AS element,
                  LATERAL unnest(
                      CASE
@@ -42,7 +42,18 @@ WITH rewritten AS (
                                       WHERE s.name = btrim(candidate)
                                   )
                               )
-                         THEN string_to_array(element, ',')
+                         -- Trim only the parts of a value being split.
+                         -- An element left unsplit is carried through
+                         -- verbatim: trimming it would rewrite
+                         -- contributor text this migration promises not
+                         -- to touch (20 claim rows carry surrounding
+                         -- whitespace).
+                         THEN ARRAY(
+                             SELECT btrim(piece)
+                             FROM unnest(
+                                 string_to_array(element, ',')
+                             ) AS piece
+                         )
                          ELSE ARRAY[element]
                      END
                  ) AS part
@@ -57,7 +68,12 @@ UPDATE {table} AS target
 SET sector = rewritten.new_sector
 FROM rewritten
 WHERE target.id = rewritten.id
-  AND rewritten.new_sector <> rewritten.old_sector;
+  AND rewritten.new_sector <> rewritten.old_sector
+  -- The split was computed from a snapshot. Under READ COMMITTED the
+  -- update re-checks this WHERE against the live row, so comparing the
+  -- sector too makes a row edited since the snapshot fail the re-check
+  -- and keep the editor's value instead of the stale split.
+  AND target.sector = rewritten.old_sector;
 """
 
 # A value that differs from a taxonomy sector only by case is invisible to

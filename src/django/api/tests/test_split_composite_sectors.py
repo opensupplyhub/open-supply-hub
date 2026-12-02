@@ -120,6 +120,23 @@ class SplitCompositeSectorsTest(TestCase):
         self.run_migration()
         self.assertEqual([truncated], self.sector_of(item))
 
+    def test_preserves_whitespace_on_an_element_it_does_not_split(self):
+        # An unsplit element is contributor text the migration promises
+        # not to touch, so it must survive verbatim -- including the
+        # surrounding whitespace 20 claim rows carry. Raised by
+        # CodeRabbit on PR #1490.
+        # Not splittable (Widgets is not a sector) and short enough
+        # to survive the 50-character column.
+        padded = '  Apparel, Widgets  '
+        item = self.make_item([padded])
+        self.run_migration()
+        self.assertEqual([padded], self.sector_of(item))
+
+    def test_trims_the_parts_of_a_value_it_does_split(self):
+        item = self.make_item(['Apparel, Textiles'])
+        self.run_migration()
+        self.assertEqual(['Apparel', 'Textiles'], self.sector_of(item))
+
     def test_rewrites_a_case_only_mismatch(self):
         item = self.make_item(['packaging'])
         self.run_migration()
