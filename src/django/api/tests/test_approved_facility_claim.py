@@ -219,12 +219,30 @@ class ApprovedFacilityClaimTest(APITestCase):
     def saved_claim(self):
         return FacilityClaim.objects.get(pk=self.facility_claim.id)
 
+    def store_on_claim(self, **values):
+        # Sets the claim up in the database, where the endpoint reads
+        # it. Changing self.facility_claim alone would not reach it.
+        FacilityClaim.objects.filter(pk=self.facility_claim.id).update(
+            **values
+        )
+        claim = self.saved_claim()
+        for name, value in values.items():
+            self.assertEqual(value, getattr(claim, name))
+
     @override_switch("claim_a_facility", active=True)
     def test_typed_parent_company_at_the_length_limit_is_saved(self):
-        response = self.save_parent_company({"id": None, "name": "n" * 200})
+        # The limit counts characters, so one outside the basic plane
+        # (sent by a browser as two UTF-16 units) still counts once.
+        for name in ("n" * 200, "n" * 199 + "\U0001F3ED"):
+            with self.subTest(name=name[-2:]):
+                response = self.save_parent_company(
+                    {"id": None, "name": name}
+                )
 
-        self.assertEqual(200, response.status_code)
-        self.assertEqual("n" * 200, self.saved_claim().parent_company_name)
+                self.assertEqual(200, response.status_code)
+                self.assertEqual(
+                    name, self.saved_claim().parent_company_name
+                )
 
     @override_switch("claim_a_facility", active=True)
     def test_typed_parent_company_over_the_length_limit_is_rejected(self):
@@ -331,7 +349,7 @@ class ApprovedFacilityClaimTest(APITestCase):
     def test_parent_company_saved_before_is_kept_when_sent_back(self):
         # A typed value is read back with the name as its id, and the
         # form sends it back unchanged.
-        self.facility_claim.parent_company_name = "Old Parent Co. Ltd."
+        self.store_on_claim(parent_company_name="Old Parent Co. Ltd.")
         response = self.save_parent_company(
             {"id": "Old Parent Co. Ltd.", "name": "Old Parent Co. Ltd."}
         )
@@ -392,7 +410,7 @@ class ApprovedFacilityClaimTest(APITestCase):
 
     @override_switch("claim_a_facility", active=True)
     def test_empty_parent_company_clears_it(self):
-        self.facility_claim.parent_company_name = "Old Group"
+        self.store_on_claim(parent_company_name="Old Group")
         response = self.save_parent_company({"id": None, "name": "  "})
 
         self.assertEqual(200, response.status_code)

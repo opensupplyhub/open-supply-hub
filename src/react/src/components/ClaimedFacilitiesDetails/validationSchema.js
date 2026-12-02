@@ -61,13 +61,17 @@ export const claimedFacilityDetailsBaseSchema = Yup.object().shape({
             });
         }),
     // A typed parent company is stored as a name, which has the same
-    // length limit as the other claimed text.
+    // length limit as the other claimed text. Characters are counted as
+    // the server counts them: Array.from splits on code points, where
+    // .length would count an emoji twice.
     facility_parent_company_name: Yup.string()
         .nullable()
         .test(
             'max-length',
             PARENT_COMPANY_LENGTH_ERROR,
-            value => (value || '').trim().length <= CLAIMED_TEXT_MAX_LENGTH,
+            value =>
+                Array.from((value || '').trim()).length <=
+                CLAIMED_TEXT_MAX_LENGTH,
         ),
     // The form holds what was typed as text and a stored value as a
     // number, so both are checked as text. Plain digits only, the rule

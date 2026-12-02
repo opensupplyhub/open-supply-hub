@@ -123,6 +123,11 @@ describe('Claimed facility details schema: parent company', () => {
         expect(check(`  ${'n'.repeat(200)}  `)).toBe(true);
     });
 
+    it('counts a character outside the basic plane once, as the server does', () => {
+        expect(check(`${'n'.repeat(199)}\u{1F3ED}`)).toBe(true);
+        expect(check(`${'n'.repeat(200)}\u{1F3ED}`)).toBe(false);
+    });
+
     it('rejects a name over the maximum length', async () => {
         await expect(
             claimedFacilityDetailsBaseSchema.validate({
