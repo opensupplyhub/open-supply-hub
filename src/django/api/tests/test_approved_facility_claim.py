@@ -195,8 +195,12 @@ class ApprovedFacilityClaimTest(APITestCase):
         self.assertEqual(len(mail.outbox), 1)
 
     def save_parent_company(self, parent_company, **fields):
-        self.facility_claim.status = FacilityClaimStatuses.APPROVED
-        self.facility_claim.save()
+        # Approve the claim without saving this test's copy of it: a
+        # full save would write the copy's stale values over whatever an
+        # earlier request in the same test stored.
+        FacilityClaim.objects.filter(pk=self.facility_claim.id).update(
+            status=FacilityClaimStatuses.APPROVED
+        )
         payload = {
             "facility_description": "description",
             "facility_phone_number_publicly_visible": False,
@@ -256,12 +260,13 @@ class ApprovedFacilityClaimTest(APITestCase):
 
     @override_switch("claim_a_facility", active=True)
     def test_empty_female_workers_percentage_clears_the_value(self):
-        self.save_parent_company(None, facility_female_workers_percentage=40)
-
         for sent in (None, ""):
             with self.subTest(sent=sent):
                 self.save_parent_company(
                     None, facility_female_workers_percentage=40
+                )
+                self.assertEqual(
+                    40, self.saved_claim().facility_female_workers_percentage
                 )
                 response = self.save_parent_company(
                     None, facility_female_workers_percentage=sent
@@ -277,8 +282,6 @@ class ApprovedFacilityClaimTest(APITestCase):
         # Used to be saved as sent (112, -3) or cleared without an
         # error (45.5, "abc").
         self.save_parent_company(None, facility_female_workers_percentage=40)
-        # The helper saves this copy of the claim again on every call.
-        self.facility_claim.refresh_from_db()
 
         for sent in (112, -3, "112", "45.5", 45.5, "abc", True, [40],
                      "+50", "-0", "1e2", "\u0663\u0665", "9" * 5000,
