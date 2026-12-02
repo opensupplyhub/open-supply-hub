@@ -1,6 +1,6 @@
 import * as Yup from 'yup';
 import isEmpty from 'lodash/isEmpty';
-import { isEmail, isInt } from 'validator';
+import { isEmail } from 'validator';
 
 import {
     isValidFacilityURL,
@@ -70,7 +70,9 @@ export const claimedFacilityDetailsBaseSchema = Yup.object().shape({
             value => (value || '').trim().length <= CLAIMED_TEXT_MAX_LENGTH,
         ),
     // The form holds what was typed as text and a stored value as a
-    // number, so both are checked as text.
+    // number, so both are checked as text. Plain digits only, the rule
+    // the server applies: validator's isInt would also let "+50" and
+    // "-0" through, which the server refuses.
     facility_female_workers_percentage: Yup.mixed()
         .nullable()
         .test(
@@ -80,7 +82,7 @@ export const claimedFacilityDetailsBaseSchema = Yup.object().shape({
                 value === null ||
                 value === undefined ||
                 value === '' ||
-                isInt(String(value), { min: 0, max: 100 }),
+                (/^[0-9]{1,3}$/.test(String(value)) && Number(value) <= 100),
         ),
 });
 

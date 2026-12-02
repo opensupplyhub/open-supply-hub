@@ -68,14 +68,29 @@ describe('Claimed facility details schema: percentage of female workers', () => 
             facility_female_workers_percentage: value,
         });
 
-    it.each([null, undefined, '', 0, 100, 40, '0', '100', '40'])(
+    it.each([null, undefined, '', 0, 100, 40, '0', '100', '40', '007'])(
         'accepts %p',
         value => {
             expect(check(value)).toBe(true);
         },
     );
 
-    it.each([112, -3, '112', '-3', '45.5', 45.5, 'abc', ' '])(
+    it.each([
+        112,
+        -3,
+        '112',
+        '-3',
+        '45.5',
+        45.5,
+        'abc',
+        ' ',
+        '+50',
+        '-0',
+        '1e2',
+        ' 7 ',
+        '\u0663\u0665',
+        '9'.repeat(5000),
+    ])(
         'rejects %p',
         value => {
             expect(check(value)).toBe(false);

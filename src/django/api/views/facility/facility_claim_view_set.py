@@ -1,4 +1,5 @@
 import json
+import re
 import logging
 from datetime import datetime
 from api.models.transactions.index_facilities_new import index_facilities_new
@@ -873,7 +874,12 @@ class FacilityClaimViewSet(ModelViewSet):
             percentage = value
         elif isinstance(value, float) and value.is_integer():
             percentage = int(value)
-        elif isinstance(value, str) and value.strip().isdecimal():
+        elif isinstance(value, str) and re.fullmatch(
+            r'[0-9]{1,3}', value.strip()
+        ):
+            # Plain digits only, the rule the dashboard form applies: no
+            # sign, no other script's digits, and short enough that
+            # int() cannot be handed thousands of digits.
             percentage = int(value.strip())
         if percentage is None or not 0 <= percentage <= 100:
             raise ValidationError({

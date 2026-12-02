@@ -280,7 +280,9 @@ class ApprovedFacilityClaimTest(APITestCase):
         # The helper saves this copy of the claim again on every call.
         self.facility_claim.refresh_from_db()
 
-        for sent in (112, -3, "112", "45.5", 45.5, "abc", True, [40]):
+        for sent in (112, -3, "112", "45.5", 45.5, "abc", True, [40],
+                     "+50", "-0", "1e2", "\u0663\u0665", "9" * 5000,
+                     10 ** 30):
             with self.subTest(sent=sent):
                 response = self.save_parent_company(
                     None,
