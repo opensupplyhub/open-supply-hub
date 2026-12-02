@@ -301,6 +301,10 @@ function ClaimedFacilitiesDetails({
             facility_workers_count: facilityData.facility_workers_count,
             facility_female_workers_percentage:
                 facilityData.facility_female_workers_percentage,
+            facility_parent_company_name:
+                get(facilityData, 'facility_parent_company.name', '') ||
+                facilityData.parent_company_name ||
+                '',
         }),
         [facilityData, isNameAddressEditable],
     );
@@ -664,7 +668,23 @@ function ClaimedFacilitiesDetails({
                             }
                             onChange={updateParentCompany}
                             disabled={updating}
+                            hasValidationErrorFn={() =>
+                                Boolean(
+                                    getClaimedValidationError(
+                                        'facility_parent_company_name',
+                                    ),
+                                )
+                            }
                         />
+                        {getClaimedValidationError(
+                            'facility_parent_company_name',
+                        ) && (
+                            <InputErrorText
+                                text={getClaimedValidationError(
+                                    'facility_parent_company_name',
+                                )}
+                            />
+                        )}
                         <InputSection
                             label="Minimum order quantity"
                             value={data.facility_minimum_order_quantity}

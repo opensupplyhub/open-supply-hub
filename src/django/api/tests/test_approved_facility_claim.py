@@ -216,6 +216,30 @@ class ApprovedFacilityClaimTest(APITestCase):
         return FacilityClaim.objects.get(pk=self.facility_claim.id)
 
     @override_switch("claim_a_facility", active=True)
+    def test_typed_parent_company_at_the_length_limit_is_saved(self):
+        response = self.save_parent_company({"id": None, "name": "n" * 200})
+
+        self.assertEqual(200, response.status_code)
+        self.assertEqual("n" * 200, self.saved_claim().parent_company_name)
+
+    @override_switch("claim_a_facility", active=True)
+    def test_typed_parent_company_over_the_length_limit_is_rejected(self):
+        # Used to reach the database and fail there with a server error.
+        response = self.save_parent_company(
+            {"id": None, "name": "n" * 201},
+            facility_description="must not be saved",
+        )
+
+        self.assertEqual(400, response.status_code)
+        self.assertEqual(
+            ["The parent company must be 200 characters or fewer."],
+            response.json()["facility_parent_company"],
+        )
+        claim = self.saved_claim()
+        self.assertIsNone(claim.parent_company_name)
+        self.assertNotEqual("must not be saved", claim.facility_description)
+
+    @override_switch("claim_a_facility", active=True)
     def test_female_workers_percentage_is_saved(self):
         for sent, stored in ((40, 40), ("40", 40), (0, 0), (100, 100),
                              (" 7 ", 7), (55.0, 55)):

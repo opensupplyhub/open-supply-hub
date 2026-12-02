@@ -242,6 +242,21 @@ describe('ClaimedFacilitiesDetails', () => {
         expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
     });
 
+    it('blocks Save for a typed parent company over 200 characters', () => {
+        renderComponent({
+            data: {
+                ...baseClaimData,
+                facility_parent_company: { id: null, name: 'n'.repeat(201) },
+                parent_company_name: null,
+            },
+        });
+
+        expect(
+            screen.getByText('Parent company must be 200 characters or fewer'),
+        ).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    });
+
     it.each(['112', '-3', '45.5', 'abc'])(
         'blocks Save for a percentage of female workers of %p',
         value => {

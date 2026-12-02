@@ -914,6 +914,16 @@ class FacilityClaimViewSet(ModelViewSet):
 
         name = data.get('name')
         name = name.strip() if isinstance(name, str) else ''
+        max_length = FacilityClaim._meta.get_field(
+            'parent_company_name'
+        ).max_length
+        if len(name) > max_length:
+            raise ValidationError({
+                'facility_parent_company': [
+                    'The parent company must be {} characters or '
+                    'fewer.'.format(max_length)
+                ]
+            })
         return None, name or None
 
     @staticmethod

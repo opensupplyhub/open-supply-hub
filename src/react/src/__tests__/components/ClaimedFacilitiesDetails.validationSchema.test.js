@@ -1,6 +1,7 @@
 import claimedFacilityDetailsSchema, {
     CLAIMED_TEXT_MAX_LENGTH,
     FEMALE_WORKERS_PERCENTAGE_ERROR,
+    PARENT_COMPANY_LENGTH_ERROR,
     claimedFacilityDetailsBaseSchema,
 } from '../../components/ClaimedFacilitiesDetails/validationSchema';
 
@@ -87,5 +88,31 @@ describe('Claimed facility details schema: percentage of female workers', () => 
                 facility_female_workers_percentage: '112',
             }),
         ).rejects.toMatchObject({ errors: [FEMALE_WORKERS_PERCENTAGE_ERROR] });
+    });
+});
+
+describe('Claimed facility details schema: parent company', () => {
+    const check = value =>
+        claimedFacilityDetailsBaseSchema.isValidSync({
+            facility_parent_company_name: value,
+        });
+
+    it.each([null, undefined, '', 'Parent Group', 'n'.repeat(200)])(
+        'accepts %p',
+        value => {
+            expect(check(value)).toBe(true);
+        },
+    );
+
+    it('ignores surrounding spaces, as the server does', () => {
+        expect(check(`  ${'n'.repeat(200)}  `)).toBe(true);
+    });
+
+    it('rejects a name over the maximum length', async () => {
+        await expect(
+            claimedFacilityDetailsBaseSchema.validate({
+                facility_parent_company_name: 'n'.repeat(201),
+            }),
+        ).rejects.toMatchObject({ errors: [PARENT_COMPANY_LENGTH_ERROR] });
     });
 });

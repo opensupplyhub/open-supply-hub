@@ -9,6 +9,7 @@ import {
 } from '../../util/util';
 
 export const CLAIMED_TEXT_MAX_LENGTH = 200;
+export const PARENT_COMPANY_LENGTH_ERROR = `Parent company must be ${CLAIMED_TEXT_MAX_LENGTH} characters or fewer`;
 export const FEMALE_WORKERS_PERCENTAGE_ERROR =
     'Enter a whole number from 0 to 100';
 
@@ -59,6 +60,15 @@ export const claimedFacilityDetailsBaseSchema = Yup.object().shape({
                 message: getNumberOfWorkersValidationError(value),
             });
         }),
+    // A typed parent company is stored as a name, which has the same
+    // length limit as the other claimed text.
+    facility_parent_company_name: Yup.string()
+        .nullable()
+        .test(
+            'max-length',
+            PARENT_COMPANY_LENGTH_ERROR,
+            value => (value || '').trim().length <= CLAIMED_TEXT_MAX_LENGTH,
+        ),
     // The form holds what was typed as text and a stored value as a
     // number, so both are checked as text.
     facility_female_workers_percentage: Yup.mixed()
