@@ -18,13 +18,53 @@ class Command(BaseCommand):
     help = ('Usage: This management command resets the database and '
             'repopulates it with fixture data.')
 
+    # (user_id, is_admin, environment_variable) for each seeded fixture token.
+    FIXTURE_TOKENS = (
+        (2, True, 'ADMIN_API_TOKEN'),
+        (3, False, 'USER_API_TOKEN'),
+    )
+
     def handle(self, *args, **options):
+        # Validate every supplied token before anything destructive runs.
+        # The guard used to live inside make_token, which handle() calls
+        # only after the database has been rebuilt and the admin token
+        # created -- so a forbidden USER_API_TOKEN left the environment
+        # half-reset. See OSDEV-3961.
+        self.check_supplied_tokens()
+
         call_command('recreate_db_structure')
         call_command('enable_switches')
         call_command('process_fixtures')
         call_command('assign_groups')
-        self.make_token(2, True, 'ADMIN_API_TOKEN')
-        self.make_token(3, False, 'USER_API_TOKEN')
+        for user_id, is_admin, variable in self.FIXTURE_TOKENS:
+            self.make_token(user_id, is_admin, variable)
+
+    @classmethod
+    def check_supplied_tokens(cls):
+        """Refuse any supplied fixture token outside a developer machine.
+
+        A supplied key is honoured only when DJANGO_ENV is Local. The
+        variable names are plausible enough that a deployed environment
+        could acquire them from a shared env file or a CI secret, which
+        would seed a predictable key on an internet-reachable host -- the
+        exposure OSDEV-3961 exists to close. See OSDEV-3961.
+        """
+        if settings.ENVIRONMENT == LOCAL_ENVIRONMENT:
+            return
+
+        supplied = [
+            variable
+            for _, _, variable in cls.FIXTURE_TOKENS
+            if os.environ.get(variable)
+        ]
+        if supplied:
+            raise CommandError(
+                '{} set, but fixture tokens may only be supplied locally '
+                '(DJANGO_ENV is {}). Unset them: this environment '
+                'generates its tokens. See OSDEV-3961.'.format(
+                    ', '.join(supplied), settings.ENVIRONMENT
+                )
+            )
 
     @staticmethod
     def make_token(user_id, is_admin, environment_variable):
@@ -44,15 +84,10 @@ class Command(BaseCommand):
             'is_admin': is_admin,
             'no_echo_key': True,
         }
+        # check_supplied_tokens() has already rejected a supplied key
+        # outside Local, so an env value present here is either a local
+        # key or absent (the deployed case, which generates one).
         token_key = os.environ.get(environment_variable)
-
-        if token_key and settings.ENVIRONMENT != LOCAL_ENVIRONMENT:
-            raise CommandError(
-                f'{environment_variable} is set, but fixture tokens may '
-                f'only be supplied locally (DJANGO_ENV is '
-                f'{settings.ENVIRONMENT}). Unset it: this environment '
-                'generates its tokens. See OSDEV-3961.'
-            )
 
         if token_key:
             options['token_key'] = token_key

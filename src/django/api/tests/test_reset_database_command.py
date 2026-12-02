@@ -117,28 +117,54 @@ class ResetDatabaseEnvironmentGuardTest(SimpleTestCase):
     seed a known superuser key on an internet-reachable host -- the
     exposure OSDEV-3961 exists to close. The restriction is a property of
     the code so that a stray variable fails the run rather than being
-    trusted.
+    trusted. It is checked up front, before any destructive reset, so a
+    forbidden value cannot leave the database half-rebuilt.
     """
 
     @staticmethod
-    def __seed(environment_name):
-        with token_environment(ADMIN_API_TOKEN='a' * 40):
+    def __check(environment_name, **token_values):
+        with token_environment(**token_values):
             with patch(
                 'api.management.commands.reset_database.settings'
             ) as settings:
                 settings.ENVIRONMENT = environment_name
-                with patch(
-                    'api.management.commands.reset_database.call_command'
-                ) as call:
-                    Command.make_token(2, True, 'ADMIN_API_TOKEN')
+                Command.check_supplied_tokens()
 
-        return call.call_args.kwargs
-
-    def test_a_supplied_key_is_used_locally(self):
-        self.assertEqual('a' * 40, self.__seed('Local')['token_key'])
+    def test_a_supplied_key_is_allowed_locally(self):
+        # Does not raise.
+        self.__check('Local', ADMIN_API_TOKEN='a' * 40)
 
     def test_a_supplied_key_is_refused_off_a_developer_machine(self):
         for environment_name in ('Development', 'Test', 'Production'):
             with self.subTest(environment=environment_name):
                 with self.assertRaises(CommandError):
-                    self.__seed(environment_name)
+                    self.__check(environment_name, ADMIN_API_TOKEN='a' * 40)
+
+    def test_the_user_token_alone_is_refused_before_any_reset(self):
+        # The case that motivated moving the check: a set USER_API_TOKEN
+        # must fail before recreate_db_structure, not after the admin
+        # token is already created. check_supplied_tokens runs first in
+        # handle() and raises here, so no reset happens.
+        with self.assertRaises(CommandError):
+            self.__check('Development', USER_API_TOKEN='b' * 40)
+
+    def test_no_supplied_token_is_allowed_off_a_developer_machine(self):
+        # The normal deployed case: neither variable set, nothing raised,
+        # tokens will be generated.
+        self.__check('Production')
+
+    def test_handle_checks_tokens_before_recreating_the_database(self):
+        # The regression this guards: validation must precede the
+        # destructive calls. With a forbidden token set, handle() raises
+        # and never calls recreate_db_structure.
+        with token_environment(ADMIN_API_TOKEN='a' * 40):
+            with patch(
+                'api.management.commands.reset_database.settings'
+            ) as settings:
+                settings.ENVIRONMENT = 'Development'
+                with patch(
+                    'api.management.commands.reset_database.call_command'
+                ) as call:
+                    with self.assertRaises(CommandError):
+                        Command().handle()
+        call.assert_not_called()
