@@ -1,7 +1,17 @@
 import os
 
-from django.core.management.base import BaseCommand
+from django.conf import settings
+from django.core.management.base import BaseCommand, CommandError
 from django.core.management import call_command
+
+# A supplied fixture token is honoured only on a developer's machine. The
+# variable names are plausible enough that a deployed environment could
+# acquire them from a shared env file or a CI secret, and that would seed
+# a known superuser key on a host reachable from the internet -- the
+# exposure OSDEV-3961 exists to close. Making the restriction a property
+# of the code rather than of today's configuration means a stray variable
+# is ignored instead of trusted.
+LOCAL_ENVIRONMENT = 'Local'
 
 
 class Command(BaseCommand):
@@ -35,6 +45,14 @@ class Command(BaseCommand):
             'no_echo_key': True,
         }
         token_key = os.environ.get(environment_variable)
+
+        if token_key and settings.ENVIRONMENT != LOCAL_ENVIRONMENT:
+            raise CommandError(
+                f'{environment_variable} is set, but fixture tokens may '
+                f'only be supplied locally (DJANGO_ENV is '
+                f'{settings.ENVIRONMENT}). Unset it: this environment '
+                'generates its tokens. See OSDEV-3961.'
+            )
 
         if token_key:
             options['token_key'] = token_key

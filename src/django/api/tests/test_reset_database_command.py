@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from unittest.mock import patch
 
 from api.management.commands.reset_database import Command
+from django.core.management.base import CommandError
 from django.test import SimpleTestCase
 
 
@@ -106,3 +107,38 @@ class ResetDatabaseTokenSeedingTest(SimpleTestCase):
              for seed in seeded],
             [(2, True), (3, False)]
         )
+
+
+class ResetDatabaseEnvironmentGuardTest(SimpleTestCase):
+    """A supplied key is honoured only on a developer's machine.
+
+    The variable names are plausible enough that a deployed environment
+    could acquire them from a shared env file or a CI secret, which would
+    seed a known superuser key on an internet-reachable host -- the
+    exposure OSDEV-3961 exists to close. The restriction is a property of
+    the code so that a stray variable fails the run rather than being
+    trusted.
+    """
+
+    @staticmethod
+    def __seed(environment_name):
+        with token_environment(ADMIN_API_TOKEN='a' * 40):
+            with patch(
+                'api.management.commands.reset_database.settings'
+            ) as settings:
+                settings.ENVIRONMENT = environment_name
+                with patch(
+                    'api.management.commands.reset_database.call_command'
+                ) as call:
+                    Command.make_token(2, True, 'ADMIN_API_TOKEN')
+
+        return call.call_args.kwargs
+
+    def test_a_supplied_key_is_used_locally(self):
+        self.assertEqual('a' * 40, self.__seed('Local')['token_key'])
+
+    def test_a_supplied_key_is_refused_off_a_developer_machine(self):
+        for environment_name in ('Development', 'Test', 'Production'):
+            with self.subTest(environment=environment_name):
+                with self.assertRaises(CommandError):
+                    self.__seed(environment_name)
