@@ -11,6 +11,20 @@ export const isPlainObject = candidate =>
 const hasOwn = (object, key) =>
     Object.prototype.hasOwnProperty.call(object, key);
 
+// Formats whose `<key>_text` companion property holds the link text;
+// the line-per-property renderer never shows such a companion on its
+// own (see shouldSkipProperty), so a default row set must not either.
+// Kept local to avoid an import cycle through the component registry.
+const LINK_FORMATS = ['uri', 'url'];
+
+const isLinkTextCompanion = (key, properties) => {
+    if (!key.endsWith('_text')) {
+        return false;
+    }
+    const baseSchema = properties[key.slice(0, -5)];
+    return LINK_FORMATS.includes(baseSchema?.format);
+};
+
 const uniqueBy = (items, getKey) => {
     const seen = new Set();
     return items.filter(item => {
@@ -76,7 +90,8 @@ const getColumnsFromRowSchemas = (rowKeys, properties) => {
  * A schema opts in with `"format": "table"` and may refine the table
  * through a `table` object:
  *   - `rows`: the property keys to show as rows (default: every
- *     property). Properties not listed render as they do today.
+ *     property except a link's `_text` companion). Properties not
+ *     listed render as they do today.
  *   - `columns`: the column headers, as strings or `{key, title}`
  *     objects. When absent, the columns come from the rows' nested
  *     property titles.
@@ -105,7 +120,9 @@ export const getTableConfig = schema => {
               ),
               key => key,
           )
-        : Object.keys(properties);
+        : Object.keys(properties).filter(
+              key => !isLinkTextCompanion(key, properties),
+          );
     if (!rowKeys.length) {
         return null;
     }
@@ -131,8 +148,12 @@ export const getTableConfig = schema => {
     return { rowKeys, columns, delimiter };
 };
 
-const formatCell = cell =>
-    cell === null || cell === undefined ? '' : String(cell);
+const formatCell = cell => {
+    if (cell === null || cell === undefined) {
+        return '';
+    }
+    return isPlainObject(cell) ? JSON.stringify(cell) : String(cell);
+};
 
 /**
  * The cells of one row, one per column, as strings. A missing cell is

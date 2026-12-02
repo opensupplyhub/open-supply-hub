@@ -83,6 +83,24 @@ describe('getTableConfig', () => {
         expect(filtered.rowKeys).toEqual(['days_above_35c']);
     });
 
+    it("leaves a link's _text companion out of the default rows", () => {
+        const config = getTableConfig({
+            format: 'table',
+            table: { columns: ['a'] },
+            properties: {
+                ...thresholdProperties,
+                maps_text: { type: 'string' },
+                note_text: { type: 'string' },
+            },
+        });
+        expect(config.rowKeys).toEqual([
+            'days_above_32c',
+            'days_above_35c',
+            'maps',
+            'note_text',
+        ]);
+    });
+
     it('derives columns from the nested row properties when none are listed', () => {
         const config = getTableConfig({
             format: 'table',
@@ -235,6 +253,12 @@ describe('getCellValues', () => {
     it('returns empty cells for a null or undefined row', () => {
         expect(getCellValues(null, scenarioColumns)).toEqual(['', '', '', '']);
         expect(getCellValues(undefined, scenarioColumns)).toEqual(['', '', '', '']);
+    });
+
+    it('serialises an object cell instead of printing [object Object]', () => {
+        expect(
+            getCellValues({ '1.5': { mid: 234 } }, scenarioColumns.slice(0, 1)),
+        ).toEqual(['{"mid":234}']);
     });
 
     it('puts a number in the first column', () => {

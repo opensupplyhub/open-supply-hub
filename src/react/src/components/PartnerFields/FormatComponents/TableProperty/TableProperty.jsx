@@ -32,11 +32,20 @@ const TableProperty = ({
             ? propertySchema.default
             : value[propertyKey];
     if (!isPlainObject(nestedValue)) {
+        // DefaultProperty falls back to the schema default when the
+        // value is empty (null, ""), and an object default is not
+        // renderable text, so hand it a schema without that default.
+        const fallbackSchemaProperties = isPlainObject(propertySchema.default)
+            ? {
+                  ...schemaProperties,
+                  [propertyKey]: { ...propertySchema, default: undefined },
+              }
+            : schemaProperties;
         return (
             <DefaultProperty
                 propertyKey={propertyKey}
                 value={value}
-                schemaProperties={schemaProperties}
+                schemaProperties={fallbackSchemaProperties}
             />
         );
     }
