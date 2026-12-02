@@ -171,7 +171,11 @@ export const getCellValues = (
         return columns.map(() => '');
     }
     if (isPlainObject(rowValue)) {
-        return columns.map(column => formatCell(rowValue[column.key]));
+        return columns.map(column =>
+            hasOwn(rowValue, column.key)
+                ? formatCell(rowValue[column.key])
+                : '',
+        );
     }
     if (Array.isArray(rowValue)) {
         return columns.map((column, index) => formatCell(rowValue[index]));

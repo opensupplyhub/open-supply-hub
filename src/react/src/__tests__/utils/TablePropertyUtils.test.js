@@ -246,6 +246,21 @@ describe('getCellValues', () => {
         ).toEqual(['234', '246', '', '274']);
     });
 
+    it('reads only own keys of an object row and keeps falsy own values', () => {
+        const columns = [
+            { key: 'constructor', title: 'C' },
+            { key: 'toString', title: 'T' },
+            { key: 'zero', title: 'Z' },
+            { key: 'off', title: 'O' },
+        ];
+        expect(getCellValues({ zero: 0, off: false }, columns)).toEqual([
+            '',
+            '',
+            '0',
+            'false',
+        ]);
+    });
+
     it('reads an array row by position', () => {
         expect(getCellValues([1, 2], scenarioColumns)).toEqual(['1', '2', '', '']);
     });
