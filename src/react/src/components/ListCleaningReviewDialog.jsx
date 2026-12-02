@@ -367,6 +367,10 @@ const WhatHappensNext = () => (
 
 const Done = ({ listID, summary, lastApplied, asUploaded, onContinue }) => {
     const flagged = summary.rows_flagged_unresolved || 0;
+    // Same condition as the list page: a submission that applied
+    // nothing (every fix declined, no automatic ones) has no fixed
+    // list to offer there either.
+    const downloadable = !asUploaded && !!summary.changes_applied;
     const removedNote = summary.rows_removed
         ? `, including ${plural(summary.rows_removed, 'row')} removed`
         : '';
@@ -404,14 +408,14 @@ const Done = ({ listID, summary, lastApplied, asUploaded, onContinue }) => {
                 <li>
                     No further changes can be made here. To see the status of
                     your list, go to your list page
-                    {asUploaded
-                        ? '.'
-                        : '; the download below stays available there.'}
+                    {downloadable
+                        ? '; the download below stays available there.'
+                        : '.'}
                 </li>
             </ul>
             <WhatHappensNext />
             <div style={styles.actions}>
-                {!asUploaded && <DownloadFixedList listID={listID} applied />}
+                {downloadable && <DownloadFixedList listID={listID} applied />}
                 <Button
                     variant="contained"
                     color="primary"

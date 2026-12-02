@@ -210,7 +210,9 @@ describe('ListCleaningReviewDialog', () => {
 
     test('after the server confirms, the done screen says what happens next', () => {
         renderDialog(
-            reviewData({ summary: { rows_removed: 1, rows_flagged_unresolved: 1 } }),
+            reviewData({
+                summary: { rows_removed: 1, rows_flagged_unresolved: 1, changes_applied: 2 },
+            }),
             { lastApplied: { applied: 2, reverted: 0 } },
         );
         expect(screen.getByText('Your list has been submitted for review')).toBeInTheDocument();
@@ -225,6 +227,19 @@ describe('ListCleaningReviewDialog', () => {
             screen.getByRole('button', { name: 'Download fixed list (CSV)' }),
         ).toHaveAttribute('href', '/api/facility-lists/42/cleaning/download/');
         expect(screen.getByRole('button', { name: /Go to my list/ })).toBeInTheDocument();
+    });
+
+    test('a submission that applied nothing offers no download', () => {
+        // every fix declined and no automatic ones: the list page shows
+        // no download for this list, so the done screen promises none
+        renderDialog(
+            reviewData({ summary: { rows_flagged_unresolved: 0, changes_applied: 0 } }),
+            { lastApplied: { applied: 0, reverted: 0 } },
+        );
+        expect(screen.getByText(/0 fixes were applied to your list/)).toBeInTheDocument();
+        expect(screen.queryByText('Download fixed list (CSV)')).toBeNull();
+        expect(screen.queryByText(/stays available there/)).toBeNull();
+        expect(screen.getByText(/go to your list page\.$/)).toBeInTheDocument();
     });
 
     test('a submission as uploaded offers no download', () => {
