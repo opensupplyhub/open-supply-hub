@@ -2599,42 +2599,31 @@ GroupTabs.propTypes = {
     onShowAuto: func,
 };
 
-const downloadTitle = (applied, closed) => {
-    if (applied) {
-        return 'Download your list with the applied changes, removed rows last';
-    }
-    if (closed) {
-        return (
-            'Download your list as it went to the moderator; rows the ' +
-            'automated checks could not read are tagged at the end'
-        );
-    }
-    return 'Apply your changes first; the download reflects the list as it stands';
-};
-
 /*
- * The list as it stands, as CSV (OSDEV-3934): offered on the review's
- * apply bar while the window is open, and, once the run has closed, on
- * the Done and Closed screens and on the list page, so the file with
- * the os_hub_cleaning tags stays reachable after the review is gone.
+ * The list as it stands, as CSV: offered on the review's apply bar while
+ * the window is open and, once changes have gone onto the list, on the
+ * Done and Closed screens and on the list page (OSDEV-3934), so the
+ * fixed file stays reachable after the review is gone. A list that went
+ * through as uploaded offers nothing: that file would repeat the upload.
  */
-export const DownloadFixedList = ({ listID, applied, closed }) => (
+export const DownloadFixedList = ({ listID, applied }) => (
     <Button
         size="small"
         variant="outlined"
         color="primary"
         href={makeFacilityListCleaningDownloadURL(listID)}
         download
-        title={downloadTitle(applied, closed)}
+        title={
+            applied
+                ? 'Download your list with the applied changes, removed rows last'
+                : 'Apply your changes first; the download reflects the list as it stands'
+        }
     >
-        Download {applied || closed ? 'fixed' : 'current'} list (CSV)
+        Download {applied ? 'fixed' : 'current'} list (CSV)
     </Button>
 );
-
-DownloadFixedList.defaultProps = { closed: false };
 
 DownloadFixedList.propTypes = {
     listID: number.isRequired,
     applied: bool.isRequired,
-    closed: bool,
 };

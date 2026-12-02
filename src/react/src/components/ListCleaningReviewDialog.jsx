@@ -403,17 +403,15 @@ const Done = ({ listID, summary, lastApplied, asUploaded, onContinue }) => {
                 )}
                 <li>
                     No further changes can be made here. To see the status of
-                    your list, go to your list page; the download below stays
-                    available there.
+                    your list, go to your list page
+                    {asUploaded
+                        ? '.'
+                        : '; the download below stays available there.'}
                 </li>
             </ul>
             <WhatHappensNext />
             <div style={styles.actions}>
-                <DownloadFixedList
-                    listID={listID}
-                    applied={!asUploaded}
-                    closed
-                />
+                {!asUploaded && <DownloadFixedList listID={listID} applied />}
                 <Button
                     variant="contained"
                     color="primary"
@@ -452,8 +450,8 @@ const closedText = (run, summary) => {
     )}${how}. No further changes are possible.`;
 };
 
-// Reopened after the window closed: nothing to decide any more, but
-// the list as it went to the moderator can still be downloaded.
+// Reopened after the window closed: nothing to decide any more, but a
+// list that took changes can still be downloaded as it went through.
 const Closed = ({ listID, run, summary, onContinue }) => (
     <div style={styles.centred}>
         <Typography style={styles.heading}>
@@ -463,11 +461,9 @@ const Closed = ({ listID, run, summary, onContinue }) => (
         </Typography>
         <Typography>{closedText(run, summary)}</Typography>
         <div style={styles.actions}>
-            <DownloadFixedList
-                listID={listID}
-                applied={!!summary?.changes_applied}
-                closed
-            />
+            {!!summary?.changes_applied && (
+                <DownloadFixedList listID={listID} applied />
+            )}
             <Button variant="contained" color="primary" onClick={onContinue}>
                 Go to my list
             </Button>

@@ -227,7 +227,7 @@ describe('ListCleaningReviewDialog', () => {
         expect(screen.getByRole('button', { name: /Go to my list/ })).toBeInTheDocument();
     });
 
-    test('a submission as uploaded offers the list as it went through', () => {
+    test('a submission as uploaded offers no download', () => {
         const { reduxStore } = renderDialog(reviewData());
         closeTour();
         fireEvent.click(screen.getByRole('button', { name: /Continue with no changes/ }));
@@ -250,11 +250,9 @@ describe('ListCleaningReviewDialog', () => {
             );
         });
         expect(screen.getByText(/It went exactly as uploaded/)).toBeInTheDocument();
-        // the closing warning briefly hides the rest of the page from
-        // the accessibility tree, so find the button by its text
-        const link = screen.getByText('Download fixed list (CSV)').closest('a');
-        expect(link).toHaveAttribute('href', '/api/facility-lists/42/cleaning/download/');
-        expect(link).toHaveAttribute('title', expect.stringMatching(/could not read are tagged/));
+        // nothing changed, so the upload itself is the file: no download
+        expect(screen.queryByText('Download fixed list (CSV)')).toBeNull();
+        expect(screen.getByText(/go to your list page\.$/)).toBeInTheDocument();
     });
 
     test('a closed window explains itself', () => {
@@ -267,9 +265,7 @@ describe('ListCleaningReviewDialog', () => {
         );
         expect(screen.getByText('The review window has closed')).toBeInTheDocument();
         expect(screen.getByText(/went to a human moderator exactly as uploaded/)).toBeInTheDocument();
-        const asUploaded = screen.getByRole('button', { name: 'Download fixed list (CSV)' });
-        expect(asUploaded).toHaveAttribute('href', '/api/facility-lists/42/cleaning/download/');
-        expect(asUploaded).toHaveAttribute('title', expect.stringMatching(/could not read are tagged/));
+        expect(screen.queryByRole('button', { name: /Download .* list \(CSV\)/ })).toBeNull();
         expect(screen.getByRole('button', { name: /Go to my list/ })).toBeInTheDocument();
         unmount();
         const lapsedWithChanges = renderDialog(
@@ -283,6 +279,9 @@ describe('ListCleaningReviewDialog', () => {
         expect(
             screen.getByText(/with the 2 changes you had decided by then/),
         ).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Download fixed list (CSV)' }),
+        ).toHaveAttribute('href', '/api/facility-lists/42/cleaning/download/');
         lapsedWithChanges.unmount();
         renderDialog(
             reviewData({
