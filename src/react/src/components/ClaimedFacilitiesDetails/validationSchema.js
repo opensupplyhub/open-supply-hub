@@ -6,6 +6,7 @@ import {
     isValidFacilityURL,
     isValidNumberOfWorkers,
     getNumberOfWorkersValidationError,
+    parseFemaleWorkersPercentage,
 } from '../../util/util';
 
 export const CLAIMED_TEXT_MAX_LENGTH = 200;
@@ -73,20 +74,14 @@ export const claimedFacilityDetailsBaseSchema = Yup.object().shape({
                 Array.from((value || '').trim()).length <=
                 CLAIMED_TEXT_MAX_LENGTH,
         ),
-    // The form holds what was typed as text and a stored value as a
-    // number, so both are checked as text. Plain digits only, the rule
-    // the server applies: validator's isInt would also let "+50" and
-    // "-0" through, which the server refuses.
+    // Checked by the function that also builds the save payload, so a
+    // value the form accepts is a value the form sends.
     facility_female_workers_percentage: Yup.mixed()
         .nullable()
         .test(
             'is-valid-percentage',
             FEMALE_WORKERS_PERCENTAGE_ERROR,
-            value =>
-                value === null ||
-                value === undefined ||
-                value === '' ||
-                (/^[0-9]{1,3}$/.test(String(value)) && Number(value) <= 100),
+            value => parseFemaleWorkersPercentage(value) !== undefined,
         ),
 });
 

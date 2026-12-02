@@ -94,6 +94,32 @@ describe('ClaimedFacilitiesDetails, saving', () => {
         expect(toast).not.toHaveBeenCalled();
     });
 
+    test.each([
+        [null, null],
+        ['', null],
+        [40, 40],
+        ['55 ', '55'],
+        ['40', '40'],
+    ])(
+        'a stored or typed percentage of %p is sent as %p',
+        async (held, sent) => {
+            apiRequest.get.mockResolvedValue({
+                data: {
+                    ...baseClaimData,
+                    facility_female_workers_percentage: held,
+                },
+            });
+            apiRequest.put.mockResolvedValue({ data: baseClaimData });
+            await renderPage();
+
+            save();
+
+            await waitFor(() => expect(apiRequest.put).toHaveBeenCalledTimes(1));
+            const [, payload] = apiRequest.put.mock.calls[0];
+            expect(payload.facility_female_workers_percentage).toBe(sent);
+        },
+    );
+
     test('a successful save shows the success toast once', async () => {
         apiRequest.put.mockResolvedValue({ data: baseClaimData });
         await renderPage();
