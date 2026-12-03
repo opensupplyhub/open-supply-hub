@@ -49,11 +49,47 @@ function setup_minio() {
   fi
 }
 
+function ensure_api_tokens() {
+  # The fixture users' API tokens used to be hardcoded, which published a
+  # working superuser token and seeded it onto every environment that runs
+  # this command (OSDEV-3961). Generate them per developer instead, and keep
+  # them in .env so the Django container and the integration tests agree.
+  local env_file=".env"
+
+  touch "$env_file"
+
+  for var in ADMIN_API_TOKEN USER_API_TOKEN; do
+    if grep -qE "^${var}=.+" "$env_file"; then
+      continue
+    fi
+
+    # 40 hexadecimal characters, matching Django REST Framework's key format.
+    local value
+    value="$(openssl rand -hex 20)"
+
+    if grep -qE "^${var}=" "$env_file"; then
+      sed -i.bak "s|^${var}=.*|${var}=${value}|" "$env_file"
+      rm -f "${env_file}.bak"
+    else
+      # A .env written before this change need not end in a newline, and a
+      # bare append would join the variable onto whatever the last line is.
+      if [ -s "$env_file" ] && [ -n "$(tail -c 1 "$env_file")" ]; then
+        echo >> "$env_file"
+      fi
+
+      echo "${var}=${value}" >> "$env_file"
+    fi
+
+    echo "Generated ${var} for this local stack and stored it in ${env_file}."
+  done
+}
+
 if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
     if [ "${1:-}" = "--help" ]; then
         usage
     else
         setup_minio
+        ensure_api_tokens
         ./scripts/manage reset_database
     fi
 fi

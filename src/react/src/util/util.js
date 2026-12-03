@@ -1461,6 +1461,23 @@ export const convertFeatureFlagsObjectToListOfActiveFlags = featureFlags =>
 export const checkWhetherUserHasDashboardAccess = user =>
     get(user, 'is_superuser', false);
 
+// The percentage of female workers on a claim, as the claimed-details
+// form validates it and sends it: null when the field is empty, a whole
+// number from 0 to 100 when it is valid, undefined when it is not. Plain
+// digits with any surrounding spaces ignored, the rule the endpoint
+// applies. The form's validation and its save payload both use this, so
+// the two cannot drift apart.
+export const parseFemaleWorkersPercentage = value => {
+    if (value === null || value === undefined || value === '') {
+        return null;
+    }
+    const text = String(value).trim();
+    if (!/^[0-9]{1,3}$/.test(text) || Number(text) > 100) {
+        return undefined;
+    }
+    return Number(text);
+};
+
 export const isValidNumberOfWorkers = value => {
     if (isEmpty(value)) {
         return true;
