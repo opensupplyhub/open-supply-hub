@@ -91,9 +91,13 @@ export const renderProperties = (
     schemaProperties,
     partnerConfigFields,
     gaSpotlightAnalytics,
+    excludedKeys = [],
 ) =>
     Object.keys(schemaProperties).reduce((acc, propertyKey) => {
-        if (shouldSkipProperty(propertyKey, schemaProperties)) {
+        if (
+            excludedKeys.includes(propertyKey) ||
+            shouldSkipProperty(propertyKey, schemaProperties)
+        ) {
             return acc;
         }
 

@@ -5,6 +5,8 @@ import {
     getSchemaProperties,
     renderProperties,
 } from './utils.jsx';
+import PartnerFieldTable from '../FormatComponents/TableProperty/PartnerFieldTable';
+import { getTableConfig } from '../FormatComponents/TableProperty/utils';
 
 const PartnerFieldSchemaValue = ({
     value,
@@ -18,14 +20,26 @@ const PartnerFieldSchemaValue = ({
 
     const schemaProperties = getSchemaProperties(jsonSchema);
 
+    // A schema marked `format: "table"` lays its listed rows out as a
+    // table first; every other property renders a line each as before.
+    const tableConfig = getTableConfig(jsonSchema);
+
     const renderedItems = renderProperties(
         value,
         schemaProperties,
         partnerConfigFields,
         gaSpotlightAnalytics,
+        tableConfig ? tableConfig.rowKeys : [],
     );
 
-    return <>{renderedItems}</>;
+    return (
+        <>
+            {tableConfig && (
+                <PartnerFieldTable jsonSchema={jsonSchema} value={value} />
+            )}
+            {renderedItems}
+        </>
+    );
 };
 
 PartnerFieldSchemaValue.propTypes = {
