@@ -65,7 +65,7 @@ IMPORTANT: Every PR body must follow the repository template at [pull_request_te
 4. `## Type of Change` — check every box that applies.
 5. `## Testing` — how the change was verified; screenshots or a recording for UI changes, requests/queries for backend changes.
 6. `## Known TODO Items` — deferred work, follow-up tickets, known limitations, or `None`.
-7. `## AI Prompt Log` — a summary of the prompts the author gave any AI tool for this work, or `No AI assistance used.` Required on every PR. When you are the AI that did the work, draft it from this session's prompts, then ask the user to check it and add prompts from other sessions. The repository is public: leave out credentials, customer data and personal info.
+7. `## AI Prompt Log` — a summary of the prompts the author gave any AI tool for this work, or `No AI assistance used.` Required on every PR. When you are the AI that did the work, draft it from this session's prompts using the format in the [standard prompt](https://opensupplyhub.atlassian.net/wiki/spaces/SD/pages/1595998209/Pull+Request+PR+Prompt+Log+Attachment), then ask the user to check it and add prompts from other sessions. The repository is public: leave out credentials, customer data and personal info.
 
 Do not invent, drop, or reorder sections. Leave a section as `N/A` only when it genuinely does not apply. Never check a checklist box on the user's behalf unless the work was actually verified — leave it unchecked and flag it instead.
 

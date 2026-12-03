@@ -110,8 +110,9 @@ N/A
   Summarize the prompts you gave any AI tool (Claude, Copilot, ChatGPT,
   etc.) for this work, so reviewers can give feedback on how the work was
   directed, not only on the code it produced.
-  How: before opening the PR, paste the team's standard AI Prompt Log
-  prompt into the session where you did the work. Check the result, add
+  How: before opening the PR, paste the standard prompt from
+  https://opensupplyhub.atlassian.net/wiki/spaces/SD/pages/1595998209/Pull+Request+PR+Prompt+Log+Attachment
+  into the session where you did the work. Check the result, add
   anything from other sessions, then paste it here or attach it as a file.
   This repository is public: remove any credentials, customer data, or
   personal info.
