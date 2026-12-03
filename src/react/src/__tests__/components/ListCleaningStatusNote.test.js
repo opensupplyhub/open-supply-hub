@@ -254,7 +254,7 @@ describe('ListCleaningStatusNote', () => {
         const link = screen.getByRole('button', { name: 'Download fixed list (CSV)' });
         expect(link).toHaveAttribute('href', DOWNLOAD_URL);
         expect(link).toHaveAttribute('download');
-        expect(link).toHaveAttribute('title', expect.stringMatching(/applied changes/));
+        expect(link).toHaveAttribute('title', expect.stringMatching(/as it went to the moderator/));
     });
 
     test('a submission as uploaded offers no download', () => {
@@ -283,6 +283,14 @@ describe('ListCleaningStatusNote', () => {
         renderNote(lapsed());
         expect(screen.getByText(/so the list went through as uploaded/)).toBeInTheDocument();
         noDownload();
+    });
+
+    test('rows the parser dropped at upload keep the download for a lapse nobody opened', () => {
+        renderNote(lapsed({ rows_duplicate: 2 }));
+        expect(screen.getByText(/so the list went through as uploaded/)).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Download fixed list (CSV)' }),
+        ).toHaveAttribute('href', DOWNLOAD_URL);
     });
 
     test('while the window is open the download lives in the review', () => {

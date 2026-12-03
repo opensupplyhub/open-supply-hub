@@ -221,6 +221,13 @@ def _summary(run, suggestions):
         # there are any, applied changes or not.
         'rows_unread': run.facility_list.source.facilitylistitem_set
         .filter(status=FacilityListItem.ERROR_PARSING).count(),
+        # Exact repeats the parser dropped at upload are tagged and moved
+        # to the end of the CSV too, whether or not a run applied
+        # anything (a window nobody opened applies nothing). Repeats the
+        # review removed share the status and changes_applied counts
+        # them as well; rows_removed below counts removal decisions.
+        'rows_duplicate': run.facility_list.source.facilitylistitem_set
+        .filter(status=FacilityListItem.DUPLICATE).count(),
         'rows_to_review': len({s.row_number for s in to_review}),
         'rows_pending_review': len(rows_where(to_review, pending)),
         # of those, rows with a problem that blocks approval versus

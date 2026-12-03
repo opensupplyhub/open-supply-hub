@@ -326,6 +326,21 @@ describe('ListCleaningReviewDialog', () => {
             screen.getByRole('button', { name: 'Download fixed list (CSV)' }),
         ).toHaveAttribute('href', '/api/facility-lists/42/cleaning/download/');
         lapsedWithUnreadRows.unmount();
+        // exact repeats the parser dropped at upload are tagged in the
+        // file too, so a lapse nobody opened still has something to show
+        const lapsedWithParserDuplicates = renderDialog(
+            reviewData({
+                window_open: false,
+                seconds_left: 0,
+                run: { closed_reason: 'lapsed', closed_at: '2026-11-09T11:00:00Z' },
+                summary: { changes_applied: 0, rows_duplicate: 1 },
+            }),
+        );
+        expect(screen.getByText(/exactly as uploaded/)).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Download fixed list (CSV)' }),
+        ).toHaveAttribute('href', '/api/facility-lists/42/cleaning/download/');
+        lapsedWithParserDuplicates.unmount();
         renderDialog(
             reviewData({
                 window_open: false,
@@ -337,7 +352,7 @@ describe('ListCleaningReviewDialog', () => {
         expect(screen.getByText(/with 3 changes\. No further changes/)).toBeInTheDocument();
         expect(
             screen.getByRole('button', { name: 'Download fixed list (CSV)' }),
-        ).toHaveAttribute('title', expect.stringMatching(/applied changes/));
+        ).toHaveAttribute('title', expect.stringMatching(/as it went to the moderator/));
     });
 
     test('a clean list goes straight to moderation', () => {
