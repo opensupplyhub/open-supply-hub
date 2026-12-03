@@ -865,7 +865,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pull-requests: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -878,73 +877,30 @@ jobs:
           python-version: '3.11'
       - name: Analyze cross-cutting platform dependencies
         id: check
-        # The script exits 1 on a high-severity migration indexation
-        # finding. Swallow it here so the comment still gets posted, then
-        # fail the job in the last step.
+        # The script exits 1 only on a high-severity migration indexation
+        # finding. `pipefail` is required so that exit code survives the pipe
+        # into tee -- the default GitHub shell is `bash -e` without pipefail,
+        # which would otherwise report tee's 0 and let the gate never fire.
+        # continue-on-error lets the job summary publish first; the last step
+        # then turns the run red.
         continue-on-error: true
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
+          set -o pipefail
           .claude/hooks/check-platform-dependencies.py \
               --ci \
               --base "origin/${BASE_REF}" \
-              --comment-file platform-dependency-comment.md \
               | tee platform-dependency-report.md
       - name: Publish the report to the job summary
+        # The full report -- including the soft keyword matches -- lives here,
+        # where a reviewer can open it on demand. It is deliberately not a PR
+        # comment: an advisory that posts on roughly half of all pull requests
+        # is wallpaper, and the fastest way to teach reviewers to ignore a
+        # check is to make it talk when it has nothing blocking to say. Only a
+        # high-severity migration finding is allowed to interrupt, and it does
+        # so by failing the job below.
         run: cat platform-dependency-report.md >> "$GITHUB_STEP_SUMMARY"
-      - name: Upsert the pull request comment
-        # Fork pull requests get a read-only GITHUB_TOKEN, so commenting
-        # would fail on contributions from outside the organization. The
-        # job summary above still carries the full report for those.
-        if: github.event.pull_request.head.repo.full_name == github.repository
-        # A GitHub API hiccup must not turn into a red check on a PR that
-        # passed. The report is in the job summary either way, and a job
-        # that goes red for reasons unrelated to the code is the fastest
-        # way to teach reviewers to ignore it.
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          marker='<!-- platform-dependency-check -->'
-
-          # One comment per pull request, edited in place. Appending a new
-          # checklist on every push is how a useful check becomes noise
-          # everyone scrolls past.
-          # --jq runs once per page under --paginate, so this can emit one
-          # id per page. Capture first, then take the first line: piping gh
-          # straight into head would SIGPIPE it and trip pipefail.
-          matches="$(gh api "repos/${REPO}/issues/${PR_NUMBER}/comments" \
-              --paginate \
-              --jq "[.[] | select(.body | startswith(\"${marker}\"))] | .[0].id // empty")"
-          comment_id="$(printf '%s\n' "$matches" | head -n 1)"
-
-          if [ -f platform-dependency-comment.md ]; then
-            body_file=platform-dependency-comment.md
-          elif [ -n "$comment_id" ]; then
-            # The PR used to trigger an area and no longer does. Leaving the
-            # old checklist up would describe a diff that no longer exists.
-            printf '%s\n## Platform dependency check\n\nNo platform dependency areas are triggered by the current diff.\n' \
-                "$marker" > platform-dependency-resolved.md
-            body_file=platform-dependency-resolved.md
-          else
-            echo "Nothing to comment on."
-            exit 0
-          fi
-
-          jq -Rs '{body: .}' "$body_file" > platform-dependency-payload.json
-
-          if [ -n "$comment_id" ]; then
-            gh api -X PATCH "repos/${REPO}/issues/comments/${comment_id}" \
-                --input platform-dependency-payload.json > /dev/null
-            echo "Updated comment ${comment_id}."
-          else
-            gh api -X POST "repos/${REPO}/issues/${PR_NUMBER}/comments" \
-                --input platform-dependency-payload.json > /dev/null
-            echo "Created a new comment."
-          fi
       - name: Fail on high-severity findings
         if: steps.check.outcome == 'failure'
         run: |
