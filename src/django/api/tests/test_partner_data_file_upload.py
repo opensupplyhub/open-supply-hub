@@ -166,11 +166,11 @@ class PartnerDataFileUploadTest(TestCase):
         )
 
     def test_column_letter_supports_multi_letter_columns(self):
-        self.assertEqual(GoogleSheetClient._column_letter(0), "A")
-        self.assertEqual(GoogleSheetClient._column_letter(25), "Z")
-        self.assertEqual(GoogleSheetClient._column_letter(26), "AA")
-        self.assertEqual(GoogleSheetClient._column_letter(27), "AB")
-        self.assertEqual(GoogleSheetClient._column_letter(701), "ZZ")
+        self.assertEqual(GoogleSheetClient.column_letter(0), "A")
+        self.assertEqual(GoogleSheetClient.column_letter(25), "Z")
+        self.assertEqual(GoogleSheetClient.column_letter(26), "AA")
+        self.assertEqual(GoogleSheetClient.column_letter(27), "AB")
+        self.assertEqual(GoogleSheetClient.column_letter(701), "ZZ")
 
     def test_load_workbook_uses_sheet_column_count_for_range(self):
         mock_service = Mock()
