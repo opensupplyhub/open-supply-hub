@@ -3,10 +3,8 @@ import mapValues from 'lodash/mapValues';
 import trim from 'lodash/trim';
 import isNull from 'lodash/isNull';
 import omit from 'lodash/omit';
-import isInteger from 'lodash/isInteger';
 import toString from 'lodash/toString';
 import get from 'lodash/get';
-import { isInt } from 'validator';
 import map from 'lodash/map';
 
 import apiRequest from '../util/apiRequest';
@@ -14,6 +12,7 @@ import apiRequest from '../util/apiRequest';
 import {
     logErrorAndDispatchFailure,
     makeGetOrUpdateApprovedFacilityClaimURL,
+    parseFemaleWorkersPercentage,
 } from '../util/util';
 import { ENABLE_CLAIM_NAME_ADDRESS_EDIT } from '../util/constants';
 
@@ -170,6 +169,21 @@ export function submitClaimedFacilityDetailsUpdate(
             fieldName => `${fieldName}_enabled`,
         );
 
+        // A valid percentage is sent as the form holds it, without any
+        // surrounding spaces; an empty one as null. The form disables
+        // Save for an invalid one. If one gets here anyway it is sent as
+        // it is, so the endpoint refuses it with a field error; sending
+        // it as empty would clear the field without a word.
+        const heldPercentage = data.facility_female_workers_percentage;
+        const femaleWorkersPercentage = (() => {
+            if (parseFemaleWorkersPercentage(heldPercentage) === null) {
+                return null;
+            }
+            return typeof heldPercentage === 'string'
+                ? heldPercentage.trim()
+                : heldPercentage;
+        })();
+
         const updateData = Object.assign(
             {},
             omit(data, [
@@ -185,11 +199,7 @@ export function submitClaimedFacilityDetailsUpdate(
             ]),
             {
                 facility_workers_count: data.facility_workers_count,
-                facility_female_workers_percentage:
-                    isInteger(data.facility_female_workers_percentage) ||
-                    isInt(data.facility_female_workers_percentage)
-                        ? data.facility_female_workers_percentage
-                        : null,
+                facility_female_workers_percentage: femaleWorkersPercentage,
                 parent_company_name: parentCompanyName,
                 opening_date: data.opening_date || null,
                 estimated_annual_throughput:
