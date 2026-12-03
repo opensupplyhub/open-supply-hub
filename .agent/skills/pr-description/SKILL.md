@@ -23,6 +23,15 @@ IMPORTANT: The PR body MUST follow the repository template at [`pull_request_tem
 Reproduce every section, in order, with the guidance HTML comments stripped out:
 
 ```markdown
+## Checklist
+
+### Implementation
+### Testing & Validation
+### Documentation & Communication
+### Final Review
+
+---
+
 ## Jira Ticket
 
 [OSDEV-123](https://opensupplyhub.atlassian.net/browse/OSDEV-123)
@@ -53,12 +62,9 @@ Reproduce every section, in order, with the guidance HTML comments stripped out:
 
 ---
 
-## Checklist
+## AI Prompt Log
 
-### Implementation
-### Testing & Validation
-### Documentation & Communication
-### Final Review
+<summary of the prompts given to AI tools for this work — or "No AI assistance used.">
 ```
 
 Rules:
@@ -69,6 +75,7 @@ Rules:
 - **Type of Change**: check all applicable boxes. This drives what reviewers look at, so be accurate — a UI change needs the UI box, a schema change needs the backend box.
 - **Testing**: list the scenarios actually covered (happy path, edge cases, regressions). Attach screenshots or a recording for UI changes; note the requests/queries run for backend changes.
 - **Known TODO Items**: write `None` rather than deleting the section.
+- **AI Prompt Log**: required on every PR. Summarize the prompts the user gave you (and any other AI tool they mention) for this work, in order, condensed to what each asked for; quote short prompts verbatim. Remove credentials, customer data, personal info, and internal IDs (the repo is public). Then ask the user to check it and add prompts from other sessions. Write `No AI assistance used.` only if the user says so.
 - **Checklist**: keep all four subsections and every item. Only check a box when the work was genuinely done and verified. Never check boxes on the author's behalf by assumption — leave them unchecked and tell the user which ones need their attention. Uncheck (or annotate) items that don't apply.
 
 Everything below applies to the **PR title** and the **Summary of Changes** section.
@@ -189,5 +196,6 @@ Before opening or updating the PR, confirm:
 - [ ] No leftover `N/A` placeholders except where the section truly does not apply.
 - [ ] The Jira link resolves and matches the branch's ticket.
 - [ ] Type of Change reflects what the diff actually touches.
+- [ ] The AI Prompt Log is filled in, scrubbed of credentials, customer data and personal info, and the user has been asked to add prompts from other sessions.
 - [ ] Checked checklist items are all genuinely true; unverified ones are left unchecked and raised with the user.
 - [ ] `doc/release/RELEASE-NOTES.md` has been updated on this branch (see AGENTS.md) — if not, prompt the user before opening the PR.

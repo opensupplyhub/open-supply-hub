@@ -59,12 +59,13 @@ docker compose exec django python manage.py test
 
 IMPORTANT: Every PR body must follow the repository template at [pull_request_template.md](pull_request_template.md). Read that file before drafting a PR description, and reproduce its sections in order with the guidance HTML comments removed:
 
-1. `## Jira Ticket` — link as `[OSDEV-123](https://opensupplyhub.atlassian.net/browse/OSDEV-123)`, derived from the branch name when possible.
-2. `## Summary of Changes` — what changed and why, including the root cause found and the approach taken.
-3. `## Type of Change` — check every box that applies.
-4. `## Testing` — how the change was verified; screenshots or a recording for UI changes, requests/queries for backend changes.
-5. `## Known TODO Items` — deferred work, follow-up tickets, known limitations, or `None`.
-6. `## Checklist` — keep the Implementation / Testing & Validation / Documentation & Communication / Final Review subsections.
+1. `## Checklist` — keep the Implementation / Testing & Validation / Documentation & Communication / Final Review subsections. It comes first so reviewers see its state at a glance.
+2. `## Jira Ticket` — link as `[OSDEV-123](https://opensupplyhub.atlassian.net/browse/OSDEV-123)`, derived from the branch name when possible.
+3. `## Summary of Changes` — what changed and why, including the root cause found and the approach taken.
+4. `## Type of Change` — check every box that applies.
+5. `## Testing` — how the change was verified; screenshots or a recording for UI changes, requests/queries for backend changes.
+6. `## Known TODO Items` — deferred work, follow-up tickets, known limitations, or `None`.
+7. `## AI Prompt Log` — a summary of the prompts the author gave any AI tool for this work, or `No AI assistance used.` Required on every PR. When you are the AI that did the work, draft it from this session's prompts, then ask the user to check it and add prompts from other sessions. The repository is public: leave out credentials, customer data and personal info.
 
 Do not invent, drop, or reorder sections. Leave a section as `N/A` only when it genuinely does not apply. Never check a checklist box on the user's behalf unless the work was actually verified — leave it unchecked and flag it instead.
 
