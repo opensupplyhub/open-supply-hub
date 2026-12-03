@@ -168,3 +168,26 @@ class ResetDatabaseEnvironmentGuardTest(SimpleTestCase):
                     with self.assertRaises(CommandError):
                         Command().handle()
         call.assert_not_called()
+
+    def test_a_malformed_local_key_is_refused_before_any_reset(self):
+        # A local key that is not 40 hex characters authenticates nothing.
+        # make_token would reject it, but only after the database had been
+        # torn down. The format is validated up front, in Local too, so the
+        # run fails before anything destructive happens.
+        with self.assertRaises(CommandError):
+            self.__check('Local', ADMIN_API_TOKEN='not-a-valid-key')
+
+    def test_a_malformed_local_key_stops_handle_before_recreating(self):
+        # The handle()-level counterpart: a malformed local token raises
+        # before recreate_db_structure, so the database is never recreated.
+        with token_environment(ADMIN_API_TOKEN='too-short'):
+            with patch(
+                'api.management.commands.reset_database.settings'
+            ) as settings:
+                settings.ENVIRONMENT = 'Local'
+                with patch(
+                    'api.management.commands.reset_database.call_command'
+                ) as call:
+                    with self.assertRaises(CommandError):
+                        Command().handle()
+        call.assert_not_called()
