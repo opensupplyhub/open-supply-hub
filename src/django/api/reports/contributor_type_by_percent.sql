@@ -1,6 +1,5 @@
 -- Count the total number of contributors which cumulate each month
 -- Count cumulative level of contributor type by % only for contributors that have active data.
--- Open Supply Hub staff accounts are excluded, except Union contributors.
 WITH base_query AS (
   SELECT
     min(to_char(s.created_at, 'YYYY-MM')) AS month,
@@ -14,10 +13,7 @@ WITH base_query AS (
     JOIN api_user u ON u.id = c.admin_id
   WHERE m.status NOT IN ('REJECTED', 'PENDING')
     AND u.email NOT LIKE '%openapparel.org%'
-    AND (
-      u.email NOT LIKE '%opensupplyhub.org%'
-      OR (u.email LIKE '%opensupplyhub.org%' AND c.contrib_type = 'Union')
-    )
+    AND u.email NOT LIKE '%opensupplyhub.org%'
   GROUP BY c.id, c.contrib_type
 ),
 monthly_counts AS (
@@ -30,7 +26,6 @@ monthly_counts AS (
     COUNT(*) FILTER (WHERE contrib_type = 'Multi-Stakeholder Initiative') AS "Multi-Stakeholder Initiative",
     COUNT(*) FILTER (WHERE contrib_type = 'Auditor / Certification Scheme / Service Provider') AS "Auditor / Certification Scheme / Service Provider",
     COUNT(*) FILTER (WHERE contrib_type = 'Academic / Researcher / Journalist / Student') AS "Academic / Researcher / Journalist / Student",
-    COUNT(*) FILTER (WHERE contrib_type = 'Union') AS "Union",
     COUNT(*) FILTER (WHERE contrib_type = 'Other') AS "Other"
   FROM base_query
   GROUP BY month
@@ -45,7 +40,6 @@ cumulative_counts AS (
     SUM("Multi-Stakeholder Initiative") OVER (ORDER BY month) AS "Multi-Stakeholder Initiative",
     SUM("Auditor / Certification Scheme / Service Provider") OVER (ORDER BY month) AS "Auditor / Certification Scheme / Service Provider",
     SUM("Academic / Researcher / Journalist / Student") OVER (ORDER BY month) AS "Academic / Researcher / Journalist / Student",
-    SUM("Union") OVER (ORDER BY month) AS "Union",
     SUM("Other") OVER (ORDER BY month) AS "Other"
   FROM monthly_counts
 )
@@ -58,7 +52,6 @@ SELECT
   add_percent_to_number(total_contributors, "Multi-Stakeholder Initiative") AS "Multi-Stakeholder Initiative",
   add_percent_to_number(total_contributors, "Auditor / Certification Scheme / Service Provider") AS "Auditor / Certification Scheme / Service Provider",
   add_percent_to_number(total_contributors, "Academic / Researcher / Journalist / Student") AS "Academic / Researcher / Journalist / Student",
-  add_percent_to_number(total_contributors, "Union") AS "Union",
   add_percent_to_number(total_contributors, "Other") AS "Other"
 FROM cumulative_counts
 ORDER BY month DESC;
