@@ -7,7 +7,7 @@ import { GA_LINK_PLACEMENT } from '../../../../util/analytics/gaCustomEvents';
 import FacilityDetailsItem from '../../../FacilityDetailsItem.jsx';
 import PartnerFieldSchemaValue from '../../../PartnerFields/PartnerFieldSchemaValue/PartnerFieldSchemaValue.jsx';
 import ContributorLink from './ContributorLink';
-import BetaChip from '../../../Shared/BetaChip/BetaChip';
+import BetaChipWithWhyBetaTooltip from '../WhyBetaTooltip/BetaChipWithWhyBetaTooltip';
 
 const renderPartnerFieldValue = (
     formatted,
@@ -144,7 +144,13 @@ export default function PartnerFieldItem({
         <FacilityDetailsItem
             {...topValue}
             label={resolvedLabel}
-            labelAdornment={beta ? <BetaChip /> : null}
+            labelAdornment={
+                beta ? (
+                    <BetaChipWithWhyBetaTooltip
+                        gaSpotlightContext={spotlightGaProfileBase}
+                    />
+                ) : null
+            }
             additionalContent={additionalContent}
             partnerConfigFields={partnerConfigFields}
             customDrawer

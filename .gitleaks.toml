@@ -26,11 +26,6 @@ id = "generic-api-key"
       # Django migration dependency tuples: ('api', '0144_some_migration')
       # match because 'api' is followed by a long token-like string.
       '''\(\s*'[a-z_]+',\s*'\d{4}_[a-zA-Z0-9_]+'\s*\)''',
-      # Development fixture API tokens created by `reset_database` and read
-      # by docker-compose.tests.yml. They only exist in local fixture
-      # databases and are deliberately committed.
-      '''1d18b962d6f976b0b7e8fcf9fcc39b56cf278051''',
-      '''4c2e09b7a3f81e6c9d723f0ebdac15a47f1cb3da''',
       # Placeholder AWS query credentials in test fixtures.
       '''AWSAccessKeyId=TEST''',
       # Filenames assigned to *_KEY variables (S3 object keys in fixtures).

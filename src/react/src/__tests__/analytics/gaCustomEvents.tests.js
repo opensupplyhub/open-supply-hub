@@ -248,7 +248,7 @@ describe('sendLocationPartnerBetaFeedbackLinkClick', () => {
     it('sends LOCATION_PARTNER_BETA_FEEDBACK_LINK_CLICK with expected payload', () => {
         sendLocationPartnerBetaFeedbackLinkClick({
             partnerGroup: 'Environment & Climate',
-            linkPlacement: GA_LINK_PLACEMENT.WHY_BETA_CARD,
+            linkPlacement: GA_LINK_PLACEMENT.BETA_CHIP_TOOLTIP,
             destinationUrl: 'mailto:support@example.org?subject=Beta',
             osId: 'os-1',
             partnerFieldName: 'Temperature & humidity',
@@ -260,7 +260,7 @@ describe('sendLocationPartnerBetaFeedbackLinkClick', () => {
             GA_EVENTS.LOCATION_PARTNER_BETA_FEEDBACK_LINK_CLICK,
             {
                 partner_group: 'Environment & Climate',
-                link_placement: 'why_beta_card',
+                link_placement: 'beta_chip_tooltip',
                 destination_url: 'mailto:support@example.org?subject=Beta',
                 destination_domain: '',
                 os_id: 'os-1',
@@ -275,7 +275,7 @@ describe('sendLocationPartnerBetaFeedbackLinkClick', () => {
 
         sendLocationPartnerBetaFeedbackLinkClick({
             partnerGroup: 'PG',
-            linkPlacement: GA_LINK_PLACEMENT.WHY_BETA_CARD,
+            linkPlacement: GA_LINK_PLACEMENT.BETA_CHIP_TOOLTIP,
             destinationUrl: 'mailto:support@example.org',
             osId: 'os-1',
             partnerFieldName: 'x',

@@ -851,6 +851,17 @@ class ClaimAIDecisionTest(ClaimStatusFieldsTestBase):
         )
 
     @override_switch('claim_a_facility', active=True)
+    def test_other_whitespace_after_the_review_block_is_not_read(self):
+        self.login(self.bot)
+
+        response = self.post('note', {
+            'note': automated_review_note() + '\u00a0',
+        })
+
+        self.assertEqual(status.HTTP_200_OK, response.status_code)
+        self.assert_no_ai_decision()
+
+    @override_switch('claim_a_facility', active=True)
     def test_automation_note_without_review_block_records_nothing(self):
         self.login(self.bot)
 
