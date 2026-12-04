@@ -55,7 +55,7 @@ Use the Atlassian connector of the user running this skill (their own account, s
 
 6. **Report** the page link and remind the user of the "For the engineer to complete" boxes on the page.
 
-If the Atlassian connector isn't available, do steps 1–3, then give the user the page content and title so they can create it by hand under their developer page, and tell them to put the link in the PR. Never paste the log into the PR instead.
+If the Atlassian connector isn't available, do steps 1–3 without it: ask the user for their developer name instead of calling `atlassianUserInfo`, and skip the `getJiraIssue` check (link the ticket id found in the branch or PR title as usual, or write `No Jira ticket` if there is none). Then give the user the page title and content so they can create it by hand under their developer page ("Prompt Logs — <their name>", creating it under PR Prompt Logs if it's missing), and ask them to put the link in the PR's `## AI Prompt Log` section. Never paste the log into the PR instead.
 
 If the user did not use AI for this work, skip Confluence: the PR's section is `No AI assistance used.`
 
