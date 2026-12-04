@@ -28,7 +28,7 @@ from django.db import migrations
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('api', '0284_zone_set_last_upload_sha256'),
+        ('api', '0292_split_composite_sectors'),
     ]
 
     operations = [
