@@ -120,6 +120,29 @@ class SplitCompositeSectorsTest(TestCase):
         self.run_migration()
         self.assertEqual([truncated], self.sector_of(item))
 
+    def test_leaves_a_duplicate_alone_when_nothing_splits(self):
+        # The split builds the new array with DISTINCT, which dedupes the
+        # whole array and not just the parts of a value it split. On a row
+        # where the only composite fails the guard, that dedupe was the
+        # sole difference, so the row was rewritten and its updated_at
+        # bumped for a change this migration does not promise -- queueing
+        # a reindex for a row nothing was split on. Raised by CodeRabbit
+        # on PR #1490.
+        truncated = 'Apparel,Textiles,Manufactu'
+        item = self.make_item([truncated, 'Textiles', 'Textiles'])
+        self.run_migration()
+        self.assertEqual(
+            sorted([truncated, 'Textiles', 'Textiles']),
+            self.sector_of(item),
+        )
+
+    def test_dedupes_against_an_existing_element_when_it_does_split(self):
+        # The flip side: once a real split happens, collapsing the
+        # duplicate it introduces is the intended behavior.
+        item = self.make_item(['Apparel,Textiles', 'Textiles'])
+        self.run_migration()
+        self.assertEqual(['Apparel', 'Textiles'], self.sector_of(item))
+
     def test_preserves_whitespace_on_an_element_it_does_not_split(self):
         # An unsplit element is contributor text the migration promises
         # not to touch, so it must survive verbatim -- including the

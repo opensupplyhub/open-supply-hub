@@ -59,9 +59,24 @@ WITH rewritten AS (
                  ) AS part
         )::varchar[] AS new_sector
     FROM {table} AS source
+    -- At least one element must actually be splittable, not merely
+    -- contain a comma. The DISTINCT above dedupes the whole array, so a
+    -- row whose only composite fails the guard
+    -- (["Apparel,Textiles,Manufactu", "Textiles", "Textiles"]) would
+    -- otherwise be rewritten to drop the repeated element -- a change
+    -- this migration does not promise and that bumps updated_at,
+    -- reindexing a row nothing was split on. Mirrors the CASE guard.
     WHERE EXISTS (
         SELECT 1 FROM unnest(source.sector) AS element
         WHERE position(',' IN element) > 0
+          AND NOT EXISTS (
+              SELECT 1
+              FROM unnest(string_to_array(element, ',')) AS candidate
+              WHERE NOT EXISTS (
+                  SELECT 1 FROM api_sector s
+                  WHERE s.name = btrim(candidate)
+              )
+          )
     )
 )
 UPDATE {table} AS target
