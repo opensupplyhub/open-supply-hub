@@ -319,6 +319,8 @@ data "template_file" "app_dd" {
     topic_dedup_basic_name           = var.topic_dedup_basic_name
     security_protocol                = var.security_protocol
     dedupe_hub_live                  = var.dedupe_hub_live
+    similarity_scoring_enabled       = var.similarity_scoring_enabled
+    similarity_decision_enabled      = var.similarity_decision_enabled
     dedupe_hub_name                  = var.dedupe_hub_name
     dedupe_hub_version               = var.dedupe_hub_version
     instance_source                  = var.instance_source
