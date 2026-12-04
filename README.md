@@ -297,6 +297,17 @@ be available on their page, or you can visit http://localhost:6543/?embed=1&cont
 | `backfill_facility_index` | Batch-update selected `FacilityIndex` fields after an `index_*()` SQL change. Update `facility_index_backfill/specs.py` when `FacilityIndex` changes. See [facility_index_backfill](src/django/api/facility_index_backfill/README.md). |
 | `devhealthcheck.sh`    | Simulate application load balancer health checks in development                                        |
 | `postfacilitiescsv.py` | POST the rows of a CSV containing facility information to the facilities API                           |
+| `facility_dedupe_evaluation` | Offline evaluation of facility matching (dedupe) models. See [Facility dedupe evaluation](#facility-dedupe-evaluation). |
+
+### Facility dedupe evaluation
+
+To check whether a new facility matching model is better than production's
+before it ships, use the offline evaluation harness in dedupe-hub:
+[src/dedupe-hub/api/facility_dedupe_evaluation](src/dedupe-hub/api/facility_dedupe_evaluation/README.md).
+It compares a candidate model with production's current matching on labeled
+pairs, over seeded splits, and writes a report broken down by region and
+moderation outcome. It runs in the `api-app` container; its README has the
+quick start, and links to how to add a new model or a new dataset.
 
 ## Agents
 
