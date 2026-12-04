@@ -218,4 +218,48 @@ describe('PartnerFieldItem component', () => {
             expect(within(drawer).queryByText(/Beta/)).toBeNull();
         });
     });
+
+    test('renders a table-marked schema value as a table', () => {
+        renderWithProviders(
+            <PartnerFieldItem
+                field={defaultField}
+                facilityData={makeFacilityData([
+                    makeValue({
+                        value: {
+                            days_above_32c: '234 | 246',
+                            note: 'Average days per year.',
+                        },
+                        json_schema: {
+                            type: 'object',
+                            format: 'table',
+                            table: {
+                                rows: ['days_above_32c'],
+                                columns: ['1.5°C', '2°C'],
+                            },
+                            properties: {
+                                days_above_32c: {
+                                    type: 'string',
+                                    title: 'Days above 32°C',
+                                },
+                                note: { type: 'string' },
+                            },
+                        },
+                    }),
+                ])}
+            />,
+        );
+
+        const table = screen.getByRole('table');
+        expect(
+            within(table)
+                .getAllByRole('columnheader')
+                .map(header => header.textContent),
+        ).toEqual(['1.5°C', '2°C']);
+        expect(
+            within(screen.getByRole('rowheader', { name: 'Days above 32°C' }).closest('tr'))
+                .getAllByRole('cell')
+                .map(cell => cell.textContent),
+        ).toEqual(['234', '246']);
+        expect(screen.getByText('Average days per year.')).toBeInTheDocument();
+    });
 });
