@@ -183,6 +183,57 @@ def read_migration_text(relative_path: str) -> str:
     return run_git(["show", f"HEAD:{relative_path}"])
 
 
+# A whole ALTER TABLE action list in which EVERY comma-separated action
+# changes stored parameters. PostgreSQL allows several actions in one
+# statement, so matching a leading ``SET (`` is not enough: in
+# ``SET (fillfactor = 50), ADD COLUMN x integer`` the ADD COLUMN is the part
+# that matters. Anchored at both ends, so anything the pattern cannot account
+# for leaves the statement a write signal.
+#
+# ``SET SCHEMA``, ``SET LOGGED``, ``SET TABLESPACE`` and
+# ``ALTER COLUMN ... SET`` have no parenthesised parameter list and so do not
+# match, which is intended: they rewrite the table or move it.
+STORAGE_PARAMETER_ACTIONS = re.compile(
+    r"""
+    \s*(?:SET|RESET)\s*\([^()]*\)        # the first action
+    (?:\s*,\s*(?:SET|RESET)\s*\([^()]*\))*  # any further actions, all storage
+    \s*$
+    """,
+    re.IGNORECASE | re.VERBOSE,
+)
+
+
+def sql_text_fragments(content: str, tree: ast.AST | None) -> list[str]:
+    """Return the SQL-bearing strings of a migration, one fragment each.
+
+    Reading string constants off the parse tree rather than scanning the raw
+    file means Python has already joined implicitly concatenated literals, so
+    SQL split across source lines arrives as one fragment and a statement
+    never runs past the end of its own literal. Without a parse tree the raw
+    text is the only fragment, which keeps the caller conservative.
+    """
+    if tree is None:
+        return [content]
+    return [
+        node.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+    ]
+
+
+def alter_table_has_write_signal(fragments: list[str], table: str) -> bool:
+    """Return True when any ALTER TABLE on the table does more than tune it."""
+    pattern = rf"ALTER\s+TABLE\s+(?:ONLY\s+)?{re.escape(table)}\b"
+    for fragment in fragments:
+        for match in re.finditer(pattern, fragment, re.IGNORECASE):
+            # The action list runs to the end of the statement, or to the end
+            # of the fragment when the SQL carries no trailing semicolon.
+            actions = fragment[match.end():].split(";", 1)[0]
+            if not STORAGE_PARAMETER_ACTIONS.fullmatch(actions):
+                return True
+    return False
+
+
 def table_has_write_signal(content: str, table: str, models: list[str]) -> bool:
     """Return True only when the migration physically writes to the table.
 
@@ -191,12 +242,28 @@ def table_has_write_signal(content: str, table: str, models: list[str]) -> bool:
     be flagged. Write signals are, purely by static text matching:
 
     - raw SQL DML/DDL against the physical table
-      (``ALTER TABLE`` / ``UPDATE`` / ``INSERT INTO`` / ``DELETE FROM``);
+      (``ALTER TABLE`` / ``UPDATE`` / ``INSERT INTO`` / ``DELETE FROM``),
+      except an ``ALTER TABLE`` whose every action is a storage-parameter
+      ``SET (...)`` / ``RESET (...)`` (fillfactor, autovacuum thresholds).
+      That writes ``pg_class.reloptions`` alone: no row is rewritten, so the
+      row-level INSERT/UPDATE trigger cannot fire. Dropping and recreating
+      that trigger around such a statement would make it worse, because
+      ``DROP TRIGGER`` takes an ACCESS EXCLUSIVE lock and would escalate a
+      non-blocking maintenance statement into a full table lock. A statement
+      that mixes a storage action with any other action, such as
+      ``SET (fillfactor = 50), ADD COLUMN x integer``, stays a write;
     - Django operations that add, remove, or rename a physical column;
     - a data migration (``RunPython``) that references the model.
     """
+    try:
+        tree = ast.parse(content)
+    except SyntaxError:
+        tree = None
+
+    if alter_table_has_write_signal(sql_text_fragments(content, tree), table):
+        return True
+
     sql_signals = (
-        rf"ALTER\s+TABLE\s+(?:ONLY\s+)?{re.escape(table)}\b",
         rf"UPDATE\s+{re.escape(table)}\b",
         rf"INSERT\s+INTO\s+{re.escape(table)}\b",
         rf"DELETE\s+FROM\s+{re.escape(table)}\b",
@@ -205,9 +272,7 @@ def table_has_write_signal(content: str, table: str, models: list[str]) -> bool:
         if re.search(pattern, content, re.IGNORECASE):
             return True
 
-    try:
-        tree = ast.parse(content)
-    except SyntaxError:
+    if tree is None:
         return False
 
     model_names = {model.casefold() for model in models}
