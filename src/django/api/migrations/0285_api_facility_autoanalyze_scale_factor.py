@@ -17,7 +17,10 @@
 #    alone could never trip it.
 #
 # Both statements take only a SHARE UPDATE EXCLUSIVE lock, which does not
-# block reads or writes.
+# block reads or writes. They can still wait behind an autovacuum ANALYZE
+# holding that same lock on api_facility, so the 5 s `lock_timeout` of 0284
+# is set first: the migration fails fast and is retried rather than stalling
+# the deploy.
 
 from django.db import migrations
 
@@ -29,6 +32,10 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        migrations.RunSQL(
+            sql="SET LOCAL lock_timeout = '5s';",
+            reverse_sql=migrations.RunSQL.noop,
+        ),
         migrations.RunSQL(
             sql=(
                 'ALTER TABLE api_facility SET ('
