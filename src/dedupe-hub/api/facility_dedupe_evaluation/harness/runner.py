@@ -1,6 +1,5 @@
 """
-Runs legacy (when the dataset has legacy confidence), baseline and candidate
-on every seed.
+Runs the baseline and the candidate on every seed.
 
 For each seed and each matcher the runner builds a fresh instance, checks its
 features, fits it on that seed's train and val partitions only, scores that
@@ -16,13 +15,9 @@ from typing import Any, Dict, Optional, Sequence
 
 import numpy as np
 
-from facility_dedupe_evaluation.harness.dataset import (
-    CONFIDENCE_PROVIDED,
-    Dataset,
-)
+from facility_dedupe_evaluation.harness.dataset import Dataset
 from facility_dedupe_evaluation.harness.matcher import (
     MatcherError,
-    check_features,
     load_matcher,
 )
 from facility_dedupe_evaluation.harness.metrics import (
@@ -40,10 +35,9 @@ from facility_dedupe_evaluation.harness.splits import (
 logger = logging.getLogger(__name__)
 
 DEFAULT_SEEDS = (20261, 20262, 20263)
-ROLES = ('legacy', 'baseline', 'candidate')
+ROLES = ('baseline', 'candidate')
 
 _MATCHERS = 'facility_dedupe_evaluation.matchers'
-LEGACY_SPEC = f'{_MATCHERS}.legacy.matcher:LegacyMatcher'
 BASELINE_SPEC = f'{_MATCHERS}.gazetteer.matcher:GazetteerMatcher'
 BASELINE_CONFIG_PATH = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -68,18 +62,12 @@ class MatcherSpec:
     config: Dict[str, Any] = field(default_factory=dict)
 
 
-def default_legacy() -> MatcherSpec:
-    return MatcherSpec(LEGACY_SPEC, {})
-
-
 def default_baseline() -> MatcherSpec:
     return MatcherSpec(BASELINE_SPEC, load_config_file(BASELINE_CONFIG_PATH))
 
 
-def _run_matcher(spec: MatcherSpec, seed: int, train, val, test, regions,
-                 legacy_band: bool):
+def _run_matcher(spec: MatcherSpec, seed: int, train, val, test, regions):
     matcher = load_matcher(spec.spec, spec.config)
-    check_features(matcher)
     if hasattr(matcher, 'set_seed'):
         matcher.set_seed(seed)
     matcher.fit(train, val)
@@ -91,7 +79,7 @@ def _run_matcher(spec: MatcherSpec, seed: int, train, val, test, regions,
             f'{len(test)} pairs')
     score_metrics = getattr(matcher, 'score_metrics', True)
     slices = {}
-    for name, mask in slice_masks(test, regions, legacy_band).items():
+    for name, mask in slice_masks(test, regions).items():
         slices[name] = evaluate_slice(scores[mask], test.labels[mask], thr,
                                       score_metrics=score_metrics)
     info = {
@@ -109,25 +97,21 @@ def _run_matcher(spec: MatcherSpec, seed: int, train, val, test, regions,
 
 def evaluate(dataset: Dataset, candidate: MatcherSpec,
              baseline: Optional[MatcherSpec] = None,
-             legacy: Optional[MatcherSpec] = None,
              seeds: Sequence[int] = DEFAULT_SEEDS,
              ratios: Sequence[float] = DEFAULT_RATIOS) -> Dict[str, Any]:
-    has_legacy = dataset.legacy_confidence_source == CONFIDENCE_PROVIDED
-    roles = ROLES if has_legacy else tuple(r for r in ROLES if r != 'legacy')
+    roles = ROLES
     specs = {
-        'legacy': legacy or default_legacy(),
         'baseline': baseline or default_baseline(),
         'candidate': candidate,
     }
-    specs = {role: specs[role] for role in roles}
-    # Check every matcher's features before anything is trained, so a leak
-    # fails the run immediately. Each seed still builds and checks its own
-    # fresh instance below.
+    # Build every matcher once before anything is trained, so a bad spec or
+    # config fails the run immediately. Each seed builds its own fresh
+    # instance below.
     for spec in specs.values():
-        check_features(load_matcher(spec.spec, spec.config))
+        load_matcher(spec.spec, spec.config)
 
     pairs = dataset.pairs
-    regions = top_countries(pairs)
+    regions = top_countries(pairs, n=None)  # every country, largest first
     splits = make_splits(pairs, seeds, ratios)
 
     matchers = {role: {'spec': s.spec, 'config': s.config,
@@ -142,7 +126,7 @@ def evaluate(dataset: Dataset, candidate: MatcherSpec,
             'train': len(train), 'val': len(val), 'test': len(test)}}
         for role in roles:
             info, result = _run_matcher(specs[role], seed, train, val, test,
-                                        regions, has_legacy)
+                                        regions)
             matchers[role].update(info)
             seed_result[role] = result
         per_seed[seed] = seed_result
@@ -155,7 +139,6 @@ def evaluate(dataset: Dataset, candidate: MatcherSpec,
             'rejected': int(len(labels) - labels.sum()),
             'merge_rows': int(pairs.is_merge.sum()),
             'facility_key_source': dataset.facility_key_source,
-            'legacy_confidence_source': dataset.legacy_confidence_source,
         },
         'roles': list(roles),
         'seeds': list(seeds),

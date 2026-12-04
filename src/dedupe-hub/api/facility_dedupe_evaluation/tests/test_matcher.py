@@ -2,34 +2,24 @@ import unittest
 
 import numpy as np
 
-from facility_dedupe_evaluation.harness.dataset import Dataset
 from facility_dedupe_evaluation.harness.matcher import (
-    ConfidenceLeakError,
     MatcherError,
     Thresholds,
-    check_features,
     derive_thresholds,
     load_matcher,
 )
-from facility_dedupe_evaluation.harness.runner import (
-    MatcherSpec,
-    evaluate,
-)
-from facility_dedupe_evaluation.tests.fixtures import make_pairs
-
 _HERE = 'facility_dedupe_evaluation.tests.test_matcher'
 
 
-class LeakyMatcher:
-    """Lists the legacy confidence as a feature; must never be trained."""
-    name = 'leaky'
-    fitted = False
+class ConfiguredMatcher:
+    """Takes its features from the config, to show the config arrives."""
+    name = 'configured'
 
     def __init__(self, config):
-        self.feature_names = config.get('features', ['name', 'confidence'])
+        self.feature_names = config.get('features', [])
 
     def fit(self, train, val):
-        LeakyMatcher.fitted = True
+        pass
 
     def score(self, pairs):
         return np.zeros(len(pairs))
@@ -43,32 +33,10 @@ class NotAMatcher:
         pass
 
 
-class TestConfidenceGuard(unittest.TestCase):
-
-    def test_feature_named_confidence_fails(self):
-        for features in (['confidence'], ['legacy_confidence'],
-                         ['name', 'Confidence_bucket']):
-            with self.assertRaises(ConfidenceLeakError):
-                check_features(LeakyMatcher({'features': features}))
-
-    def test_clean_features_pass(self):
-        check_features(LeakyMatcher({'features': ['name', 'address']}))
-
-    def test_evaluation_fails_before_training(self):
-        LeakyMatcher.fitted = False
-        dataset = Dataset(make_pairs(n_facilities=40), 'provided', 'provided')
-        with self.assertRaisesRegex(ConfidenceLeakError, 'never be a model'):
-            evaluate(dataset, MatcherSpec(f'{_HERE}:LeakyMatcher', {}),
-                     baseline=MatcherSpec(f'{_HERE}:LeakyMatcher',
-                                          {'features': ['name']}),
-                     seeds=[1])
-        self.assertFalse(LeakyMatcher.fitted)
-
-
 class TestLoader(unittest.TestCase):
 
     def test_loads_and_passes_config(self):
-        m = load_matcher(f'{_HERE}:LeakyMatcher', {'features': ['x']})
+        m = load_matcher(f'{_HERE}:ConfiguredMatcher', {'features': ['x']})
         self.assertEqual(m.feature_names, ['x'])
 
     def test_bad_specs_fail(self):

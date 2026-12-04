@@ -1,18 +1,18 @@
 """
-Reads the `pairs_geo` export: one row per moderated match, with the legacy
-confidence and both sides' name, address, country and coordinates.
+Reads the `pairs_geo` export: one row per moderated match, with both
+sides' name, address, country and coordinates.
 
 Source columns -> canonical fields:
     match_id                     -> pair_id
     status (CONFIRMED/REJECTED)  -> label
-    confidence                   -> legacy_confidence
     item_name, item_address      -> item_name, item_address (raw)
     item_country, item_lat/lng   -> item_country, item_lat/lng
     fac_name, fac_address        -> fac_name, fac_address
     fac_country, fac_lat/lng     -> fac_country, fac_lat/lng
 
 Not used: item_clean_name and item_clean_address (matchers clean the raw
-values themselves, the way production does).
+values themselves, the way production does), and confidence (the score
+production gave the pair, which the harness cannot reproduce).
 
 The export has no facility IDs and no merge rows, so facility_id is left
 empty and the dataset loader derives the grouping key (see
@@ -34,7 +34,6 @@ def read(path: str) -> Iterator[Pair]:
         yield Pair(
             pair_id=text(row['match_id']),
             label=label(row['status']),
-            legacy_confidence=optional_float(row['confidence']),
             is_merge=False,
             facility_id=None,
             item_name=text(row['item_name']),

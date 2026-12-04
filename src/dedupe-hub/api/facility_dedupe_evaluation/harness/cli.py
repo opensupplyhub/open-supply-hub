@@ -81,8 +81,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog='python -m facility_dedupe_evaluation',
         description='Evaluate a facility dedupe matcher against the '
-                    'Gazetteer baseline (and legacy, when the dataset has '
-                    'legacy confidence) on seeded, facility-grouped '
+                    'Gazetteer baseline on seeded, facility-grouped '
                     'splits.')
     parser.add_argument('--dataset', required=True,
                         help='path to the labeled pairs file')

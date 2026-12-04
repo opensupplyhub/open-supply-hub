@@ -28,7 +28,7 @@ matcher.score(test)                # -> numpy array, one P(match) per test pair
 | Member | Rules |
 |---|---|
 | `name: str` | Shown in the report. |
-| `feature_names: list[str]` | What the model looks at. Checked before any training: a name containing `confidence` fails the run. |
+| `feature_names: list[str]` | What the model looks at. Shown in the report. |
 | `fit(train, val)` | Learn from `train`; use `val` for anything tuned, such as thresholds. Never look at test data: you are not given it. |
 | `score(pairs)` | One float per pair, in the order of `pairs`. Higher means more likely the same facility. `NaN` means "no score" and is treated as a new facility. |
 | `thresholds()` | `auto`: a score at or above it is auto-matched. `candidate_floor`: a score above it (and below `auto`) goes to review. |
@@ -40,11 +40,8 @@ Clean text inside the matcher; adapters pass raw values through.
 
 ### Rules
 
-- **Never use `legacy_confidence`.** It is the score being compared against.
-  Only the legacy matcher reads it, and it is marked `reference_scorer =
-  True` to say so. Do not set that flag on a model.
 - **Derive thresholds from `val`**, not fixed numbers, unless the matcher
-  describes a fixed production rule (as legacy does). Use
+  describes a fixed production rule (as the Gazetteer baseline does). Use
   `harness.matcher.derive_thresholds(scores, labels, policy)` with a policy
   in your config:
 
@@ -108,7 +105,6 @@ Two things the Gazetteer code handles that a new matcher may also meet:
 
 | Matcher | Use |
 |---|---|
-| `legacy/` | Production's decisions: legacy confidence and production thresholds. Run when the dataset has legacy confidence. |
 | `gazetteer/` | The baseline: the production model and thresholds. The example above. |
 | `gazetteer_retrained/` | Challenger: the production model retrained on each seed's data. |
 | `precomputed/` | A model that cannot run in the harness (another language, an external service). Reads scores or decisions per `(seed, pair_id)` from a CSV; see its docstring. Reports mark it "not checked by harness", because the harness cannot see how it was trained or what it used. Prefer a real matcher. |

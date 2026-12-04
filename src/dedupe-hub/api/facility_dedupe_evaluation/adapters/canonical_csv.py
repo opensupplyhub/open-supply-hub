@@ -21,7 +21,6 @@ def read(path: str) -> Iterator[Pair]:
         yield Pair(
             pair_id=text(row['pair_id']),
             label=label(row['label']),
-            legacy_confidence=optional_float(row.get('legacy_confidence')),
             is_merge=flag(row.get('is_merge')),
             facility_id=optional_text(row.get('facility_id')),
             merged_facility_id=optional_text(row.get('merged_facility_id')),

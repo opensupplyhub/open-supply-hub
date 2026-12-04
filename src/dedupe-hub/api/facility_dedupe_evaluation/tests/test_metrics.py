@@ -16,12 +16,8 @@ from facility_dedupe_evaluation.harness.metrics import (
     evaluate_slice,
 )
 from facility_dedupe_evaluation.harness.slices import (
-    MERGE,
     REGION_PREFIX,
     slice_masks,
-)
-from facility_dedupe_evaluation.matchers.legacy.matcher import (
-    LegacyMatcher,
 )
 from facility_dedupe_evaluation.tests.fixtures import make_pairs
 
@@ -46,7 +42,7 @@ class TestOutcomes(unittest.TestCase):
         rng = np.random.default_rng(0)
         scores = rng.random(len(pairs))
         scores[::17] = np.nan
-        regions = ['MX', 'US', 'BD']
+        regions = sorted(set(pairs.countries))
         for name, mask in slice_masks(pairs, regions).items():
             result = evaluate_slice(scores[mask], pairs.labels[mask], THR)
             self.assertEqual(sum(result['outcomes'].values()), result['n'],
@@ -55,25 +51,11 @@ class TestOutcomes(unittest.TestCase):
             review = result['needs_review_by_label']
             self.assertEqual(review['confirmed'] + review['rejected'],
                              result['outcomes'][NEEDS_REVIEW])
-        # Regions (top ones + OTHER) partition the pairs.
+        # One region per country: together they partition the pairs.
         region_total = sum(
             int(m.sum()) for n, m in slice_masks(pairs, regions).items()
             if n.startswith(REGION_PREFIX))
         self.assertEqual(region_total, len(pairs))
-
-
-class TestLegacyMergeRows(unittest.TestCase):
-
-    def test_merge_rows_are_legacy_duplicates(self):
-        pairs = make_pairs(n_facilities=30, merges=4)
-        legacy = LegacyMatcher({})
-        scores = legacy.score(pairs)
-        mask = slice_masks(pairs, [])[MERGE]
-        result = evaluate_slice(scores[mask], pairs.labels[mask],
-                                legacy.thresholds())
-        self.assertEqual(result['n'], 4)
-        self.assertEqual(result['outcomes'][DUPLICATE], 4)
-        self.assertEqual(result['metrics']['auto_recall'], 0.0)
 
 
 class TestMetrics(unittest.TestCase):

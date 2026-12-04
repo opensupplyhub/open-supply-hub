@@ -12,7 +12,7 @@ greedily to whichever partition is furthest below its target share of the
 group's strata. The same pairs and seed always give the same split.
 """
 from collections import Counter, defaultdict
-from typing import Dict, List, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -25,9 +25,10 @@ OTHER = 'OTHER'
 Split = Tuple[PairSet, PairSet, PairSet]
 
 
-def top_countries(pairs: PairSet, n: int = TOP_COUNTRIES) -> List[str]:
-    """The n most frequent item countries, ties broken by code so the
-    result never depends on input order."""
+def top_countries(pairs: PairSet,
+                  n: Optional[int] = TOP_COUNTRIES) -> List[str]:
+    """The n most frequent item countries (all of them when n is None),
+    ties broken by code so the result never depends on input order."""
     counts = Counter(pairs.countries.tolist())
     ranked = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
     return [country for country, _ in ranked[:n]]

@@ -32,7 +32,6 @@ Put the column mapping in the adapter's docstring, as `pairs_geo.py` does.
 |---|---|---|
 | `pair_id` | yes | Unique per pair. |
 | `label` | yes | `1` CONFIRMED (same facility), `0` REJECTED. Pending or unlabeled pairs do not belong in an evaluation dataset; drop them or fail. |
-| `legacy_confidence` | see below | Production's Gazetteer confidence for the pair, in [0, 1]. None for merge rows (legacy never proposed the match). |
 | `is_merge` | yes | True when the pair records two facilities that were merged. |
 | `facility_id` | see below | The canonical side: `api_facility.id` (an OS ID). |
 | `merged_facility_id` | merge rows | The facility merged into `facility_id`. |
@@ -43,8 +42,8 @@ Put the column mapping in the adapter's docstring, as `pairs_geo.py` does.
 | `fac_country` | yes | Upper-case ISO-2 code. |
 | `item_lat`, `item_lng`, `fac_lat`, `fac_lng` | no | Coordinates, when the source has them. |
 
-The loader validates every pair (labels, country codes, confidence range,
-unique IDs, merge-row consistency) and fails on the first problem.
+The loader validates every pair (labels, country codes, unique IDs,
+merge-row consistency) and fails on the first problem.
 
 ## Facility IDs
 
@@ -60,27 +59,14 @@ it trained on. Give every pair a `facility_id` whenever the source has one.
 - **Merge rows** need real IDs for both facilities (`facility_id` and
   `merged_facility_id`); the loader fails without them.
 
-## Legacy confidence
-
-The legacy matcher scores each pair with its `legacy_confidence`, and the
-legacy band slice is defined by it. Merge rows never have one. For every
-other pair:
-
-- **All have one**: legacy and the band slice use it.
-- **None has one**: a normal case, since legacy is a nice-to-have. The run
-  skips legacy and the band slice. The report says the confidence was
-  absent.
-- **Some have one**: the loader fails. Legacy would count the pairs without
-  one as missed and look worse than it is. Fill them all or none.
-
 ## Worked example: `pairs_geo.py`
 
 The `pairs_geo` export has one row per moderated match: `match_id`, `status`
 (CONFIRMED/REJECTED), `confidence`, and the item's and facility's name,
 address, country and coordinates. It has no facility IDs and no merge rows.
 
-The adapter maps `match_id` to `pair_id`, `status` to `label`, `confidence`
-to `legacy_confidence`, and the item and facility columns to their canonical
-fields, using the raw name and address (the export's pre-cleaned columns are
-ignored). It leaves `facility_id` empty, so the loader derives the key. An
+The adapter maps `match_id` to `pair_id`, `status` to `label`, and the item
+and facility columns to their canonical fields, using the raw name and
+address. It ignores the export's pre-cleaned columns and its `confidence`
+(the score production gave the pair, which the harness cannot reproduce). It leaves `facility_id` empty, so the loader derives the key. An
 unknown status fails the load.

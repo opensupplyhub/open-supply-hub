@@ -15,10 +15,6 @@ except ImportError:  # pragma: no cover
 from facility_dedupe_evaluation.harness.schema import PairSet
 
 
-class ConfidenceLeakError(ValueError):
-    """A learned matcher would see the legacy confidence as a feature."""
-
-
 class MatcherError(ValueError):
     """A matcher could not be loaded or broke the contract."""
 
@@ -51,20 +47,6 @@ class Matcher(Protocol):
 
     def thresholds(self) -> Thresholds:
         ...
-
-
-def check_features(matcher: Any) -> None:
-    """Fail before training if a learned matcher uses the legacy
-    confidence. Reference scorers (the legacy matcher) are exempt: scoring
-    with confidence is what they are for."""
-    if getattr(matcher, 'reference_scorer', False):
-        return
-    leaked = [f for f in matcher.feature_names if 'confidence' in f.lower()]
-    if leaked:
-        raise ConfidenceLeakError(
-            f'Matcher {matcher.name!r} lists {leaked} as features. The legacy '
-            'confidence is the score being compared against and must never '
-            'be a model feature.')
 
 
 def load_matcher(spec: str, config: Optional[Dict[str, Any]] = None):

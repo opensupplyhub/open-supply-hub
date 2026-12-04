@@ -4,8 +4,8 @@ language, an external service). It reads what that model produced instead
 of training anything.
 
 The harness cannot check such a model for leakage (it may have trained on a
-seed's test facilities) or for features (it may have used the legacy
-confidence), so every report marks it "not checked by harness".
+seed's test facilities) or for what it used as features, so every report
+marks it "not checked by harness".
 
 Config:
     {

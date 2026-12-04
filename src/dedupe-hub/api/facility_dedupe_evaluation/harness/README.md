@@ -52,21 +52,15 @@ The command prints the paths of the three files it writes.
      for both facilities);
    - none has one and there are no merge rows: derive the key from the
      facility's name, address and country. The report says which was used.
-   It also checks the legacy confidence on the non-merge pairs (merge rows
-   never have one): every pair has one, or none does. A mix fails, because
-   legacy would count the pairs without one as missed. Legacy is optional:
-   when the confidence is absent, legacy and the legacy band slice are
-   skipped. The report says whether it was provided or absent.
 2. **Split** (`splits.py`). For each seed, 70/15/15 train/val/test, grouped by
    facility (a merge row joins its two facilities into one group) and
    stratified by label and country. The same data and seed always give the
    same split.
-3. **Check, fit, score** (`runner.py`). Every matcher's features are checked
-   before anything is trained: a learned matcher that lists the legacy
-   `confidence` as a feature fails the run. Then, for each seed and each of
-   legacy (if run), baseline and candidate, a fresh instance is fit on that
-   seed's train and val pairs, derives its thresholds, and scores that seed's
-   test pairs.
+3. **Fit and score** (`runner.py`). Every matcher is built once before
+   anything is trained, so a bad spec or config fails the run at once. Then,
+   for each seed and each of baseline and candidate, a fresh instance is fit
+   on that seed's train and val pairs, derives its thresholds, and scores
+   that seed's test pairs.
 4. **Measure** (`metrics.py`, `slices.py`) every slice of the test pairs.
 5. **Report** (`report.py`).
 
@@ -75,9 +69,7 @@ The command prints the paths of the three files it writes.
 | Slice | Pairs |
 |---|---|
 | `overall` | all test pairs |
-| `legacy_band_0.5_0.9` | legacy confidence between 0.5 and 0.9, inclusive (merge rows have none). Only when the dataset has legacy confidence. |
-| `region:XX` | one per top-10 item country in the whole dataset, so every seed has the same regions |
-| `region:OTHER` | every other country |
+| `region:XX` | one per item country in the whole dataset, largest first, so every seed has the same regions (a country with no test pairs in a seed is n/a there) |
 | `merge_rows` | pairs where two facilities were merged |
 
 ## Metrics and outcomes
@@ -86,13 +78,18 @@ Decisions: a score at or above `auto` is auto-matched; a score above
 `candidate_floor` (and below `auto`) goes to review; anything else, including
 no score, becomes a new facility.
 
-| Metric | Meaning |
-|---|---|
-| `auto_precision` | share of auto-matches that are CONFIRMED |
-| `auto_recall` | share of CONFIRMED pairs auto-matched |
-| `candidate_recall` | share of CONFIRMED pairs auto-matched or sent to review |
-| `mcc` | Matthews correlation of the auto-match decision |
-| `pr_auc` | average precision of the scores (n/a for decision-only matchers) |
+| Metric | Meaning | Label in `report.html` / `report.md` |
+|---|---|---|
+| `auto_precision` | share of auto-matches that are CONFIRMED | Correct share of auto-matches |
+| `auto_recall` | share of CONFIRMED pairs auto-matched | True matches auto-matched |
+| `candidate_recall` | share of CONFIRMED pairs auto-matched or sent to review | True matches caught |
+| `mcc` | Matthews correlation of the auto-match decision | not shown; `report.json` only |
+| `pr_auc` | average precision of the scores (n/a for decision-only matchers) | Score ranking quality |
+
+`report.html` and `report.md` describe every metric in moderation terms
+(correct and incorrect matches, duplicates) instead of precision and
+recall. `report.json` and the
+code use the metric names above.
 
 Each pair gets exactly one moderation outcome, and the counts add up to the
 slice size:
@@ -112,7 +109,8 @@ auto-matched, an empty slice) is `n/a`.
 
 | File | Contents |
 |---|---|
-| `report.md` | Dataset summary, matchers (spec, config hash, features), thresholds per seed, and per slice every metric and outcome count per seed with mean ± sample standard deviation. |
+| `report.html` | The report as a standalone web page (no scripts, nothing loaded from elsewhere): dataset summary, matchers (spec, config hash, features), thresholds, how to read the results, and per slice a measures table and an outcomes table with one row per matcher and one column per measure or outcome. Every value is the mean ± sample standard deviation across seeds; a collapsed "Per seed" section under each table shows each seed's values. Regions are cards shown side by side; a "Choose regions" dropdown picks which ones, and the three largest start selected. |
+| `report.md` | The same document in Markdown, with the per-seed sections shown in place. |
 | `report.json` | The same numbers, machine-readable, plus a `summary` of means and spreads. Has no timestamp, so repeated runs on the same data and config produce identical files. |
 | `config.json` | What reproduces the run: seeds, ratios, facility-key source, full matcher configs and SHA-256 hashes, thresholds derived per seed, and when it ran. |
 

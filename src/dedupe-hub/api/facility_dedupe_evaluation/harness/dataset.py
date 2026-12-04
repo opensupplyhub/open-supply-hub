@@ -10,16 +10,6 @@ Facility-key rules (the report records which one applied):
    facilities, and the derived key can only name the canonical one.
 4. No pair has one and there are no merge rows: derive the key from the
    facility side's name, address and country ("derived").
-
-Legacy-confidence rules (the report records which one applied). Merge rows
-never have a legacy confidence; these rules are about the other pairs:
-1. Every non-merge pair has one: legacy and the band slice use it
-   ("provided").
-2. Some have one and some don't: fail. Legacy would count the pairs without
-   one as missed, and the band slice would silently drop them, so legacy
-   would look worse than it is.
-3. None has one: the dataset loads ("absent"). Legacy is an optional
-   comparison: without it the run skips legacy and the legacy band slice.
 """
 import hashlib
 import logging
@@ -37,9 +27,6 @@ logger = logging.getLogger(__name__)
 KEY_PROVIDED = 'provided'
 KEY_DERIVED = 'derived (sha1 of facility name, address, country)'
 
-CONFIDENCE_PROVIDED = 'provided'
-CONFIDENCE_ABSENT = 'absent'
-
 Adapter = Callable[[str], Iterable[Pair]]
 
 
@@ -47,7 +34,6 @@ Adapter = Callable[[str], Iterable[Pair]]
 class Dataset:
     pairs: PairSet
     facility_key_source: str
-    legacy_confidence_source: str
 
 
 def _norm(value: str) -> str:
@@ -83,26 +69,10 @@ def resolve_facility_keys(pairs: Iterable[Pair]):
         KEY_DERIVED
 
 
-def legacy_confidence_source(pairs: Iterable[Pair]) -> str:
-    plain = [p for p in pairs if not p.is_merge]
-    with_conf = sum(1 for p in plain if p.legacy_confidence is not None)
-    if with_conf == len(plain):
-        return CONFIDENCE_PROVIDED
-    if with_conf:
-        raise SchemaError(
-            f'{with_conf} of {len(plain)} non-merge pairs have a '
-            'legacy_confidence. Either every non-merge pair needs one or '
-            'none may have one; legacy would count the rest as missed.')
-    logger.info('No legacy_confidence in the dataset: legacy and the legacy '
-                'band slice are skipped.')
-    return CONFIDENCE_ABSENT
-
-
 def load_dataset(path: str, adapter: Adapter) -> Dataset:
     pairs, key_source = resolve_facility_keys(adapter(path))
     if not pairs:
         raise SchemaError(f'{path}: no pairs')
     pair_set = PairSet(pairs)
     pair_set.validate()
-    return Dataset(pairs=pair_set, facility_key_source=key_source,
-                   legacy_confidence_source=legacy_confidence_source(pairs))
+    return Dataset(pairs=pair_set, facility_key_source=key_source)

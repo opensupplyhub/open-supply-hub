@@ -3,8 +3,12 @@ import tempfile
 import unittest
 
 from facility_dedupe_evaluation.harness.report import (
+    METRIC_TEXT,
+    OUTCOME_TEXT,
     mean_spread,
+    render_html,
     render_markdown,
+    slice_label,
     summarize,
     write_report,
 )
@@ -55,9 +59,33 @@ class TestReport(unittest.TestCase):
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
-    def test_writes_three_files(self):
+    def test_writes_four_files(self):
         self.assertEqual(sorted(self.paths),
-                         ['config.json', 'report.json', 'report.md'])
+                         ['config.json', 'report.html', 'report.json',
+                          'report.md'])
+
+    def test_json_keeps_every_metric(self):
+        report = json.loads(self.text['report.json'])
+        overall = report['summary']['candidate']['overall']['metrics']
+        self.assertIn('mcc', overall)
+
+    def test_html_is_a_standalone_page_with_the_same_numbers(self):
+        page = self.text['report.html']
+        self.assertTrue(page.startswith('<!DOCTYPE html>'))
+        self.assertTrue(page.rstrip().endswith('</html>'))
+        self.assertNotIn('<script', page)
+        self.assertNotIn('http', page)  # nothing loaded from elsewhere
+        for seed in (1, 2, 3):
+            self.assertIn(f'<th>seed {seed}</th>', page)
+
+    def test_html_escapes_text(self):
+        results = dict(self.results)
+        results['matchers'] = {
+            role: dict(m, name='<b>&') for role, m in
+            self.results['matchers'].items()}
+        page = render_html(results, 'now')
+        self.assertIn('&lt;b&gt;&amp;', page)
+        self.assertNotIn('<b>&', page)
 
     def test_no_pair_text_or_ids_reach_any_file(self):
         for name, text in self.text.items():
@@ -70,28 +98,23 @@ class TestReport(unittest.TestCase):
         for seed in (1, 2, 3):
             self.assertIn(f'seed {seed}', md)
         self.assertIn('±', md)
-        for role in ('legacy', 'baseline', 'candidate'):
-            self.assertIn(f'| {role} | auto_precision |', md)
-            self.assertIn(f'| {role} | duplicate |', md)
+        # One row per matcher, one column per measure or outcome.
+        metrics = ' | '.join(label for label, _ in METRIC_TEXT.values())
+        self.assertIn(f'| matcher | {metrics} |', md)
+        self.assertIn(f'| matcher | seed | {metrics} |', md)
+        for label, _ in OUTCOME_TEXT.values():
+            self.assertIn(f' {label} |', md.split('Outcomes:')[1])
+        for role in ('baseline', 'candidate'):
+            self.assertIn(f'\n| {role} | ', md)
+            self.assertIn(f'\n| {role} | 1 | ', md)
 
     def test_json_has_summary_and_string_seed_keys(self):
         report = json.loads(self.text['report.json'])
         self.assertEqual(sorted(report['per_seed']), ['1', '2', '3'])
         overall = report['summary']['candidate']['overall']
-        self.assertEqual(overall['metrics']['auto_precision']['n'], 3)
+        self.assertEqual(
+            overall['metrics']['auto_precision']['n'], 3)
         self.assertIn('duplicate', overall['outcomes'])
-
-    def test_without_legacy_confidence_the_report_says_so(self):
-        results = evaluate(make_dataset(legacy_confidence=False,
-                                        n_facilities=40, merges=4),
-                           MatcherSpec(_RECORDING),
-                           baseline=MatcherSpec(_RECORDING), seeds=[1, 2])
-        md = render_markdown(results, 'now')
-        self.assertIn('Legacy confidence: absent; legacy and the legacy '
-                      'band slice were skipped', md)
-        self.assertNotIn('| legacy |', md)
-        self.assertNotIn('### legacy_band_0.5_0.9', md)
-        self.assertNotIn('legacy', summarize(results))
 
     def test_config_records_what_reproduces_the_run(self):
         config = json.loads(self.text['config.json'])
@@ -107,8 +130,10 @@ class TestReport(unittest.TestCase):
     def test_every_slice_has_a_section(self):
         md = render_markdown(self.results, 'now')
         slices = summarize(self.results)['candidate']
-        for name in slices:
-            self.assertIn(f'### {name}\n', md)
+        labels = {slice_label(name) for name in slices}
+        self.assertEqual(len(labels), len(slices))  # no two share a title
+        for label in labels:
+            self.assertIn(f'### {label}\n', md)
 
 
 if __name__ == '__main__':

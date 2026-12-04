@@ -8,7 +8,6 @@ facility, named by `merged_facility_id`.
 
 See ../adapters/README.md for how a source file is mapped into this schema.
 """
-import math
 import re
 from dataclasses import dataclass, replace
 from typing import Iterable, List, Optional, Sequence
@@ -29,9 +28,6 @@ class SchemaError(ValueError):
 class Pair:
     pair_id: str
     label: int
-    # The legacy Gazetteer confidence for this pair. None when legacy never
-    # scored it (merge rows). Only the legacy matcher may read it.
-    legacy_confidence: Optional[float]
     is_merge: bool
     # Canonical side: `api_facility.id` (an OS ID). None until the dataset
     # loader resolves it (see dataset.py) when a source has no IDs.
@@ -65,11 +61,6 @@ def validate_pair(pair: Pair) -> None:
         if not _COUNTRY.match(getattr(pair, field) or ''):
             raise SchemaError(
                 f'{where}: {field} must be an upper-case ISO-2 code')
-    if pair.legacy_confidence is not None and not (
-            0.0 <= pair.legacy_confidence <= 1.0):
-        raise SchemaError(f'{where}: legacy_confidence must be in [0, 1]')
-    if pair.is_merge and pair.legacy_confidence is not None:
-        raise SchemaError(f'{where}: merge rows have no legacy_confidence')
     if not pair.is_merge and pair.merged_facility_id is not None:
         raise SchemaError(
             f'{where}: merged_facility_id is only for merge rows')
@@ -82,10 +73,6 @@ class PairSet:
     def __init__(self, pairs: Iterable[Pair]):
         self._pairs: List[Pair] = list(pairs)
         self.labels = np.array([p.label for p in self._pairs], dtype=int)
-        self.legacy_confidence = np.array(
-            [math.nan if p.legacy_confidence is None else p.legacy_confidence
-             for p in self._pairs],
-            dtype=float)
         self.is_merge = np.array([p.is_merge for p in self._pairs],
                                  dtype=bool)
         self.countries = np.array([p.item_country for p in self._pairs],

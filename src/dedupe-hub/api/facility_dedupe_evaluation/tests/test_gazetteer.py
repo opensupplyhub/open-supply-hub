@@ -6,7 +6,6 @@ import numpy as np
 from facility_dedupe_evaluation.harness.matcher import (
     MatcherError,
     Thresholds,
-    check_features,
 )
 from facility_dedupe_evaluation.harness.runner import (
     default_baseline,
@@ -66,7 +65,6 @@ class TestProductionGazetteer(_GazetteerCase):
         matcher = GazetteerMatcher(self.config)
         self.assertEqual(matcher.feature_names,
                          ['country', 'name', 'address'])
-        check_features(matcher)
 
     def test_trains_on_the_production_training_file(self):
         pairs, labels = read_training_file(PRODUCTION_TRAINING_FILE)
@@ -109,7 +107,7 @@ class TestProductionGazetteer(_GazetteerCase):
     def test_bad_config_fails(self):
         with self.assertRaises(MatcherError):
             GazetteerMatcher({'thresholds': 'production',
-                              'fields': [{'field': 'confidence',
+                              'fields': [{'field': 'phone',
                                           'type': 'Price'}]})
         with self.assertRaises(MatcherError):
             GazetteerMatcher({})

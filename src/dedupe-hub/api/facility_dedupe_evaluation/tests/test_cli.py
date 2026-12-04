@@ -43,10 +43,9 @@ class TestCli(unittest.TestCase):
             report = json.load(f)
         for seed in ('1', '2', '3'):
             per_seed = report['per_seed'][seed]
-            for role in ('legacy', 'baseline', 'candidate'):
+            for role in ('baseline', 'candidate'):
                 slices = per_seed[role]['slices']
                 self.assertIn('overall', slices)
-                self.assertIn('legacy_band_0.5_0.9', slices)
                 self.assertIn('merge_rows', slices)
                 self.assertTrue(any(k.startswith('region:') for k in slices))
                 self.assertEqual(slices['merge_rows']['n'], 0)

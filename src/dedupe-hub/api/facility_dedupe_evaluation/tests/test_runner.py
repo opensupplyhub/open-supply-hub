@@ -104,7 +104,7 @@ class TestRunner(unittest.TestCase):
 
     def test_thresholds_recorded_per_seed(self):
         for seed in SEEDS:
-            for role in ('legacy', 'baseline', 'candidate'):
+            for role in ('baseline', 'candidate'):
                 self.assertIn('auto',
                               self.results['per_seed'][seed][role]
                               ['thresholds'])
@@ -113,8 +113,9 @@ class TestRunner(unittest.TestCase):
         slices = self.results['per_seed'][SEEDS[0]]['candidate']['slices']
         self.assertIn('overall', slices)
         self.assertIn('merge_rows', slices)
-        self.assertIn('legacy_band_0.5_0.9', slices)
-        self.assertIn('region:OTHER', slices)
+        for country in set(self.dataset.pairs.countries):
+            self.assertIn(f'region:{country}', slices)
+        self.assertNotIn('region:OTHER', slices)
         self.assertEqual(self.results['dataset']['merge_rows'], 8)
 
     def test_score_length_is_checked(self):
@@ -125,26 +126,19 @@ class TestRunner(unittest.TestCase):
                      seeds=[1])
 
 
-class TestWithoutLegacyConfidence(unittest.TestCase):
+class TestBaselineAndCandidate(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        dataset = make_dataset(legacy_confidence=False, n_facilities=300,
-                               merges=60)
+        dataset = make_dataset(n_facilities=300, merges=60)
         cls.results = evaluate(
             dataset, MatcherSpec(f'{_HERE}:PerfectMatcher'),
             baseline=MatcherSpec(f'{_HERE}:HalfMatcher'), seeds=SEEDS)
 
-    def test_legacy_is_not_run(self):
+    def test_only_baseline_and_candidate_run(self):
         self.assertEqual(self.results['roles'], ['baseline', 'candidate'])
-        self.assertNotIn('legacy', self.results['matchers'])
-        for seed in SEEDS:
-            self.assertNotIn('legacy', self.results['per_seed'][seed])
-
-    def test_band_slice_is_not_defined(self):
-        slices = self.results['per_seed'][SEEDS[0]]['candidate']['slices']
-        self.assertNotIn('legacy_band_0.5_0.9', slices)
-        self.assertIn('merge_rows', slices)
+        self.assertEqual(sorted(self.results['matchers']),
+                         ['baseline', 'candidate'])
 
     def test_candidate_and_baseline_are_measured_on_every_slice(self):
         for seed in SEEDS:
