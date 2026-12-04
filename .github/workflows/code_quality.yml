@@ -31,6 +31,7 @@ jobs:
       ops_scripts: ${{ steps.filter.outputs.ops_scripts == 'true' || steps.filter.outputs.critical == 'true' }}
       django_models: ${{ steps.filter.outputs.django_models == 'true' || steps.filter.outputs.critical == 'true' }}
       django_migrations: ${{ steps.filter.outputs.django_migrations == 'true' || steps.filter.outputs.critical == 'true' }}
+      claude_hooks: ${{ steps.filter.outputs.claude_hooks == 'true' || steps.filter.outputs.critical == 'true' }}
     steps:
       - name: Filter changed paths
         uses: dorny/paths-filter@v4
@@ -107,6 +108,8 @@ jobs:
               - 'src/django/**'
             django_migrations:
               - 'src/django/*/migrations/**'
+            claude_hooks:
+              - '.claude/hooks/**'
 
       - name: Path filter results
         env:
@@ -736,6 +739,30 @@ jobs:
         # workflows carry info-level quoting findings that would drown
         # the syntax/expression/action-version checks this job is for.
         run: docker run --rm -v "${PWD}:/repo" -w /repo rhysd/actionlint:1.7.8 -color -shellcheck=
+
+  run-claude-hook-tests:
+    # The hooks in .claude/hooks gate every pull request, and until this
+    # job existed nothing gated them: no path filter named .claude, so a
+    # change there triggered no linter and no test. run-platform-
+    # dependency-check does run on every PR, but its indexation logic is
+    # skipped unless the diff carries a migration, so a PR that only
+    # edits the hook exercises none of it.
+    needs: detect-changes
+    if: needs.detect-changes.outputs.claude_hooks == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Run the platform dependency check tests
+        # Stdlib only, so no install step: the hook runs in the pre-push
+        # path too, where a dependency could not be assumed.
+        run: .claude/hooks/test_check_platform_dependencies.py
 
   run-secret-scan:
     runs-on: ubuntu-latest
