@@ -11,7 +11,7 @@
 - [ ] My code follows the project's style guidelines and naming conventions.
 - [ ] I have removed debug logs, commented-out code, and unused imports.
 - [ ] Any AI-assisted code (e.g., Claude) has been reviewed, understood, and adapted to fit our codebase.
-- [ ] I have filled in the AI Prompt Log below (or written "No AI assistance used."), with credentials, customer data, and personal info removed.
+- [ ] I have linked my AI Prompt Log page in Confluence below (or written "No AI assistance used.").
 - [ ] I have considered backward compatibility and migrations where applicable.
 - [ ] The diff contains no secrets, internal document/spreadsheet/folder IDs, internal board or channel identifiers, internal policy thresholds, or staff contact details — internal values are externalized to runtime configuration (see "Public repository hygiene" in AGENTS.md).
 
@@ -107,15 +107,12 @@ N/A
 ## AI Prompt Log
 
 <!--
-  Summarize the prompts you gave any AI tool (Claude, Copilot, ChatGPT,
-  etc.) for this work, so reviewers can give feedback on how the work was
-  directed, not only on the code it produced.
-  How: before opening the PR, paste the standard prompt from
-  https://opensupplyhub.atlassian.net/wiki/spaces/SD/pages/1595998209/Pull+Request+PR+Prompt+Log+Attachment
-  into the session where you did the work. Check the result, add
-  anything from other sessions, then paste it here or attach it as a file.
-  This repository is public: remove any credentials, customer data, or
-  personal info.
+  A link to the Confluence page summarizing the prompts you gave AI tools
+  for this work. Do not paste the prompts here: this repository is public.
+  How: right after opening the PR, run /ai-prompt-log in the Claude Code
+  session where you did the work. It creates the page under "PR Prompt Logs"
+  in Confluence and replaces this section with a link. Other AI tools: see
+  .agent/skills/ai-prompt-log/SKILL.md.
   If you did not use AI, write "No AI assistance used."
 -->
 
