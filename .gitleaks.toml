@@ -1,0 +1,33 @@
+# Gitleaks configuration for the pre-submit secret scan (code_quality.yml).
+#
+# Extends the default ruleset with an allowlist for the repository's known
+# false positives. Keep every entry here narrow: allowlist the exact string
+# or pattern, never a whole directory, so a real credential in the same
+# file is still caught.
+#
+# The allowlist is scoped to the `generic-api-key` rule, which is the only
+# rule these false positives trip. A global allowlist would apply to every
+# rule, so a real AWS key or GitHub token sharing a line with one of these
+# patterns would be suppressed too. `regexTarget = "line"` is needed
+# because several patterns (the migration tuple especially) are only
+# recognisable from the surrounding line, not from the matched text, which
+# makes keeping the scope narrow the more important.
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "generic-api-key"
+
+  [[rules.allowlists]]
+  description = "Known generic-api-key false positives"
+  regexTarget = "line"
+  regexes = [
+      # Django migration dependency tuples: ('api', '0144_some_migration')
+      # match because 'api' is followed by a long token-like string.
+      '''\(\s*'[a-z_]+',\s*'\d{4}_[a-zA-Z0-9_]+'\s*\)''',
+      # Placeholder AWS query credentials in test fixtures.
+      '''AWSAccessKeyId=TEST''',
+      # Filenames assigned to *_KEY variables (S3 object keys in fixtures).
+      '''= "[A-Za-z0-9_\-]+\.(csv|xlsx|json)"''',
+  ]

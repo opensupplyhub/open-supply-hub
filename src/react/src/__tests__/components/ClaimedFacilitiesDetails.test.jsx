@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import renderWithProviders from '../../util/testUtils/renderWithProviders';
 import ClaimedFacilitiesDetails from '../../components/ClaimedFacilitiesDetails/ClaimedFacilitiesDetails';
 import apiRequest from '../../util/apiRequest';
+import baseClaimData from '../../util/testUtils/claimedFacilityFixtures';
 
 jest.mock('../../util/apiRequest', () => ({
     get: jest.fn(),
@@ -59,60 +60,6 @@ jest.mock('../../actions/filterOptions', () => {
         fetchSectorOptions: jest.fn(() => () => null),
     };
 });
-
-const baseClaimData = {
-    facility_name_native_language: 'Название',
-    facility_name_english: 'Mock Facility',
-    sector: ['Apparel'],
-    facility_phone_number: '+1-555-0000',
-    facility_phone_number_publicly_visible: true,
-    facility_website: 'https://example.com',
-    facility_website_publicly_visible: true,
-    facility_description: 'Mock description',
-    facility_address: '123 Test St',
-    facility_parent_company: { id: 42, name: 'Parent Co' },
-    parent_company_name: 'Parent Co',
-    facility_minimum_order_quantity: '500 pcs',
-    facility_average_lead_time: '15 days',
-    facility_workers_count: '100-200',
-    facility_female_workers_percentage: '55',
-    facility_affiliations: ['Sustainable Apparel Coalition'],
-    facility_certifications: ['BCI'],
-    facility_production_types: ['Cutting'],
-    facility_product_types: ['Shirts'],
-    point_of_contact_publicly_visible: true,
-    point_of_contact_person_name: 'POC Name',
-    point_of_contact_email: 'poc@example.com',
-    office_info_publicly_visible: true,
-    office_official_name: 'HQ Office',
-    office_address: '456 Office Rd',
-    office_country_code: 'US',
-    office_phone_number: '+1-555-1111',
-    countries: [['US', 'United States']],
-    affiliation_choices: [],
-    certification_choices: [],
-    production_type_choices: [],
-    opening_date: '2020',
-    estimated_annual_throughput: '123456',
-    energy_coal: '10',
-    energy_natural_gas: '20',
-    energy_diesel: '30',
-    energy_kerosene: '40',
-    energy_biomass: '50',
-    energy_charcoal: '60',
-    energy_animal_waste: '70',
-    energy_electricity: '80',
-    energy_other: '90',
-    facility: {
-        id: 'fac-1',
-        type: 'Feature',
-        geometry: {},
-        properties: {
-            name: 'Test Facility',
-        },
-    },
-    id: 1,
-};
 
 const preloadedState = {
     claimedFacilityDetails: {
@@ -294,6 +241,55 @@ describe('ClaimedFacilitiesDetails', () => {
         ).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
     });
+
+    it('blocks Save for a typed parent company over 200 characters', () => {
+        renderComponent({
+            data: {
+                ...baseClaimData,
+                facility_parent_company: { id: null, name: 'n'.repeat(201) },
+                parent_company_name: null,
+            },
+        });
+
+        expect(
+            screen.getByText('Parent company must be 200 characters or fewer'),
+        ).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    });
+
+    it.each(['112', '-3', '45.5', 'abc'])(
+        'blocks Save for a percentage of female workers of %p',
+        value => {
+            renderComponent({
+                data: {
+                    ...baseClaimData,
+                    facility_female_workers_percentage: value,
+                },
+            });
+
+            expect(
+                screen.getByText('Enter a whole number from 0 to 100'),
+            ).toBeInTheDocument();
+            expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+        },
+    );
+
+    it.each(['', '0', '100', 40, null])(
+        'allows Save for a percentage of female workers of %p',
+        value => {
+            renderComponent({
+                data: {
+                    ...baseClaimData,
+                    facility_female_workers_percentage: value,
+                },
+            });
+
+            expect(
+                screen.queryByText('Enter a whole number from 0 to 100'),
+            ).not.toBeInTheDocument();
+            expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+        },
+    );
 
     it('shows a validation error for an over-long English name', () => {
         renderComponent({

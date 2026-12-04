@@ -932,6 +932,37 @@ class ListCleaningFeedbackTest(APITestCase):
             self.client.post(self.url('submit/'), {}).status_code,
             status.HTTP_400_BAD_REQUEST)
 
+    def test_summary_counts_rows_the_parser_could_not_read(self):
+        # An unread row never produces a suggestion, so it cannot raise
+        # changes_applied; the summary counts it on its own so the
+        # download that tags it can still be offered.
+        FacilityListItem.objects.create(
+            source=self.source, row_index=3,
+            raw_data='"Bangladesh","Broken row"', raw_json={},
+            sector=[], status=FacilityListItem.ERROR_PARSING)
+        self._ingested_run()
+        self.client.force_login(self.user)
+        response = self.client.get(self.url())
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['summary']['rows_total'], 4)
+        self.assertEqual(response.data['summary']['rows_unread'], 1)
+        self.assertEqual(response.data['summary']['rows_duplicate'], 0)
+        self.assertEqual(response.data['summary']['changes_applied'], 0)
+
+    def test_summary_counts_rows_the_parser_dropped_at_upload(self):
+        # An exact repeat the parser dropped is tagged in the CSV even
+        # when the window lapses with nothing applied, so the summary
+        # counts it on its own.
+        self.items[2].status = FacilityListItem.DUPLICATE
+        self.items[2].save()
+        self._ingested_run(minutes_left=-1)
+        self.client.force_login(self.user)
+        response = self.client.get(self.url())
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['run']['closed_reason'], 'lapsed')
+        self.assertEqual(response.data['summary']['changes_applied'], 0)
+        self.assertEqual(response.data['summary']['rows_duplicate'], 1)
+
     def test_lapsed_window_never_opened_sends_the_list_as_uploaded(self):
         run = self._ingested_run(minutes_left=-1)
         self.client.force_login(self.user)

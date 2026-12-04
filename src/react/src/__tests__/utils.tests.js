@@ -88,6 +88,7 @@ const {
     getSelectStyles,
     getNumberOfWorkersValidationError,
     isValidNumberOfWorkers,
+    parseFemaleWorkersPercentage,
     snakeToTitleCase,
     slcValidationSchema,
     formatExtendedField,
@@ -3487,4 +3488,28 @@ describe('Claims Campaigns menu link', () => {
         );
         expect(hasClaimCampaignAccess(user)).toBe(true);
     });
+});
+
+describe('parseFemaleWorkersPercentage', () => {
+    it.each([null, undefined, ''])('reads %p as empty', value => {
+        expect(parseFemaleWorkersPercentage(value)).toBeNull();
+    });
+
+    it.each([
+        [0, 0],
+        [100, 100],
+        ['40', 40],
+        ['007', 7],
+        [' 7 ', 7],
+        ['55 ', 55],
+    ])('reads %p as %p', (value, expected) => {
+        expect(parseFemaleWorkersPercentage(value)).toBe(expected);
+    });
+
+    it.each([112, -3, '45.5', 45.5, 'abc', ' ', '+50', '-0', '1e2', '9'.repeat(5000)])(
+        'reads %p as invalid',
+        value => {
+            expect(parseFemaleWorkersPercentage(value)).toBeUndefined();
+        },
+    );
 });

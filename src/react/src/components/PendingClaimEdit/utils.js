@@ -88,6 +88,8 @@ const ENERGY_VALUE_TO_ENABLED = Object.freeze({
 
 // The claim form keeps numeric inputs as strings ('' when blank); the
 // API returns numbers. Coerce for display so controlled inputs behave.
+// Exactly the IntegerField-backed fields: CharField-backed values such
+// as numberOfWorkers already arrive as strings and do not belong here.
 const NUMERIC_STRING_FIELDS = new Set([
     'estimatedAnnualThroughput',
     'facilityFemaleWorkersPercentage',

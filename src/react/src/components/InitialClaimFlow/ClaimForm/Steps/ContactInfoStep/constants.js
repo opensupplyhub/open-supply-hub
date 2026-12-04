@@ -1,3 +1,12 @@
+import { VERIFICATION_OPTION_TAGS } from '../../../Shared/VerificationOptionLabel/constants';
+
+const { CAN_DELAY } = VERIFICATION_OPTION_TAGS;
+
+// `label` is the text stored on the claim
+// (`claimant_employment_verification_method`), so it must not change.
+// `tag` is the small tag shown beside the two slower options in the
+// dropdown, and is display only. The order (documents first, links last)
+// only affects the dropdown.
 const EMPLOYMENT_VERIFICATION_OPTIONS = Object.freeze([
     {
         value: 'employment-letter',
@@ -22,11 +31,6 @@ const EMPLOYMENT_VERIFICATION_OPTIONS = Object.freeze([
         label: 'Business card showing your name, title and company',
     },
     {
-        value: 'company-website-address',
-        label:
-            'Company website showing your name and title (e.g., About Us, Team page)',
-    },
-    {
         value: 'official-company-document',
         label: 'An official company document showing your name and title',
     },
@@ -35,8 +39,15 @@ const EMPLOYMENT_VERIFICATION_OPTIONS = Object.freeze([
         label: 'Audit reports showing your name and role at the facility',
     },
     {
+        value: 'company-website-address',
+        label:
+            'Company website showing your name and title (e.g., About Us, Team page)',
+        tag: CAN_DELAY,
+    },
+    {
         value: 'linkedin-page',
         label: 'Your LinkedIn page showing your name, title and company',
+        tag: CAN_DELAY,
     },
 ]);
 

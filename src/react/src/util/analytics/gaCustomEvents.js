@@ -101,9 +101,10 @@ export const sendLocationPartnerExternalLinkClick = externalLinkPayload => {
 };
 
 /**
- * The "Send us your suggestions" link on a Spotlight section's "Why beta?"
- * card (OSDEV-3778): the one signal for whether the beta feedback loop is
- * used. `partnerFieldName` is the label(s) of the section's beta field(s).
+ * The "Send us your suggestions" link in the "Why beta?" tooltip on a
+ * Spotlight field's Beta chip (OSDEV-3778, moved into the chip's tooltip
+ * by OSDEV-3940): the one signal for whether the beta feedback loop is
+ * used. `partnerFieldName` is the label of the field the chip belongs to.
  */
 export const sendLocationPartnerBetaFeedbackLinkClick = betaFeedbackPayload => {
     const { destinationUrl, destinationDomain } = getDestinationParts(

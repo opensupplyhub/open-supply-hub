@@ -123,6 +123,9 @@ from api.throttles import (
 from api.serializers.facility.utils import (
     is_same_contributor_from_url_param,
 )
+from api.services.claim_live_check_service import (
+    is_claim_live_check_active,
+)
 from api.services.claim_quality_check_service import (
     SOURCE_CLAIM_FORM,
     check_claim_quality,
@@ -2697,6 +2700,12 @@ class FacilitiesViewSet(ListModelMixin,
                 for key, value in statuses.items()
             }
 
+            # The claim form needs the new claim's id to run the live
+            # check on it (OSDEV-3804). Sent only while that feature is
+            # on, so the response is unchanged otherwise.
+            if is_claim_live_check_active():
+                results['claim_id'] = facility_claim.id
+
             return Response(results)
 
         except Facility.DoesNotExist as exc:
@@ -2940,7 +2949,12 @@ class FacilitiesViewSet(ListModelMixin,
 
         target_has_approved_claim = FacilityClaim.objects.filter(
             facility=target, status=FacilityClaimStatuses.APPROVED).exists()
-        merge_claims = FacilityClaim.objects.filter(facility=merge)
+        # Locked because each claim is saved in full below: without the
+        # lock a review the claims automation account records between
+        # this read and that save would be written over (OSDEV-3795).
+        merge_claims = FacilityClaim.objects.select_for_update().filter(
+            facility=merge
+        )
         for claim in merge_claims:
             claim.facility = target
             should_change_status = (

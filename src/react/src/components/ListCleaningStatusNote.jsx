@@ -9,14 +9,23 @@ import {
     resetFacilityListCleaning,
 } from '../actions/facilityListCleaning';
 import ListCleaningReviewDialog from './ListCleaningReviewDialog';
-import { plural } from './FacilityListCleaningSuggestions';
+import {
+    DownloadFixedList,
+    hasFixedList,
+    plural,
+} from './FacilityListCleaningSuggestions';
 import COLOURS from '../util/COLOURS';
 
 /*
  * v3 of the list-cleaning feedback (OSDEV-3726): the list page no longer
  * carries the review itself. It carries one line about where the
  * contributor's single submission stands, and, while the window is still
- * open, a way for the owner to get back to the review screen.
+ * open, a way for the owner to get back to the review screen. Once the
+ * run has closed with changes on the list (a submission, or a lapse
+ * after the review was opened), the fixed list is offered here too
+ * (OSDEV-3934), since the review's own download goes with the review.
+ * A list that went through as uploaded offers nothing: that file would
+ * repeat the upload, next to the download of the submitted file.
  */
 const styles = Object.freeze({
     box: Object.freeze({
@@ -154,6 +163,8 @@ const ListCleaningStatusNote = ({
     const run = data?.run;
     if (run?.status !== 'COMPLETE') return null;
     const text = statusText(run, data, { open, isListOwner, isAdminUser });
+    const downloadable =
+        !open && hasFixedList(data.summary) && (isListOwner || isAdminUser);
 
     return (
         <>
@@ -169,6 +180,7 @@ const ListCleaningStatusNote = ({
                         Resume review
                     </Button>
                 )}
+                {downloadable && <DownloadFixedList listID={listID} applied />}
             </div>
             {reviewing && (
                 <ListCleaningReviewDialog

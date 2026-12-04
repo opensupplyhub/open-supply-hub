@@ -123,6 +123,8 @@ export const ROWS = [
 
 export const SUMMARY = Object.freeze({
     rows_total: 6,
+    rows_unread: 0,
+    rows_duplicate: 0,
     rows_to_review: 3,
     rows_pending_review: 3,
     rows_blocking_pending: 1,

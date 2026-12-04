@@ -2599,6 +2599,23 @@ GroupTabs.propTypes = {
     onShowAuto: func,
 };
 
+/*
+ * The list as it stands, as CSV: offered on the review's apply bar while
+ * the window is open and, once the file differs from the upload, on the
+ * Done and Closed screens and on the list page (OSDEV-3934), so the
+ * fixed file stays reachable after the review is gone. It differs when
+ * something was applied, or when rows are tagged in it that no run
+ * ever "applies": rows the parser could not read, and exact repeats it
+ * dropped at upload. A list that went through as uploaded offers
+ * nothing: that file would repeat the upload.
+ */
+export const hasFixedList = summary =>
+    !!(
+        summary?.changes_applied ||
+        summary?.rows_unread ||
+        summary?.rows_duplicate
+    );
+
 export const DownloadFixedList = ({ listID, applied }) => (
     <Button
         size="small"
@@ -2608,7 +2625,7 @@ export const DownloadFixedList = ({ listID, applied }) => (
         download
         title={
             applied
-                ? 'Download your list with the applied changes, removed rows last'
+                ? 'Download your list as it went to the moderator; removed and unread rows last'
                 : 'Apply your changes first; the download reflects the list as it stands'
         }
     >
