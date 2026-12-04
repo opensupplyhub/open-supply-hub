@@ -50,7 +50,7 @@ from django.utils import timezone
 from waffle import switch_is_active
 
 from api.extended_fields import RAW_DATA_FIELDS, extendedfield_value
-from api.helpers.helpers import clean
+from api.helpers.helpers import clean, exact_duplicate_key
 from api.models.extended_field import ExtendedField
 from api.models.facility.facility import Facility
 from api.models.facility.facility_list import FacilityList
@@ -70,6 +70,7 @@ from simple_history.utils import bulk_create_with_history
 
 from oar.rollbar import report_error_to_rollbar
 
+from .payload import PLATFORM_KEY, PLATFORM_SOURCE
 from .runners import RunFailed, get_runner
 
 log = logging.getLogger(__name__)
@@ -93,14 +94,48 @@ def feature_enabled():
     return switch_is_active(SWITCH_NAME)
 
 
-def build_payload(facility_list):
-    """The state machine input: {list_id, rows: [{row, <columns>...}]}."""
-    items = (
+def _list_items(facility_list):
+    return (
         FacilityListItem.objects
         .filter(source=facility_list.source)
         .exclude(status=FacilityListItem.ERROR_PARSING)
         .order_by('row_index')
     )
+
+
+def parser_duplicates(items):
+    """
+    Row number -> row number of the copy the parser kept, for every item
+    in DUPLICATE status. The parser keeps no pointer, so its key is
+    recomputed over the items in file order: the first row with a key is
+    the one it kept. None when no earlier row shares the key (a row put
+    into DUPLICATE by something other than the parser).
+    """
+    first_seen = {}
+    out = {}
+    for item in items:
+        if item.status == FacilityListItem.ERROR_PARSING:
+            continue
+        key = exact_duplicate_key(
+            item.country_code,
+            item.clean_name or clean(item.name or ''),
+            item.clean_address or clean(item.address or ''))
+        row = item.row_index + ROW_OFFSET
+        if item.status == FacilityListItem.DUPLICATE:
+            keep = first_seen.get(key)
+            out[row] = keep if keep != row else None
+        first_seen.setdefault(key, row)
+    return out
+
+
+def build_payload(facility_list):
+    """
+    The state machine input: {list_id, rows: [{row, <columns>...}]}. A
+    row the parser already dropped as an exact duplicate carries
+    `platform: {removed_reason, duplicate_of}` as well.
+    """
+    items = list(_list_items(facility_list))
+    dropped = parser_duplicates(items)
     rows = []
     for item in items:
         row = {}
@@ -109,6 +144,9 @@ def build_payload(facility_list):
         # Set last, so an uploaded column that happens to be called
         # "row" cannot overwrite the row number the pipeline keys on.
         row['row'] = item.row_index + ROW_OFFSET
+        if item.status == FacilityListItem.DUPLICATE:
+            row[PLATFORM_KEY] = {'removed_reason': 'duplicate',
+                                 'duplicate_of': dropped.get(row['row'])}
         rows.append(row)
     return {'list_id': str(facility_list.id), 'rows': rows}
 
@@ -315,11 +353,14 @@ def _removal(record, item, common, now):
     # so that one is shown but cannot be decided.
     reason = record.get('removed_reason', '') or ''
     duplicate_of = record.get('duplicate_of')
-    parser_removed = (
-        reason == 'duplicate' and item is not None
-        and item.status == FacilityListItem.DUPLICATE)
-    if reason == 'duplicate' and duplicate_of:
-        note = f'This row repeats row {duplicate_of}, so it was removed.'
+    parser_removed = reason == 'duplicate' and (
+        record.get('source') == PLATFORM_SOURCE
+        or (item is not None
+            and item.status == FacilityListItem.DUPLICATE))
+    if reason == 'duplicate':
+        note = (f'This row repeats row {duplicate_of}, so it was removed.'
+                if duplicate_of else
+                'This row repeats another row, so it was removed.')
         if parser_removed:
             note += ' It is an exact repeat, so it cannot be put back.'
     else:
@@ -328,6 +369,7 @@ def _removal(record, item, common, now):
              **_record_extra(record)}
     if parser_removed:
         extra['parser_removed'] = True
+        extra.setdefault('source', PLATFORM_SOURCE)
     return ListCleaningSuggestion(
         kind=ListCleaningSuggestion.REMOVAL,
         field='row',
@@ -392,7 +434,25 @@ def _repeated_groups(file_pass):
     return out
 
 
-def _record_suggestions(record, item, common, now, dropped, repeated=None):
+def _names_a_dropped_copy(record, item, items_by_row):
+    """
+    Whether a duplicate removal would drop the copy the parser kept in
+    favour of the copy it already dropped. A pipeline that was not told
+    which copy survived prefers the fuller row, and the parser keeps the
+    first; honouring such a removal would remove both copies and lose
+    the facility. The row stays, and the dropped copy gets its own
+    removal from `_platform_removals`.
+    """
+    if (record.get('status') != 'removed'
+            or record.get('removed_reason') != 'duplicate'
+            or item is None or item.status != FacilityListItem.PARSED):
+        return False
+    kept = (items_by_row or {}).get(record.get('duplicate_of'))
+    return kept is not None and kept.status == FacilityListItem.DUPLICATE
+
+
+def _record_suggestions(record, item, common, now, dropped, repeated=None,
+                        items_by_row=None):
     """Every suggestion one pipeline record carries for its row."""
     corrections = []
     for change in record.get('changes') or []:
@@ -404,13 +464,50 @@ def _record_suggestions(record, item, common, now, dropped, repeated=None):
     _attach_withdrawn(corrections, record.get('withdrawn'))
     out = corrections + [_issue(item, issue, common, repeated)
                          for issue in record.get('issues') or []]
-    if record.get('status') == 'removed':
+    if _names_a_dropped_copy(record, item, items_by_row):
+        log.warning(
+            f'[List Cleaning] Row {record.get("row")}: the pipeline would '
+            f'remove it as a repeat of row {record.get("duplicate_of")}, '
+            'which the parser already dropped; the row stays')
+    elif record.get('status') == 'removed':
         out.append(_removal(record, item, common, now))
     if record.get('model_error'):
         # The row's batch never came back from the model, so these are
         # the rules' findings alone.
         for s in out:
             s.extra['model_error'] = True
+    return out
+
+
+def _platform_removals(run, items_by_row, suggestions, now):
+    """
+    A removal for every row the parser dropped that the result did not
+    account for, so the review shows it as an exact repeat removed at
+    upload and the fixed list tags it with the row it repeats. A pipeline
+    told which rows the parser dropped echoes them itself; a result from
+    an older one, from the stub, or from an imported file does not.
+    """
+    covered = {s.facility_list_item_id for s in suggestions
+               if s.kind == ListCleaningSuggestion.REMOVAL
+               and s.facility_list_item_id is not None}
+    pointers = None
+    out = []
+    for row_number, item in sorted(items_by_row.items()):
+        if (item.status != FacilityListItem.DUPLICATE
+                or item.id in covered):
+            continue
+        if pointers is None:
+            pointers = parser_duplicates(
+                [items_by_row[r] for r in sorted(items_by_row)])
+        record = {'removed_reason': 'duplicate',
+                  'duplicate_of': pointers.get(row_number),
+                  'source': PLATFORM_SOURCE}
+        common = {'run': run, 'facility_list_item': item,
+                  'row_number': row_number}
+        out.append(_removal(record, item, common, now))
+    if out:
+        log.info(f'[List Cleaning] Run {run.id}: {len(out)} row(s) the '
+                 'parser dropped were not in the result; added')
     return out
 
 
@@ -503,7 +600,8 @@ def ingest_result(run, result):
         common = {'run': run, 'facility_list_item': item,
                   'row_number': row_number}
         suggestions += _record_suggestions(
-            record, item, common, now, dropped, repeated)
+            record, item, common, now, dropped, repeated, items_by_row)
+    suggestions += _platform_removals(run, items_by_row, suggestions, now)
     if dropped:
         log.warning(
             f'[List Cleaning] Run {run.id}: dropped {len(dropped)} '

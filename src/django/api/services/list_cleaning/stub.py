@@ -14,6 +14,8 @@ from collections import defaultdict
 from countries.lib.countries import COUNTRY_NAMES
 from countries.lib.get_country_code import get_country_code
 
+from .payload import PLATFORM_SOURCE, RESERVED_KEYS, platform_removal
+
 ROW_OFFSET = 2  # spreadsheet row of the first data row
 
 TEXT_FIELDS = (
@@ -116,7 +118,7 @@ def _file_pass(rows):
     strings, as the prompt's file pass does."""
     header = set()
     for row in rows:
-        header.update(k for k in row.keys() if k != 'row')
+        header.update(k for k in row.keys() if k not in RESERVED_KEYS)
     file_pass = {
         'mode': 'file_pass',
         'row_count': len(rows),
@@ -132,8 +134,21 @@ def _file_pass(rows):
     by_name_address = {}
     by_name = defaultdict(list)
     removed_as_duplicate = {}
+    platform_removed = {}
     for row in rows:
         n = row.get('row')
+        removal = platform_removal(row)
+        if removal is not None:
+            # Dropped by the parser before the run: echoed, never the
+            # copy another row is removed in favour of (as the state
+            # machine's rules layer does).
+            platform_removed[n] = removal
+            if removal['removed_reason'] == 'duplicate' and \
+                    removal['duplicate_of'] is not None:
+                file_pass['exact_duplicates'].append(
+                    {'keep': removal['duplicate_of'], 'remove': n,
+                     'match': 'exact', 'source': PLATFORM_SOURCE})
+            continue
         name_key = _key(row.get('name'))
         if not name_key:
             continue
@@ -153,7 +168,8 @@ def _file_pass(rows):
                 'name': entries[0][1],
                 'rows': [n for n, _ in entries],
             })
-    return file_pass, removed_as_duplicate
+    file_pass['exact_duplicates'].sort(key=lambda d: d['remove'])
+    return file_pass, removed_as_duplicate, platform_removed
 
 
 def _tidy_text(check):
@@ -276,9 +292,19 @@ def _check_repeated_name(check, repeated_rows):
                 'address.')
 
 
-def _check_row(row, repeated_rows, removed_as_duplicate):
+def _check_row(row, repeated_rows, removed_as_duplicate,
+               platform_removed=None):
     """Stage 2: one row, rule by rule, to a pipeline record."""
     n = row.get('row')
+    removal = (platform_removed or {}).get(n)
+    if removal is not None:
+        record = {'row': n, 'status': 'removed', 'changes': [],
+                  'issues': [],
+                  'removed_reason': removal['removed_reason'],
+                  'source': PLATFORM_SOURCE}
+        if removal['duplicate_of'] is not None:
+            record['duplicate_of'] = removal['duplicate_of']
+        return record
     check = _RowCheck(row)
     _tidy_text(check)
     if check.blank:
@@ -288,7 +314,7 @@ def _check_row(row, repeated_rows, removed_as_duplicate):
                         'field': 'row',
                         'note': 'Every cell in this row is blank, so '
                                 'the row is removed.'}],
-            'removed_reason': 'empty',
+            'removed_reason': 'empty', 'source': 'rules',
         }
     _check_country(check)
     _check_name(check)
@@ -300,7 +326,7 @@ def _check_row(row, repeated_rows, removed_as_duplicate):
         return {
             'row': n, 'status': 'removed', 'changes': check.changes,
             'issues': check.issues, 'removed_reason': 'duplicate',
-            'duplicate_of': removed_as_duplicate[n],
+            'duplicate_of': removed_as_duplicate[n], 'source': 'rules',
         }
     return {'row': n, 'status': check.status, 'changes': check.changes,
             'issues': check.issues}
@@ -309,12 +335,13 @@ def _check_row(row, repeated_rows, removed_as_duplicate):
 def run_rules(payload):
     started = time.time()
     rows = payload.get('rows') or []
-    file_pass, removed_as_duplicate = _file_pass(rows)
+    file_pass, removed_as_duplicate, platform_removed = _file_pass(rows)
     repeated_rows = {
         n: group for group in file_pass['repeated_names']
         for n in group['rows']
     }
-    records = [_check_row(row, repeated_rows, removed_as_duplicate)
+    records = [_check_row(row, repeated_rows, removed_as_duplicate,
+                          platform_removed)
                for row in rows]
     return {
         'file_pass': file_pass,
