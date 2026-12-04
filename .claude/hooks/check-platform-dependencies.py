@@ -8,6 +8,17 @@ Hook mode (stdin JSON from Claude Code):
 Manual mode:
   .claude/hooks/check-platform-dependencies.py --manual [--base main]
 
+CI mode:
+  .claude/hooks/check-platform-dependencies.py --ci --base origin/main
+  Used by the platform-dependency-check job in code_quality.yml. Prints the
+  full report (including keyword-only matches) on stdout, which the job sends
+  to the step summary. It posts no pull request comment: an advisory that
+  fires on roughly half of all PRs is wallpaper, and the soft area matches
+  own no escaped bug the targeted test suites do not already cover. Exits 1
+  only on a high-severity migration indexation warning -- the one finding
+  precise enough to block -- so the check is silent unless it has something
+  blocking to say.
+
 The migration DB-indexation checks are STATIC ONLY: they read migration file
 text and match patterns. They never import, run, or apply migrations, and they
 are skipped entirely unless a migration file is part of the pushed commits.
@@ -579,10 +590,12 @@ def format_hook_messages(
 
     agent_lines.extend(
         [
-            "Manual rerun:",
-            ".claude/hooks/check-platform-dependencies.py --manual",
+            "Answer each checklist item above in your reply before pushing, "
+            "one line each: addressed, or why it does not apply. If any item "
+            "needs a decision you cannot make, stop and ask instead of pushing.",
             "",
-            "If checklist items are addressed or not applicable, proceed with the push.",
+            "The platform-dependency-check job in code_quality.yml repeats "
+            "this on the pull request, so skipping it here only defers it.",
         ]
     )
     return user_message, "\n".join(agent_lines)
@@ -666,6 +679,37 @@ def manual_mode(base_ref: str | None) -> int:
     return 1 if has_high_severity else 0
 
 
+def ci_mode(base_ref: str | None) -> int:
+    # An unresolvable base ref yields an empty diff, which would otherwise
+    # read as "nothing triggered" and pass. A check that silently goes
+    # green when it is misconfigured is worse than no check.
+    if not base_ref or not run_git(["rev-parse", "--verify", base_ref]):
+        print(
+            f"ERROR: base ref {base_ref!r} does not resolve. Check that the "
+            "workflow checks out with fetch-depth: 0 and passes --base.",
+            file=sys.stderr,
+        )
+        return 2
+
+    # Only the commits on the PR branch, never the runner's working tree.
+    changed_files, matches, migration_warnings = analyze(
+        base_ref, include_worktree=False
+    )
+
+    # The full report -- soft keyword matches included -- goes to the job
+    # summary. It is deliberately not a pull request comment: an advisory
+    # that posts on roughly half of all PRs is wallpaper, and the soft area
+    # matches own no escaped bug the targeted suites do not already cover.
+    # Only a high-severity migration finding is allowed to interrupt, and it
+    # does so by failing the job, not by commenting.
+    print(format_manual_report(matches, changed_files, base_ref, migration_warnings))
+
+    has_high_severity = any(
+        warning.severity == "high" for warning in migration_warnings
+    )
+    return 1 if has_high_severity else 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -674,12 +718,21 @@ def main() -> int:
         help="Print a human-readable report instead of hook JSON.",
     )
     parser.add_argument(
+        "--ci",
+        action="store_true",
+        help="Report for CI: full report on stdout (for the job summary); "
+        "exit 1 only on a high-severity migration indexation finding.",
+    )
+    parser.add_argument(
         "--base",
         help="Git ref to compare against (default: upstream or origin/main).",
     )
     args = parser.parse_args()
 
     base_ref = resolve_base_ref(args.base)
+
+    if args.ci:
+        return ci_mode(base_ref)
 
     if args.manual or not sys.stdin.isatty():
         if args.manual:

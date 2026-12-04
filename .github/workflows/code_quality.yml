@@ -855,3 +855,56 @@ jobs:
           yarn prettier \
             --config .prettierrc \
             --check 'src/**/*.js' 'src/**/*.jsx'
+
+  run-platform-dependency-check:
+    # Deliberately not behind detect-changes: the trigger set lives in
+    # .claude/hooks/platform-dependencies.json, and restating those paths
+    # in the filter block above would create a second source of truth that
+    # silently drifts. The check is pure git plus regex and costs seconds,
+    # so it runs on every PR like run-secret-scan does.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # Needed to diff the branch against its merge base.
+          fetch-depth: 0
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Analyze cross-cutting platform dependencies
+        id: check
+        # The script exits 1 only on a high-severity migration indexation
+        # finding. `pipefail` is required so that exit code survives the pipe
+        # into tee -- the default GitHub shell is `bash -e` without pipefail,
+        # which would otherwise report tee's 0 and let the gate never fire.
+        # continue-on-error lets the job summary publish first; the last step
+        # then turns the run red.
+        continue-on-error: true
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -o pipefail
+          .claude/hooks/check-platform-dependencies.py \
+              --ci \
+              --base "origin/${BASE_REF}" \
+              | tee platform-dependency-report.md
+      - name: Publish the report to the job summary
+        # The full report -- including the soft keyword matches -- lives here,
+        # where a reviewer can open it on demand. It is deliberately not a PR
+        # comment: an advisory that posts on roughly half of all pull requests
+        # is wallpaper, and the fastest way to teach reviewers to ignore a
+        # check is to make it talk when it has nothing blocking to say. Only a
+        # high-severity migration finding is allowed to interrupt, and it does
+        # so by failing the job below.
+        run: cat platform-dependency-report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Fail on high-severity findings
+        if: steps.check.outcome == 'failure'
+        run: |
+          echo "The platform dependency check reported high-severity migration"
+          echo "indexation findings, or could not run. See the job summary and"
+          echo "the log of the analyze step above."
+          exit 1
