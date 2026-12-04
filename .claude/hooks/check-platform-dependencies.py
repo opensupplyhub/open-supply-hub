@@ -183,6 +183,20 @@ def read_migration_text(relative_path: str) -> str:
     return run_git(["show", f"HEAD:{relative_path}"])
 
 
+# Python string-literal glue between the parts of a concatenated SQL string:
+# whitespace, the quotes themselves, ``+`` and backslash continuations.
+_STRING_GLUE = r"[\s'\"+\\]*"
+
+# An ALTER TABLE action that only reads or writes stored parameters. Matched
+# from the end of the ALTER TABLE match, so ``SET SCHEMA``, ``SET LOGGED``,
+# ``SET TABLESPACE`` and ``ALTER COLUMN ... SET`` do not match and stay write
+# signals.
+STORAGE_PARAMETER_ACTION = re.compile(
+    rf"{_STRING_GLUE}(?:SET|RESET){_STRING_GLUE}\(",
+    re.IGNORECASE,
+)
+
+
 def table_has_write_signal(content: str, table: str, models: list[str]) -> bool:
     """Return True only when the migration physically writes to the table.
 
@@ -191,12 +205,27 @@ def table_has_write_signal(content: str, table: str, models: list[str]) -> bool:
     be flagged. Write signals are, purely by static text matching:
 
     - raw SQL DML/DDL against the physical table
-      (``ALTER TABLE`` / ``UPDATE`` / ``INSERT INTO`` / ``DELETE FROM``);
+      (``ALTER TABLE`` / ``UPDATE`` / ``INSERT INTO`` / ``DELETE FROM``),
+      except an ``ALTER TABLE ... SET (...)`` / ``RESET (...)`` that only
+      changes stored parameters (fillfactor, autovacuum thresholds). That
+      writes ``pg_class.reloptions`` alone: no row is rewritten, so the
+      row-level INSERT/UPDATE trigger cannot fire. Dropping and recreating
+      that trigger around such a statement would make it worse, because
+      ``DROP TRIGGER`` takes an ACCESS EXCLUSIVE lock and would escalate a
+      non-blocking maintenance statement into a full table lock;
     - Django operations that add, remove, or rename a physical column;
     - a data migration (``RunPython``) that references the model.
     """
+    # Every ALTER TABLE against the table counts as a write unless its action
+    # is a storage-parameter SET/RESET. The action is read through any Python
+    # string-literal glue so a statement split across source lines is
+    # classified the same as a single-line one.
+    alter_table = rf"ALTER\s+TABLE\s+(?:ONLY\s+)?{re.escape(table)}\b"
+    for match in re.finditer(alter_table, content, re.IGNORECASE):
+        if not STORAGE_PARAMETER_ACTION.match(content, match.end()):
+            return True
+
     sql_signals = (
-        rf"ALTER\s+TABLE\s+(?:ONLY\s+)?{re.escape(table)}\b",
         rf"UPDATE\s+{re.escape(table)}\b",
         rf"INSERT\s+INTO\s+{re.escape(table)}\b",
         rf"DELETE\s+FROM\s+{re.escape(table)}\b",
