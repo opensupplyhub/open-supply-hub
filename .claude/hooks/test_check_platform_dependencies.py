@@ -54,6 +54,20 @@ WRITE_SIGNAL_CASES = [
      sql("ALTER TABLE api_facility RESET (autovacuum_analyze_threshold);")),
     (False, "ANALYZE only",
      sql("ANALYZE api_facility;")),
+    (False, "several storage actions in one statement",
+     sql("ALTER TABLE api_facility SET (fillfactor = 70), RESET (n_distinct);")),
+    (False, "storage parameters without a trailing semicolon",
+     sql("ALTER TABLE api_facility SET (fillfactor = 70)")),
+
+    # --- Mixed action lists: the storage action must not launder the rest ---
+    # PostgreSQL allows several comma-separated actions in one statement, so
+    # matching only the leading action would miss the ADD COLUMN here.
+    (True, "storage action followed by ADD COLUMN in one statement",
+     sql("ALTER TABLE api_facility SET (fillfactor=50), ADD COLUMN x integer;")),
+    (True, "ADD COLUMN followed by a storage action in one statement",
+     sql("ALTER TABLE api_facility ADD COLUMN x integer, SET (fillfactor=50);")),
+    (True, "storage action followed by DROP COLUMN in one statement",
+     sql("ALTER TABLE api_facility RESET (n_distinct), DROP COLUMN x;")),
 
     # --- Real writes: must stay flagged ---------------------------------
     (True, "ADD COLUMN",
@@ -92,6 +106,18 @@ WRITE_SIGNAL_CASES = [
     # --- A different table must not be picked up ------------------------
     (False, "write targets another table entirely",
      sql("ALTER TABLE api_contributor ADD COLUMN z int;")),
+
+    # --- SQL the static reader cannot see through -----------------------
+    # Built at runtime, so the action list is unknowable: stay conservative.
+    (True, "SQL assembled from a variable",
+     "stmt = 'ALTER TABLE api_facility ' + action\nmigrations.RunSQL(stmt)"),
+    # An unparseable file has no literals to read, so the raw text is scanned
+    # instead. The statement is still legible up to its semicolon, so a
+    # storage-only one stays exempt and a mixed one stays a write.
+    (False, "unparseable file, storage-only statement",
+     "migrations.RunSQL('ALTER TABLE api_facility SET (fillfactor=70);'"),
+    (True, "unparseable file, mixed action list",
+     "migrations.RunSQL('ALTER TABLE api_facility SET (fillfactor=70), ADD COLUMN x int;'"),
 ]
 
 
