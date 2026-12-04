@@ -43,7 +43,7 @@ Use the Atlassian connector of the user running this skill (their own account, s
 4. **Find or create the pages** with the Confluence tools (`searchConfluenceUsingCql`, `createConfluencePage`, `updateConfluencePage`; `cloudId` is `opensupplyhub.atlassian.net`):
     1. Parent: `space = SD AND type = page AND title = "PR Prompt Logs"`. If it is missing, stop and tell the user. Do not create it.
     2. Developer page: `space = SD AND type = page AND title = "Prompt Logs — <developer name>"`. If it is missing, create it under the parent with the body: "AI Prompt Logs for <developer name>'s pull requests."
-    3. Log page: search for `title = "<Jira ticket> · PR #<number> · <PR title>"`. If it exists (re-run on the same PR), update it. Otherwise create it under the developer page. Create classic pages (no `subtype`), in Markdown.
+    3. Log page: find it by PR number among the developer's logs, not by exact title, because the Jira ticket or PR title in the title can change between runs. Search `parent = <developer page id> AND type = page AND title ~ "PR #<number>"`, then keep only a result whose title contains ` · PR #<number> · ` exactly (so PR #15 doesn't match PR #1513). If one is found (re-run on the same PR), update both its title and its content to the current values. Create a page under the developer page only when no log for that PR number exists. Create classic pages (no `subtype`), in Markdown.
 
 5. **Link it from the PR.** Replace the body of the PR's `## AI Prompt Log` section with a single line, keeping every other section as it is:
 
