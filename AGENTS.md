@@ -49,6 +49,10 @@ docker compose exec django python manage.py test
   - **Writes** to `<output_dir>/<list id>/`: `tagged.csv` (parsed tags), `email.md` + `email.html`.
 - Both require the Google Drive integration and the same per-moderator config file at `~/.config/os-hub/moderation-email.json` — copy [`.agent/skills/_shared/config.example.json`](.agent/skills/_shared/config.example.json) and fill it from the internal Data Team Resources page. Every document id, board URL, policy threshold and `output_dir` comes from that file; neither skill has defaults, and both stop rather than guess if it is missing.
 
+## Bug triage
+
+- To find when the code behind a bug was introduced and record it in the ticket's "Defect Introduced (est.)" field, use the [defect-introduced-date](.agent/skills/defect-introduced-date/SKILL.md) skill (`/defect-introduced` in Claude Code). It traces the faulty code through git history, shows the evidence, and writes the date and an evidence comment to the ticket only after confirmation. It never commits to the repository.
+
 ## Release notes & PR descriptions
 
 - To write the description for each PR, use the [pr-description](.agent/skills/pr-description/SKILL.md) skill.
