@@ -130,8 +130,10 @@ export const CODE_LABELS = Object.freeze({
     country_address_mismatch: 'address does not match the country',
     name_too_many: 'name has details that are not the name',
     multiple_names: 'more than one name',
-    // OSDEV-3916: no longer raised; replaced by not_sector_product_type.
-    // sector_unrecognized: 'sector not in the supported list',
+    // No longer raised for new lists (not_sector_product_type replaces it),
+    // but kept so a review that is still open on a stored suggestion keeps
+    // its label, help and explainer.
+    sector_unrecognized: 'sector not in the supported list',
     non_roman_characters: 'non-Roman characters',
     column_swap: 'values in the wrong column',
     spelling_uncertain: 'possible misspelling',
@@ -183,9 +185,8 @@ const CODE_HELP = Object.freeze({
         'Add a distinguishing detail to each site\u2019s name, keep the rows as they are if they are different sites, or remove the copies.',
     non_roman_characters:
         'Give the Roman or English form of the value, or remove the row.',
-    // OSDEV-3916: replaced by not_sector_product_type.
-    // sector_unrecognized:
-    //     'Choose a sector from the supported list, or remove the row.',
+    sector_unrecognized:
+        'Choose a sector from the supported list, or remove the row.',
     column_swap:
         'Move the value to the column it belongs in, or remove the row.',
     spelling_uncertain:
@@ -542,8 +543,7 @@ const GUIDE = {
 GUIDE.name_in_address = GUIDE.business_name_in_address;
 GUIDE.facility_type_mapping = GUIDE.sector_mapping;
 GUIDE.country_address_mismatch = GUIDE.country_mismatch;
-// OSDEV-3916: replaced by not_sector_product_type.
-// GUIDE.sector_unrecognized = GUIDE.sector_values;
+GUIDE.sector_unrecognized = GUIDE.sector_values;
 GUIDE.column_swap = GUIDE.sector_values;
 GUIDE.non_roman_characters = GUIDE.encoding;
 GUIDE.spelling_uncertain = GUIDE.spelling;

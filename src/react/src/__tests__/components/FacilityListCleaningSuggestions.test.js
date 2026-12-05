@@ -46,7 +46,7 @@ describe('helpers', () => {
             'address_too_few', 'address_too_many', 'multiple_addresses',
             'country_address_mismatch', 'name_incomplete', 'name_too_many',
             'multiple_names', 'repeated_names', 'non_roman_characters',
-            'column_swap', 'spelling_uncertain',
+            'sector_unrecognized', 'column_swap', 'spelling_uncertain',
             'parent_company_incomplete', 'not_facility_type_processing_type',
             'not_sector_product_type',
         ];
