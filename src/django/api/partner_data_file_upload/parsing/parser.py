@@ -281,10 +281,8 @@ class PartnerFieldSheetParser:
             if field.type == PartnerField.OBJECT
             and not cls.parse_json_schema(field)
         )
-        # Only unmatched columns can be aimed at a field with no schema: a
-        # matched column belongs to another field, even when its name starts
-        # with this field's name (e.g. text field 'esg_rating' vs. object
-        # field 'esg').
+        # A column that already matched another field doesn't count, even if
+        # its name happens to start with this field's name.
         schema_missing_fields = set()
         for column in unmatched_columns:
             for field_name in object_fields_without_schema:
