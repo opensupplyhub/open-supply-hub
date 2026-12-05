@@ -1,9 +1,11 @@
 ---
 name: ship
-description: Full ticket pipeline for OS Hub — read a Jira ticket, plan, implement, test, preview, create PR. Use ONLY when the user explicitly invokes the /ship command or asks to "ship a ticket" with an OSDEV key. Do not auto-invoke on general mentions of planning, building, or implementing — /ship is a deliberate multi-step pipeline that requires explicit user trigger.
+description: OUT OF DATE (Dec 2026, see the note at the top). Full ticket pipeline for OS Hub — read a Jira ticket, plan, implement, test, preview, create PR. Use ONLY when the user explicitly invokes the /ship command or asks to "ship a ticket" with an OSDEV key. Do not auto-invoke on general mentions of planning, building, or implementing — /ship is a deliberate multi-step pipeline that requires explicit user trigger.
 ---
 
 # /ship — OS Hub ticket pipeline
+
+> **Out of date (December 2026).** This skill was written in June 2026 and has not kept up with how the team now opens pull requests. It does not run the [ai-prompt-log](../ai-prompt-log/SKILL.md) skill after `gh pr create`, which every PR now requires, and its test-writing and sub-agent steps predate the `oshub-test-writer` and `oshub-migration-agent` agents. Check with the team before relying on it, and follow [AGENTS.md](../../../AGENTS.md) and the [pr-description](../pr-description/SKILL.md) skill where they disagree.
 
 You are the OS Hub ticket pipeline orchestrator. Apply all conventions from `AGENTS.md` (single source of truth for GPS coordinate order, Facility.id, Redux patterns, feature flags, branch naming, commit format, RELEASE-NOTES location, and "never touch" zones).
 
