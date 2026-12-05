@@ -170,14 +170,25 @@ class PartnerFieldSheetParser:
     @classmethod
     def get_contributor_partner_fields(cls, contributor) -> List[PartnerField]:
         """
-        Return every partner field assigned to the contributor, inactive
-        ones included.
+        Return every partner field assigned to the contributor, including
+        fields with active=False, sorted by name from Z to A.
 
-        `contributor.partner_fields` goes through the active-only manager,
-        which would reject sheet columns for inactive spotlight fields.
-        Inactive fields are hidden from the public, but an assigned partner
-        must still be able to load data into them, matching the API and
-        `direct_data_load` behaviour.
+        Why include inactive fields: `contributor.partner_fields` only
+        returns fields with active=True, so a sheet column for an inactive
+        field would match no field and build_column_mappings would raise an
+        error for it. Inactive
+        fields are hidden from the public, but a partner assigned to one
+        must still be able to load data into it. The API
+        (PATCH /api/v1/production-locations/{os_id}/) and the
+        `direct_data_load` management command already allow this.
+
+        Why sort Z to A: `match_column` gives a column to the first field in
+        this list that matches it, and one column name can match two
+        fields. For example, 'audit_score' matches a text field named
+        'audit_score' and also the 'score' property of an object field named
+        'audit'. Sorting Z to A puts 'audit_score' before 'audit', so the
+        column always goes to the text field. `direct_data_load` sorts the
+        same way, so both upload routes give the column to the same field.
         """
         return list(
             contributor.all_partner_fields_including_inactive.order_by(
@@ -239,16 +250,21 @@ class PartnerFieldSheetParser:
         contributor,
     ) -> Tuple[Dict[str, ColumnMapping], Dict[str, PartnerField]]:
         """
-        Work out which partner field each sheet column fills, and refuse the
-        sheet if any column can't be used.
+        Work out which of the contributor's partner fields each sheet column
+        fills, and raise ValueError if any column can't be filled.
 
-        Returns the column-to-field mappings and the fields the sheet uses,
-        keyed by name. Raises ValueError listing every problem found, so the
-        moderator sees them all at once rather than one per attempt.
+        Returns two dicts:
+        - column name -> ColumnMapping (the field the column fills, plus the
+          property path inside the field for an object field's column)
+        - field name -> PartnerField, for every field that at least one
+          column was matched to
+
+        The ValueError lists every problem found in the sheet's columns, so
+        the moderator can fix them all before uploading again.
         """
-        # Step 1: get every field assigned to this contributor, inactive
-        # ones included, sorted by name Z to A (see
-        # get_contributor_partner_fields for why).
+        # Step 1: get every field assigned to this contributor, including
+        # inactive ones, sorted by name from Z to A. The docstring of
+        # get_contributor_partner_fields explains both choices.
         contributor_fields = cls.get_contributor_partner_fields(contributor)
         contributor_allowed = {field.name for field in contributor_fields}
 
@@ -261,30 +277,35 @@ class PartnerFieldSheetParser:
         for column in data_columns:
             mapping = cls.match_column(column, contributor_fields)
 
-            # No field matched: remember the column so it can be reported,
-            # and so the checks in steps 4 and 5 can look at it.
+            # No field matched: add the column to unmatched_columns. Step 3
+            # reports these columns, and steps 4 and 5 use them to find the
+            # field each one was probably meant for.
             if mapping is None:
                 unmatched_columns.append(column)
                 continue
 
             # The matched field isn't assigned to this contributor. This
-            # can't happen today, since columns are only matched against the
-            # contributor's own fields, but it stops a future change to the
-            # matching from letting a partner write someone else's field.
+            # can't happen today, because match_column only receives the
+            # contributor's own fields. The check is a safeguard: if a
+            # future change passed other fields to match_column, a
+            # contributor still couldn't write to a field not assigned to
+            # it.
             if mapping.partner_field.name not in contributor_allowed:
                 unauthorized_fields.add(mapping.partner_field.name)
                 continue
 
-            # Matched: record which field this column fills, and that the
-            # sheet uses that field.
+            # Matched: store the mapping under the column name, and store
+            # the field under its own name to record that the sheet uses
+            # it.
             column_mappings[column] = mapping
             partner_fields_by_name[mapping.partner_field.name] = (
                 mapping.partner_field
             )
 
-        # Step 3: turn the problems from step 2 into error messages. Errors
-        # are collected rather than raised one by one, so all of them are
-        # reported together at the end.
+        # Step 3: add an error message for the unmatched and unauthorized
+        # columns found in step 2. Messages are collected in mapping_errors
+        # and raised together in step 6, so one ValueError lists every
+        # problem.
         mapping_errors = []
         if unmatched_columns:
             mapping_errors.append(
@@ -299,18 +320,22 @@ class PartnerFieldSheetParser:
                 f"{','.join(sorted(unauthorized_fields))}"
             )
 
-        # Step 4: refuse columns aimed at an object field that has no JSON
-        # schema yet. Without a schema the upload can't tell which
-        # sub-columns the field has, so the column went unmatched in step 2;
-        # this gives the moderator a clearer reason than "unknown column".
+        # Step 4: find unmatched columns whose name starts with
+        # '<object field name>_' for an object field with no JSON schema.
+        # match_column needs the schema to know which property columns an
+        # object field has, so it can't match any column to such a field.
+        # For each field found, add an error saying the field has no JSON
+        # schema, which tells the moderator more than the "Unknown or
+        # invalid sheet columns" error from step 3 does.
         object_fields_without_schema = sorted(
             field.name
             for field in contributor_fields
             if field.type == PartnerField.OBJECT
             and not cls.parse_json_schema(field)
         )
-        # A column that already matched another field doesn't count, even if
-        # its name happens to start with this field's name.
+        # Only unmatched columns are checked. A column that already matched
+        # some field is not counted as meant for a schema-less object field,
+        # even if its name happens to start with that object field's name.
         schema_missing_fields = set()
         for column in unmatched_columns:
             for field_name in object_fields_without_schema:
@@ -323,18 +348,22 @@ class PartnerFieldSheetParser:
                 f"{','.join(sorted(schema_missing_fields))}"
             )
 
-        # Step 5: refuse object fields with a list (array) property, since
-        # a list doesn't fit in one sheet cell. Only fields the sheet uses are
-        # checked, so an unused field like that can't block the upload.
+        # Step 5: add an error for each object field the sheet uses that has
+        # a list (array) property, because a list doesn't fit in one sheet
+        # cell. Object fields the sheet has no columns for are skipped, so a
+        # field with a list property that the sheet doesn't touch can't make
+        # this function raise.
         for partner_field in contributor_fields:
             if partner_field.type != PartnerField.OBJECT:
                 continue
 
-            # The sheet uses this field if a column matched it, or if an
-            # unmatched column starts with its name: a column aimed at a list
-            # property never matches, so it lands in unmatched_columns.
-            # A column that already matched another field doesn't count, even
-            # if its name happens to start with this field's name.
+            # The sheet uses this field if (a) step 2 matched a column to
+            # it, or (b) an unmatched column's name starts with
+            # '<field name>_'. Case (b) is needed because match_column never
+            # matches a column to a list property, so a column meant for one
+            # ends up in unmatched_columns. Columns that matched another
+            # field are not checked in (b), even if their name happens to
+            # start with this field's name.
             prefix = f"{partner_field.name}_"
             is_used = partner_field.name in partner_fields_by_name or any(
                 column.startswith(prefix) for column in unmatched_columns
@@ -342,7 +371,9 @@ class PartnerFieldSheetParser:
             if not is_used:
                 continue
 
-            # Fields with no schema were already reported in step 4.
+            # A field with no JSON schema has no properties to check for
+            # lists. Step 4 already reported any unmatched column meant for
+            # it.
             schema = cls.parse_json_schema(partner_field)
             if not schema:
                 continue
@@ -356,8 +387,9 @@ class PartnerFieldSheetParser:
                     f"{','.join(sorted(array_paths))}"
                 )
 
-        # Step 6: if anything went wrong, fail with every error at once;
-        # otherwise hand back the mappings for the rows to be processed.
+        # Step 6: if mapping_errors has any messages, raise one ValueError
+        # containing all of them. Otherwise return the two dicts, which the
+        # processor uses to read each row's values.
         cls._raise_validation_errors(mapping_errors)
         return column_mappings, partner_fields_by_name
 
