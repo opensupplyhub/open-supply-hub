@@ -819,8 +819,10 @@ class PartnerDataFileUploadTest(TestCase):
 
     def test_build_column_mappings_ambiguous_column_goes_to_exact_name(self):
         """
-        A column that two fields both claim goes to the field whose name
-        matches it exactly.
+        If a column name matches a standalone (text or number) field's name
+        and also an object field's sub-column, e.g. `audit_score` as a text
+        field and as `audit` -> `score`, the standalone field gets the
+        column.
 
         'audit_score' is the name of a text field, and also the flattened
         column for property 'score' of the object field 'audit'. The first
