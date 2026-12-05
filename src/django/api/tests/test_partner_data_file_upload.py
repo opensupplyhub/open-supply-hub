@@ -853,7 +853,7 @@ class PartnerDataFileUploadTest(TestCase):
         )
         self.contributor.partner_fields.add(audit, audit_score)
 
-        # Step 2: map a sheet whose only column both fields claim.
+        # Step 2: map a sheet whose only column matches both fields.
         mappings, _ = PartnerFieldSheetParser.build_column_mappings(
             ["audit_score"],
             self.contributor,
