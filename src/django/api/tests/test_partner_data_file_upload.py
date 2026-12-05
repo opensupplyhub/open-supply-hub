@@ -738,6 +738,83 @@ class PartnerDataFileUploadTest(TestCase):
         self.assertIn("unsupported array", str(context.exception))
         self.assertIn("inactive_list_object", str(context.exception))
 
+    def test_column_aimed_at_array_property_gets_array_error(self):
+        """
+        A column for the array property itself never matches (sheets can't
+        fill arrays), but the error still names the array property rather
+        than only reporting an unknown column.
+        """
+        self._add_inactive_object_with_array()
+
+        with self.assertRaises(ValueError) as context:
+            PartnerFieldSheetParser.build_column_mappings(
+                ["inactive_list_object_certifications"],
+                self.contributor,
+            )
+
+        self.assertIn("unsupported array", str(context.exception))
+
+    def _add_esg_fields(self, esg_schema):
+        """
+        Assign an inactive object field 'esg' and an active text field
+        'esg_rating', whose name starts with 'esg_' but which is a field
+        of its own.
+        """
+        esg = PartnerField.objects.get_all_including_inactive().create(
+            name="esg",
+            type=PartnerField.OBJECT,
+            label="ESG",
+            active=False,
+            json_schema=esg_schema,
+        )
+        esg_rating = PartnerField.objects.create(
+            name="esg_rating",
+            type=PartnerField.STRING,
+            label="ESG Rating",
+        )
+        self.contributor.partner_fields.add(esg, esg_rating)
+
+    def test_other_fields_column_does_not_count_as_using_array_field(self):
+        """
+        A column matched to text field 'esg_rating' must not make object
+        field 'esg' count as used just because the name starts with 'esg_'.
+        Otherwise esg's array property would fail a sheet that only fills
+        esg_rating.
+        """
+        self._add_esg_fields({
+            "type": "object",
+            "properties": {
+                "scores": {"type": "array", "items": {"type": "integer"}},
+            },
+        })
+
+        mappings, _ = PartnerFieldSheetParser.build_column_mappings(
+            ["esg_rating"],
+            self.contributor,
+        )
+
+        self.assertEqual(
+            mappings["esg_rating"].partner_field.name,
+            "esg_rating",
+        )
+
+    def test_other_fields_column_does_not_count_as_using_schemaless_field(
+        self,
+    ):
+        """
+        Same as above for the missing-schema check: an inactive object
+        field still being set up (no JSON schema yet) must not fail a sheet
+        whose 'esg_rating' column belongs to another field.
+        """
+        self._add_esg_fields(None)
+
+        mappings, _ = PartnerFieldSheetParser.build_column_mappings(
+            ["esg_rating"],
+            self.contributor,
+        )
+
+        self.assertEqual(set(mappings), {"esg_rating"})
+
     def test_build_column_mappings_ambiguous_column_goes_to_exact_name(self):
         """
         A column that two fields both claim goes to the field whose name
@@ -747,8 +824,10 @@ class PartnerDataFileUploadTest(TestCase):
         column for property 'score' of the object field 'audit'. The first
         matching field wins, so fields are ordered by name descending,
         putting 'audit_score' ahead of 'audit'. 'audit' is created first
-        so that, without that ordering, it would usually be found first and
-        this test would fail. direct_data_load orders the same way; see
+        so that, without that ordering, it would likely come back first and
+        this test would fail; Postgres doesn't promise an order without
+        ORDER BY, so that guard is likely rather than certain.
+        direct_data_load orders the same way; see
         test_an_ambiguous_column_resolves_as_in_the_sheet_upload in
         test_direct_data_load_partner_fields.py.
         """
@@ -781,10 +860,12 @@ class PartnerDataFileUploadTest(TestCase):
 
     def test_create_moderation_event_for_inactive_field(self):
         """
-        OSDEV-4009 end to end: a row with values for inactive spotlight
-        fields goes through the real moderation event pipeline (permission
-        and type checks included) and creates an UPDATE moderation event
-        holding those values.
+        OSDEV-4009: a row with values for inactive spotlight fields goes
+        from column mapping through the real moderation event creator
+        (permission and type checks included) and creates an UPDATE
+        moderation event holding those values. It calls the event creator
+        directly rather than processor.process, so reading the sheet and
+        looping over rows are covered by the other tests, not this one.
 
         Why this test exists: the other upload tests replace the moderation
         event step with a Mock and only check that it was called, while the

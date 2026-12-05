@@ -281,8 +281,12 @@ class PartnerFieldSheetParser:
             if field.type == PartnerField.OBJECT
             and not cls.parse_json_schema(field)
         )
+        # Only unmatched columns can be aimed at a field with no schema: a
+        # matched column belongs to another field, even when its name starts
+        # with this field's name (e.g. text field 'esg_rating' vs. object
+        # field 'esg').
         schema_missing_fields = set()
-        for column in data_columns:
+        for column in unmatched_columns:
             for field_name in object_fields_without_schema:
                 if column.startswith(f"{field_name}_"):
                     schema_missing_fields.add(field_name)
@@ -293,19 +297,21 @@ class PartnerFieldSheetParser:
                 f"{','.join(sorted(schema_missing_fields))}"
             )
 
-        # Only check object fields the sheet uses: a column mapped to the
-        # field, or one starting with its name (array properties never
-        # produce a matching column, so a column aimed at one goes
-        # unmatched). Contributors also hold inactive fields, and an unused
-        # field with an array property must not fail an upload that never
-        # touches it.
+        # Only check object fields the sheet uses, so an unused field with
+        # an array property (active or inactive) can't fail an upload that
+        # never touches it. A field is used if a column was matched to it,
+        # or if an unmatched column starts with its name: array properties
+        # never produce a matching column, so a column aimed at one ends up
+        # unmatched. Matched columns are left out of the prefix test because
+        # they belong to another field, even when their name starts with
+        # this field's name (e.g. text field 'esg_rating' vs. object 'esg').
         for partner_field in contributor_fields:
             if partner_field.type != PartnerField.OBJECT:
                 continue
 
             prefix = f"{partner_field.name}_"
             is_used = partner_field.name in partner_fields_by_name or any(
-                column.startswith(prefix) for column in data_columns
+                column.startswith(prefix) for column in unmatched_columns
             )
             if not is_used:
                 continue
