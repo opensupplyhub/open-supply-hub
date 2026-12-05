@@ -43,8 +43,18 @@ Git history is required. A shallow clone hides the answer:
 
 ```bash
 git rev-parse --is-shallow-repository   # true → fetch more
-git fetch --depth=5000 origin main       # bounded; deepen further if the trail runs off the end
+git fetch --depth=5000 origin main       # bounded
 ```
+
+Run every search in step 3 against the fetched `origin/main`, named explicitly, not the checked-out branch, and do not switch or reset the user's checkout.
+
+**Shallow-boundary check.** Before reporting a commit that a history search found, check that it is not just where the shallow history stops:
+
+```bash
+grep -qx "$(git rev-parse <sha>)" "$(git rev-parse --git-path shallow)" 2>/dev/null && echo boundary
+```
+
+If it is a boundary, deepen (`git fetch --deepen=5000 origin main`) and repeat the search until the result is no longer a boundary. If you cannot deepen further, report it as an unresolved lower bound ("introduced on or before <date>") with confidence **Unknown**.
 
 Work read-only: never commit, push, or open a PR from this skill.
 
@@ -52,12 +62,12 @@ Work read-only: never commit, push, or open a PR from this skill.
 
 **A. Code logic bug** (wrong behavior from code someone wrote)
 
-1. Locate the faulty code with `git grep` on the identifiers from step 1.
+1. Locate the faulty code with `git grep '<identifier>' origin/main` on the identifiers from step 1.
 2. Pin down the *specific lines or condition* that cause the bug, not just the file.
 3. Trace the origin of those lines, not the file's last edit:
-   - `git log -L <start>,<end>:<file>` for the history of the exact lines
-   - `git log -S '<distinctive snippet>' --oneline` or `-G '<regex>'` for when the faulty logic first appeared
-   - `git blame -w -C -C -M <file>` to see through moves and copies
+   - `git log origin/main -L <start>,<end>:<file>` for the history of the exact lines
+   - `git log origin/main -S '<distinctive snippet>' --oneline` or `-G '<regex>'` for when the faulty logic first appeared
+   - `git blame -w -C -C -M origin/main -- <file>` to see through moves and copies
 4. Walk back through refactors and moves until you reach the commit where the *behavior* became wrong. A commit that only moved or reformatted the code is not the answer; keep going.
 5. If the bug needed a second change to surface (a new caller, a removed guard, a config flip), the introduced date is the later of the two. Say so in the comment.
 6. If the ticket names a regression source (a PR or ticket), verify it against the history rather than trusting it.
@@ -65,7 +75,7 @@ Work read-only: never commit, push, or open a PR from this skill.
 **B. Dependency vulnerability** (scanner findings, CVEs, advisories)
 
 1. Find the package in the lockfile or manifest (`yarn.lock`, `package-lock.json`, `requirements*.txt`, `poetry.lock`, `composer.lock`, ...).
-2. `git log -p -- <lockfile>` to find the commit that first brought in a vulnerable version (check the advisory's affected range).
+2. `git log origin/main -p -- <lockfile>` to find the commit that first brought in a vulnerable version (check the advisory's affected range).
 3. Look up the advisory's publication date with a web search.
 4. Defect Introduced = the lockfile commit (when the code became exposed). Put the advisory date in the comment as "known since"; compliance reporting needs both.
 5. Note whether the package reaches production at all (a dev-only tool is not production exposure).
