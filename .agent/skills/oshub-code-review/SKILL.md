@@ -19,15 +19,24 @@ bug finds a new class of problem, add it here.
    Over **2,000**: say so first and suggest where to split (backend /
    frontend, migration / code, refactor / feature).
 3. Walk only the sections below that the diff touches.
-4. For every finding, give:
+4. **Run Claude Code's built-in review** on the same target: invoke the
+   built-in `code-review` skill (`/code-review <PR number or branch>`, or
+   `/code-review` alone for the current diff). Don't pass the `max` or
+   `ultra` levels, or `--comment` / `--fix`, unless the user asks. It catches
+   general correctness bugs this checklist doesn't list. Merge its findings
+   with yours: drop duplicates, and hold its findings to the same bar below,
+   dropping any without a concrete failure scenario. Outside Claude Code (no
+   built-in `/code-review`), skip this step and say so in the report.
+5. For every finding, give:
    - the file and line,
    - a **concrete failure scenario** (inputs or sequence → wrong result),
    - the fix, and
    - **the test that would have caught it**.
 
    No scenario, no finding.
-5. Label each finding **blocking** or **nit**, blocking first. Then say what
-   you checked and found sound, so the author knows what was covered.
+6. Label each finding **blocking** or **nit**, blocking first. Then say what
+   you checked and found sound, and whether the built-in `/code-review` ran,
+   so the author knows what was covered.
 
 ## 1. Concurrency and stale state (backend)
 
