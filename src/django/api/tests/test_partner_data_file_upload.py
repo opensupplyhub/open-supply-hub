@@ -679,6 +679,106 @@ class PartnerDataFileUploadTest(TestCase):
         )
         self.assertEqual(len(mappings), 2)
 
+    def _add_inactive_object_with_array(self):
+        """
+        Assign the contributor an inactive object field with one plain
+        property and one array property. Sheet uploads can't fill arrays.
+        """
+        field = PartnerField.objects.get_all_including_inactive().create(
+            name="inactive_list_object",
+            type=PartnerField.OBJECT,
+            label="Inactive List Object",
+            active=False,
+            json_schema={
+                "type": "object",
+                "properties": {
+                    "score": {"type": "integer"},
+                    "certifications": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                    },
+                },
+            },
+        )
+        self.contributor.partner_fields.add(field)
+        return field
+
+    def test_unused_inactive_array_field_does_not_block_upload(self):
+        """
+        An inactive object field with an array property that the sheet
+        doesn't use must not fail an active-only upload. The array check
+        used to cover every field on the contributor's list, so once
+        inactive fields joined that list, such a field failed every upload.
+        """
+        self._add_inactive_object_with_array()
+
+        mappings, partner_fields = (
+            PartnerFieldSheetParser.build_column_mappings(
+                ["custom_partner_field"],
+                self.contributor,
+            )
+        )
+
+        self.assertEqual(set(mappings), {"custom_partner_field"})
+        self.assertEqual(set(partner_fields), {"custom_partner_field"})
+
+    def test_used_array_field_is_still_rejected(self):
+        """
+        A sheet that does use an object field with an array property is
+        still rejected with the unsupported-array error.
+        """
+        self._add_inactive_object_with_array()
+
+        with self.assertRaises(ValueError) as context:
+            PartnerFieldSheetParser.build_column_mappings(
+                ["custom_partner_field", "inactive_list_object_score"],
+                self.contributor,
+            )
+
+        self.assertIn("unsupported array", str(context.exception))
+        self.assertIn("inactive_list_object", str(context.exception))
+
+    def test_build_column_mappings_ambiguous_column_goes_to_exact_name(self):
+        """
+        A column that two fields both claim goes to the field whose name
+        matches it exactly.
+
+        'audit_score' is the name of a text field, and also the flattened
+        column for property 'score' of the object field 'audit'. The first
+        matching field wins, so fields are ordered by name descending,
+        putting 'audit_score' ahead of 'audit'. 'audit' is created first
+        so that, without that ordering, it would usually be found first and
+        this test would fail. direct_data_load orders the same way; see
+        test_an_ambiguous_column_resolves_as_in_the_sheet_upload in
+        test_direct_data_load_partner_fields.py.
+        """
+        audit = PartnerField.objects.create(
+            name="audit",
+            type=PartnerField.OBJECT,
+            label="Audit",
+            json_schema={
+                "type": "object",
+                "properties": {"score": {"type": "string"}},
+            },
+        )
+        audit_score = PartnerField.objects.create(
+            name="audit_score",
+            type=PartnerField.STRING,
+            label="Audit Score",
+        )
+        self.contributor.partner_fields.add(audit, audit_score)
+
+        mappings, _ = PartnerFieldSheetParser.build_column_mappings(
+            ["audit_score"],
+            self.contributor,
+        )
+
+        self.assertEqual(
+            mappings["audit_score"].partner_field.name,
+            "audit_score",
+        )
+        self.assertIsNone(mappings["audit_score"].path_segments)
+
     def test_create_moderation_event_for_inactive_field(self):
         """
         OSDEV-4009 end to end: a row with values for inactive spotlight

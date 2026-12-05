@@ -293,8 +293,21 @@ class PartnerFieldSheetParser:
                 f"{','.join(sorted(schema_missing_fields))}"
             )
 
+        # Only check object fields the sheet uses: a column mapped to the
+        # field, or one starting with its name (array properties never
+        # produce a matching column, so a column aimed at one goes
+        # unmatched). Contributors also hold inactive fields, and an unused
+        # field with an array property must not fail an upload that never
+        # touches it.
         for partner_field in contributor_fields:
             if partner_field.type != PartnerField.OBJECT:
+                continue
+
+            prefix = f"{partner_field.name}_"
+            is_used = partner_field.name in partner_fields_by_name or any(
+                column.startswith(prefix) for column in data_columns
+            )
+            if not is_used:
                 continue
 
             schema = cls.parse_json_schema(partner_field)
