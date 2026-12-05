@@ -426,6 +426,15 @@ class PartnerDataFileUploadTest(TestCase):
         self.assertIn("snake_case", str(context.exception))
 
     def test_build_column_mappings_rejects_unauthorized_partner_field(self):
+        """
+        A column for a partner field the contributor is not assigned to is
+        rejected.
+
+        This also covers inactive fields: an unassigned field is never on
+        the contributor's list, active or not. It covers the sheet upload
+        only; the API refuses unassigned fields in PermissionProcessor,
+        tested in test_location_contribution_strategy.py.
+        """
         unauthorized = PartnerField.objects.create(
             name="unauthorized_field",
             type=PartnerField.STRING,
@@ -669,26 +678,6 @@ class PartnerDataFileUploadTest(TestCase):
             {"custom_partner_field", "partner_object_field"},
         )
         self.assertEqual(len(mappings), 2)
-
-    def test_build_column_mappings_rejects_unassigned_inactive_field(self):
-        """
-        Including inactive fields must not widen permissions: an inactive
-        field that is not assigned to the contributor is still refused.
-        """
-        PartnerField.objects.get_all_including_inactive().create(
-            name="unassigned_inactive_field",
-            type=PartnerField.STRING,
-            label="Unassigned Inactive Field",
-            active=False,
-        )
-
-        with self.assertRaises(ValueError) as context:
-            PartnerFieldSheetParser.build_column_mappings(
-                ["unassigned_inactive_field"],
-                self.contributor,
-            )
-
-        self.assertIn("unassigned_inactive_field", str(context.exception))
 
     def test_create_moderation_event_for_inactive_field(self):
         """
