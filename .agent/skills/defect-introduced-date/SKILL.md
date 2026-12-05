@@ -75,9 +75,9 @@ Work read-only: never commit, push, or open a PR from this skill.
 **B. Dependency vulnerability** (scanner findings, CVEs, advisories)
 
 1. Find the package in the lockfile or manifest (`yarn.lock`, `package-lock.json`, `requirements*.txt`, `poetry.lock`, `composer.lock`, ...).
-2. `git log origin/main -p -- <lockfile>` to find the commit that first brought in a vulnerable version (check the advisory's affected range).
+2. `git log origin/main -p -- <lockfile>` to list every version change of the package, and check each against the advisory's affected range. Use the **most recent** commit that moved it from a safe version (or absence) into the affected range. If a vulnerable version was fixed and later reintroduced, that later commit is the start of the current exposure; mention the earlier vulnerable period in the comment.
 3. Look up the advisory's publication date with a web search.
-4. Defect Introduced = the lockfile commit (when the code became exposed). Put the advisory date in the comment as "known since"; compliance reporting needs both.
+4. Defect Introduced = that lockfile commit (when the current exposure began). Put the advisory date in the comment as "known since"; compliance reporting needs both.
 5. Note whether the package reaches production at all (a dev-only tool is not production exposure).
 
 **C. Data, scale, or infrastructure bug** (stale statistics, timeouts from data growth, memory limits, config drift)
