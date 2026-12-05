@@ -12,6 +12,7 @@ from api.models.contributor.contributor import Contributor
 from api.models.facility.facility import Facility
 from api.models.facility.facility_list import FacilityList
 from api.models.facility.facility_list_item import FacilityListItem
+from api.models.moderation_event import ModerationEvent
 from api.models.partner_data_file_upload import PartnerDataFileUpload
 from api.models.partner_field import PartnerField
 from api.models.source import Source
@@ -425,6 +426,18 @@ class PartnerDataFileUploadTest(TestCase):
         self.assertIn("snake_case", str(context.exception))
 
     def test_build_column_mappings_rejects_unauthorized_partner_field(self):
+        """
+        build_column_mappings raises ValueError for a column named after a
+        partner field that is not assigned to the contributor.
+
+        The same is true for inactive fields, so there is no separate test
+        for them: build_column_mappings only matches columns against fields
+        assigned to the contributor, so an unassigned field can't match,
+        whether it is active or inactive. This test covers the sheet upload
+        only. The API (PATCH /api/v1/production-locations/{os_id}/) rejects
+        unassigned fields in PermissionProcessor, and
+        test_location_contribution_strategy.py tests that.
+        """
         unauthorized = PartnerField.objects.create(
             name="unauthorized_field",
             type=PartnerField.STRING,
@@ -579,3 +592,452 @@ class PartnerDataFileUploadTest(TestCase):
         self.assertEqual(stats["rows_failed"], 0)
         processor.event_creator.create.assert_called_once()
         mock_sheets.mark_row.assert_called_once()
+
+    def _add_inactive_fields(self):
+        """
+        Create two partner fields with active=False and assign both to
+        self.contributor, as for a spotlight partner whose fields are not
+        public yet:
+        - 'inactive_spotlight_field': a text field
+        - 'inactive_spotlight_object': an object field with one integer
+          property, 'score'
+        Returns both fields.
+        """
+        # PartnerField.objects only returns fields with active=True, so
+        # create these through get_all_including_inactive(), which returns
+        # all fields.
+        all_fields = PartnerField.objects.get_all_including_inactive()
+        inactive_string = all_fields.create(
+            name="inactive_spotlight_field",
+            type=PartnerField.STRING,
+            label="Inactive Spotlight Field",
+            active=False,
+        )
+        inactive_object = all_fields.create(
+            name="inactive_spotlight_object",
+            type=PartnerField.OBJECT,
+            label="Inactive Spotlight Object",
+            active=False,
+            json_schema={
+                "type": "object",
+                "properties": {
+                    "score": {"type": "integer"},
+                },
+            },
+        )
+        # add() inserts rows straight into the table that links
+        # contributors to fields, so it works for inactive fields.
+        # Reading contributor.partner_fields afterwards would still return
+        # only the active ones.
+        self.contributor.partner_fields.add(inactive_string, inactive_object)
+        return inactive_string, inactive_object
+
+    def test_build_column_mappings_accepts_assigned_inactive_fields(self):
+        """
+        OSDEV-4009 acceptance criterion 1: build_column_mappings matches
+        every column of a sheet with one active field column and two
+        inactive field columns, without raising. One of the inactive columns
+        is the 'score' property of the inactive object field. Before this
+        change, build_column_mappings raised "Unknown or invalid sheet
+        columns" for both inactive columns.
+        """
+        self._add_inactive_fields()
+
+        mappings, partner_fields = (
+            PartnerFieldSheetParser.build_column_mappings(
+                [
+                    "custom_partner_field",
+                    "inactive_spotlight_field",
+                    "inactive_spotlight_object_score",
+                ],
+                self.contributor,
+            )
+        )
+
+        self.assertEqual(
+            set(mappings),
+            {
+                "custom_partner_field",
+                "inactive_spotlight_field",
+                "inactive_spotlight_object_score",
+            },
+        )
+        self.assertEqual(
+            set(partner_fields),
+            {
+                "custom_partner_field",
+                "inactive_spotlight_field",
+                "inactive_spotlight_object",
+            },
+        )
+
+    def test_build_column_mappings_active_only_unchanged(self):
+        """
+        OSDEV-4009 acceptance criterion 2: when the contributor also has
+        inactive fields assigned, build_column_mappings matches a sheet
+        with columns for active fields only, exactly as it did before this
+        change.
+        """
+        self._add_inactive_fields()
+
+        mappings, partner_fields = (
+            PartnerFieldSheetParser.build_column_mappings(
+                [
+                    "custom_partner_field",
+                    "partner_object_field_metric_group_reporting_year",
+                ],
+                self.contributor,
+            )
+        )
+
+        self.assertEqual(
+            set(partner_fields),
+            {"custom_partner_field", "partner_object_field"},
+        )
+        self.assertEqual(len(mappings), 2)
+
+    def _add_inactive_object_with_array(self):
+        """
+        Create the inactive object field 'inactive_list_object' and assign
+        it to self.contributor. Its schema has two properties: 'score' (an
+        integer) and 'certifications' (an array of strings). Sheet uploads
+        refuse object fields that have an array property, because a list
+        doesn't fit in one sheet cell. Returns the field.
+        """
+        field = PartnerField.objects.get_all_including_inactive().create(
+            name="inactive_list_object",
+            type=PartnerField.OBJECT,
+            label="Inactive List Object",
+            active=False,
+            json_schema={
+                "type": "object",
+                "properties": {
+                    "score": {"type": "integer"},
+                    "certifications": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                    },
+                },
+            },
+        )
+        self.contributor.partner_fields.add(field)
+        return field
+
+    def test_unused_inactive_array_field_does_not_block_upload(self):
+        """
+        build_column_mappings does not raise for a sheet whose only column
+        is the active field 'custom_partner_field', even though the
+        contributor also has 'inactive_list_object', which has an array
+        property. The array check used to look at every field assigned to
+        the contributor. Once inactive fields were included in that list,
+        'inactive_list_object' would have made every upload for this
+        contributor fail, including uploads with no column for it.
+        """
+        self._add_inactive_object_with_array()
+
+        mappings, partner_fields = (
+            PartnerFieldSheetParser.build_column_mappings(
+                ["custom_partner_field"],
+                self.contributor,
+            )
+        )
+
+        self.assertEqual(set(mappings), {"custom_partner_field"})
+        self.assertEqual(set(partner_fields), {"custom_partner_field"})
+
+    def test_used_array_field_is_still_rejected(self):
+        """
+        build_column_mappings still raises the "unsupported array
+        properties" error when the sheet has a column for
+        'inactive_list_object' ('inactive_list_object_score'), because that
+        field also has an array property, 'certifications'.
+        """
+        self._add_inactive_object_with_array()
+
+        with self.assertRaises(ValueError) as context:
+            PartnerFieldSheetParser.build_column_mappings(
+                ["custom_partner_field", "inactive_list_object_score"],
+                self.contributor,
+            )
+
+        self.assertIn("unsupported array", str(context.exception))
+        self.assertIn("inactive_list_object", str(context.exception))
+
+    def test_column_aimed_at_array_property_gets_array_error(self):
+        """
+        A column for the array property itself,
+        'inactive_list_object_certifications', matches no field, because
+        sheet uploads don't create columns for array properties.
+        build_column_mappings still adds the "unsupported array properties"
+        error naming 'inactive_list_object', next to the "Unknown or invalid
+        sheet columns" error, so the moderator learns why the column was
+        refused.
+        """
+        self._add_inactive_object_with_array()
+
+        with self.assertRaises(ValueError) as context:
+            PartnerFieldSheetParser.build_column_mappings(
+                ["inactive_list_object_certifications"],
+                self.contributor,
+            )
+
+        self.assertIn("unsupported array", str(context.exception))
+
+    def _add_esg_fields(self, esg_schema):
+        """
+        Create two partner fields and assign both to self.contributor:
+        - 'esg': an inactive object field with the JSON schema esg_schema
+          (pass None for a field that has no schema yet)
+        - 'esg_rating': an active text field
+        'esg_rating' is a separate field. Its name only happens to start
+        with 'esg_', which is also how the column names for the properties
+        of 'esg' start.
+        """
+        esg = PartnerField.objects.get_all_including_inactive().create(
+            name="esg",
+            type=PartnerField.OBJECT,
+            label="ESG",
+            active=False,
+            json_schema=esg_schema,
+        )
+        esg_rating = PartnerField.objects.create(
+            name="esg_rating",
+            type=PartnerField.STRING,
+            label="ESG Rating",
+        )
+        self.contributor.partner_fields.add(esg, esg_rating)
+
+    def test_other_fields_column_does_not_count_as_using_array_field(self):
+        """
+        The sheet's only column is 'esg_rating', and it matches the text
+        field 'esg_rating'. The array check must not treat the object field
+        'esg' as used by the sheet just because the column name starts with
+        'esg_'. If it did, the array property of 'esg' ('scores') would make
+        build_column_mappings raise for a sheet that only fills
+        'esg_rating'.
+        """
+        self._add_esg_fields({
+            "type": "object",
+            "properties": {
+                "scores": {"type": "array", "items": {"type": "integer"}},
+            },
+        })
+
+        mappings, _ = PartnerFieldSheetParser.build_column_mappings(
+            ["esg_rating"],
+            self.contributor,
+        )
+
+        self.assertEqual(
+            mappings["esg_rating"].partner_field.name,
+            "esg_rating",
+        )
+
+    def test_other_fields_column_does_not_count_as_using_schemaless_field(
+        self,
+    ):
+        """
+        The same situation as
+        test_other_fields_column_does_not_count_as_using_array_field, for
+        the missing-schema check: 'esg' is an inactive object field with no
+        JSON schema yet, for example one still being set up.
+        build_column_mappings must not raise the "no JSON schema" error for
+        'esg' when the sheet's only column, 'esg_rating', matches the text
+        field 'esg_rating'.
+        """
+        self._add_esg_fields(None)
+
+        mappings, _ = PartnerFieldSheetParser.build_column_mappings(
+            ["esg_rating"],
+            self.contributor,
+        )
+
+        self.assertEqual(set(mappings), {"esg_rating"})
+
+    def test_build_column_mappings_ambiguous_column_goes_to_exact_name(self):
+        """
+        If a column name matches a standalone (text or number) field's name
+        and also an object field's sub-column, e.g. `audit_score` as a text
+        field and as `audit` -> `score`, the standalone field gets the
+        column.
+
+        match_column gives a column to the first matching field in the list
+        from get_contributor_partner_fields. Both fields here are active, so
+        their order comes from the sort by name from Z to A, which puts
+        'audit_score' before 'audit'.
+
+        'audit' is created first on purpose. Without an ORDER BY, Postgres
+        usually returns rows in the order they were created, so if the Z to
+        A sort were removed, 'audit' would most likely be returned first and
+        this test would fail. Postgres doesn't guarantee that order, so the
+        test is very likely, but not certain, to catch a removed sort.
+
+        The direct_data_load management command also sorts by name from Z
+        to A, so it gives this column to the same field. Its matching test
+        is
+        test_an_ambiguous_column_resolves_as_in_the_sheet_upload in
+        test_direct_data_load_partner_fields.py.
+        """
+        # Step 1: create the object field 'audit' (with the property
+        # 'score') before the text field 'audit_score' (the docstring
+        # explains why), and assign both to self.contributor.
+        audit = PartnerField.objects.create(
+            name="audit",
+            type=PartnerField.OBJECT,
+            label="Audit",
+            json_schema={
+                "type": "object",
+                "properties": {"score": {"type": "string"}},
+            },
+        )
+        audit_score = PartnerField.objects.create(
+            name="audit_score",
+            type=PartnerField.STRING,
+            label="Audit Score",
+        )
+        self.contributor.partner_fields.add(audit, audit_score)
+
+        # Step 2: call build_column_mappings for a sheet whose only column
+        # is 'audit_score'. That name matches the text field 'audit_score'
+        # and also the 'score' property of 'audit'.
+        mappings, _ = PartnerFieldSheetParser.build_column_mappings(
+            ["audit_score"],
+            self.contributor,
+        )
+
+        # Step 3: check the column was matched to the text field
+        # 'audit_score'. path_segments is None for a standalone field; a
+        # match to 'audit' would have path_segments ['score'].
+        self.assertEqual(
+            mappings["audit_score"].partner_field.name,
+            "audit_score",
+        )
+        self.assertIsNone(mappings["audit_score"].path_segments)
+
+    def test_active_object_keeps_column_over_inactive_standalone_field(self):
+        """
+        If a column name matches the property of an active object field and
+        also the name of an inactive standalone (text or number) field, the
+        active object field gets the column.
+
+        'wages_amount' is the column name for property 'amount' of the
+        active object field 'wages', and also the name of an inactive text
+        field. Before inactive fields were included, the column could only
+        go to 'wages'. get_contributor_partner_fields puts active fields
+        first so that it still does. With a sort by name alone,
+        'wages_amount' would come before 'wages' and take the column, so
+        this test fails if active fields stop coming first.
+        """
+        # Step 1: create the active object field 'wages' (with the integer
+        # property 'amount') and the inactive text field 'wages_amount',
+        # and assign both to self.contributor.
+        wages = PartnerField.objects.create(
+            name="wages",
+            type=PartnerField.OBJECT,
+            label="Wages",
+            json_schema={
+                "type": "object",
+                "properties": {"amount": {"type": "integer"}},
+            },
+        )
+        wages_amount = (
+            PartnerField.objects.get_all_including_inactive().create(
+                name="wages_amount",
+                type=PartnerField.STRING,
+                label="Wages Amount",
+                active=False,
+            )
+        )
+        self.contributor.partner_fields.add(wages, wages_amount)
+
+        # Step 2: call build_column_mappings for a sheet whose only column
+        # is 'wages_amount'. That name matches the 'amount' property of
+        # 'wages' and also the inactive text field 'wages_amount'.
+        mappings, _ = PartnerFieldSheetParser.build_column_mappings(
+            ["wages_amount"],
+            self.contributor,
+        )
+
+        # Step 3: check the column was matched to the 'amount' property of
+        # the active object field 'wages': the field is 'wages' and
+        # path_segments is ['amount'].
+        self.assertEqual(mappings["wages_amount"].partner_field.name, "wages")
+        self.assertEqual(mappings["wages_amount"].path_segments, ["amount"])
+
+    def test_create_moderation_event_for_inactive_field(self):
+        """
+        OSDEV-4009: a sheet row with values for inactive fields becomes an
+        UPDATE ModerationEvent whose raw_data contains those values. The
+        test runs build_column_mappings, then the processor's event creator
+        (PartnerPatchModerationEventCreator) with the real
+        ModerationEventCreator, which runs the same permission and type
+        checks as the API. It calls the event creator directly instead of
+        processor.process, so reading the Google Sheet and looping over its
+        rows are not covered here. The row loop is covered by
+        test_process_rows_skips_rows_with_existing_outcome.
+
+        Why this test exists:
+        test_process_rows_skips_rows_with_existing_outcome replaces the
+        event creator with a Mock and only checks that it was called.
+        ModerationEventCreator is tested separately in
+        test_location_contribution_strategy.py, where it already accepted
+        inactive fields. But before this change, build_column_mappings
+        refused inactive field columns, so their values never reached
+        ModerationEventCreator, and no test ran the two together with an
+        inactive field. This test does, so it fails if inactive field values
+        stop reaching the moderation event.
+        """
+        # Step 1: assign self.contributor the two inactive fields from
+        # _add_inactive_fields, in addition to the two active fields
+        # assigned in setUp.
+        self._add_inactive_fields()
+
+        # Step 2: call build_column_mappings for a sheet with three
+        # columns: the active field 'custom_partner_field', the inactive
+        # field 'inactive_spotlight_field', and
+        # 'inactive_spotlight_object_score', which is the 'score' property
+        # of the inactive object field 'inactive_spotlight_object'.
+        mappings, _ = PartnerFieldSheetParser.build_column_mappings(
+            [
+                "custom_partner_field",
+                "inactive_spotlight_field",
+                "inactive_spotlight_object_score",
+            ],
+            self.contributor,
+        )
+
+        # Step 3: create a PartnerDataFileUploadProcessor. Its event
+        # creator uses the real ModerationEventCreator. The Google Sheets
+        # client is a Mock, because this test never reads or writes a
+        # sheet.
+        processor = PartnerDataFileUploadProcessor(Mock())
+
+        # Step 4: pass one sheet row, as a dict of column name to cell
+        # value, to the event creator. It runs the permission and type
+        # checks and saves a ModerationEvent.
+        moderation_id = processor.event_creator.create(
+            self.contributor,
+            {
+                "os_id": self.facility.id,
+                "custom_partner_field": "active value",
+                "inactive_spotlight_field": "inactive value",
+                "inactive_spotlight_object_score": "7",
+            },
+            mappings,
+        )
+
+        # Step 5: load the saved ModerationEvent and check that it is for
+        # self.facility and that its raw_data contains both inactive
+        # values: the text 'inactive value' unchanged, and the score
+        # converted from the string '7' to the integer 7, nested under
+        # 'inactive_spotlight_object'.
+        event = ModerationEvent.objects.get(uuid=moderation_id)
+        self.assertEqual(event.os_id, self.facility.id)
+        self.assertEqual(
+            event.raw_data["inactive_spotlight_field"],
+            "inactive value",
+        )
+        self.assertEqual(
+            event.raw_data["inactive_spotlight_object"],
+            {"score": 7},
+        )
