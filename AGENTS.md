@@ -39,6 +39,10 @@ docker compose exec react yarn test --watchAll=false
 docker compose exec django python manage.py test
 ```
 
+## Code review
+
+- To review a pull request or your own diff before opening one, use the [oshub-code-review](.agent/skills/oshub-code-review/SKILL.md) skill (`/oshub-review` in Claude Code). It checks the diff against the pitfalls the team has actually hit in reviews and bug tickets, also runs Claude Code's built-in `/code-review` and merges its findings, and flags pull requests over 2,000 hand-written lines. When a review or a bug turns up a new class of problem, add it to that skill.
+
 ## Data moderation
 
 - To get a first pass at tagging a ContriBot ~PROCESSED sheet, use the [list-review](.agent/skills/list-review/SKILL.md) skill. It proposes taxonomy tags against the team's moderation bar and produces the tagged rows, the summary and the draft email in one go. Every tag is a **suggestion the moderator reviews and can overrule**; it never sends email and never changes list state.
