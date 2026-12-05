@@ -596,6 +596,8 @@ class PartnerDataFileUploadTest(TestCase):
         assign both to the test contributor, like a spotlight partner whose
         fields have not been switched on publicly yet.
         """
+        # Create through the including-inactive manager, since the default
+        # manager only deals with active fields.
         all_fields = PartnerField.objects.get_all_including_inactive()
         inactive_string = all_fields.create(
             name="inactive_spotlight_field",
@@ -831,6 +833,8 @@ class PartnerDataFileUploadTest(TestCase):
         test_an_ambiguous_column_resolves_as_in_the_sheet_upload in
         test_direct_data_load_partner_fields.py.
         """
+        # Step 1: create the two clashing fields, 'audit' first (see the
+        # docstring for why), and assign both to the contributor.
         audit = PartnerField.objects.create(
             name="audit",
             type=PartnerField.OBJECT,
@@ -847,11 +851,14 @@ class PartnerDataFileUploadTest(TestCase):
         )
         self.contributor.partner_fields.add(audit, audit_score)
 
+        # Step 2: map a sheet whose only column both fields claim.
         mappings, _ = PartnerFieldSheetParser.build_column_mappings(
             ["audit_score"],
             self.contributor,
         )
 
+        # Step 3: check the column went to the text field 'audit_score',
+        # not to the 'score' part of 'audit' (which would have a path).
         self.assertEqual(
             mappings["audit_score"].partner_field.name,
             "audit_score",
@@ -877,7 +884,11 @@ class PartnerDataFileUploadTest(TestCase):
         ModerationEventCreator, so it fails if inactive values stop making
         it from the sheet into the moderation event.
         """
+        # Step 1: give the contributor two inactive fields, alongside the
+        # active ones from setUp.
         self._add_inactive_fields()
+
+        # Step 2: map a sheet's columns, one active field and two inactive.
         mappings, _ = PartnerFieldSheetParser.build_column_mappings(
             [
                 "custom_partner_field",
@@ -886,8 +897,14 @@ class PartnerDataFileUploadTest(TestCase):
             ],
             self.contributor,
         )
+
+        # Step 3: build a processor with its real moderation event creator.
+        # Only the Google Sheets client is a Mock, since this test never
+        # reads or writes a sheet.
         processor = PartnerDataFileUploadProcessor(Mock())
 
+        # Step 4: send one sheet row through the real moderation event
+        # creator, which runs the permission and type checks.
         moderation_id = processor.event_creator.create(
             self.contributor,
             {
@@ -899,6 +916,9 @@ class PartnerDataFileUploadTest(TestCase):
             mappings,
         )
 
+        # Step 5: load the saved event and check it is for the right
+        # facility and holds the inactive values: the text as given, and
+        # the score converted from "7" to a number inside its object.
         event = ModerationEvent.objects.get(uuid=moderation_id)
         self.assertEqual(event.os_id, self.facility.id)
         self.assertEqual(

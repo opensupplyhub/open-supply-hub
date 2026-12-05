@@ -238,6 +238,17 @@ class PartnerFieldSheetParser:
         data_columns: List[str],
         contributor,
     ) -> Tuple[Dict[str, ColumnMapping], Dict[str, PartnerField]]:
+        """
+        Work out which partner field each sheet column fills, and refuse the
+        sheet if any column can't be used.
+
+        Returns the column-to-field mappings and the fields the sheet uses,
+        keyed by name. Raises ValueError listing every problem found, so the
+        moderator sees them all at once rather than one per attempt.
+        """
+        # Step 1: get every field assigned to this contributor, inactive
+        # ones included, sorted by name Z to A (see
+        # get_contributor_partner_fields for why).
         contributor_fields = cls.get_contributor_partner_fields(contributor)
         contributor_allowed = {field.name for field in contributor_fields}
 
@@ -246,21 +257,34 @@ class PartnerFieldSheetParser:
         unmatched_columns = []
         unauthorized_fields = set()
 
+        # Step 2: try to match each sheet column to one of those fields.
         for column in data_columns:
             mapping = cls.match_column(column, contributor_fields)
+
+            # No field matched: remember the column so it can be reported,
+            # and so the checks in steps 4 and 5 can look at it.
             if mapping is None:
                 unmatched_columns.append(column)
                 continue
 
+            # The matched field isn't assigned to this contributor. This
+            # can't happen today, since columns are only matched against the
+            # contributor's own fields, but it stops a future change to the
+            # matching from letting a partner write someone else's field.
             if mapping.partner_field.name not in contributor_allowed:
                 unauthorized_fields.add(mapping.partner_field.name)
                 continue
 
+            # Matched: record which field this column fills, and that the
+            # sheet uses that field.
             column_mappings[column] = mapping
             partner_fields_by_name[mapping.partner_field.name] = (
                 mapping.partner_field
             )
 
+        # Step 3: turn the problems from step 2 into error messages. Errors
+        # are collected rather than raised one by one, so all of them are
+        # reported together at the end.
         mapping_errors = []
         if unmatched_columns:
             mapping_errors.append(
@@ -275,6 +299,10 @@ class PartnerFieldSheetParser:
                 f"{','.join(sorted(unauthorized_fields))}"
             )
 
+        # Step 4: refuse columns aimed at an object field that has no JSON
+        # schema yet. Without a schema the upload can't tell which
+        # sub-columns the field has, so the column went unmatched in step 2;
+        # this gives the moderator a clearer reason than "unknown column".
         object_fields_without_schema = sorted(
             field.name
             for field in contributor_fields
@@ -295,18 +323,18 @@ class PartnerFieldSheetParser:
                 f"{','.join(sorted(schema_missing_fields))}"
             )
 
-        # Only check object fields the sheet uses, so an unused field with
-        # an array property (active or inactive) can't fail an upload that
-        # never touches it. A field is used if a column was matched to it,
-        # or if an unmatched column starts with its name: array properties
-        # never produce a matching column, so a column aimed at one ends up
-        # unmatched. Matched columns are left out of the prefix test because
-        # they belong to another field, even when their name starts with
-        # this field's name (e.g. text field 'esg_rating' vs. object 'esg').
+        # Step 5: refuse object fields with a list (array) property, since
+        # one sheet cell can't hold a list. Only fields the sheet uses are
+        # checked, so an unused field like that can't block the upload.
         for partner_field in contributor_fields:
             if partner_field.type != PartnerField.OBJECT:
                 continue
 
+            # The sheet uses this field if a column matched it, or if an
+            # unmatched column starts with its name: a column aimed at a list
+            # property never matches, so it lands in unmatched_columns.
+            # A column that already matched another field doesn't count, even
+            # if its name happens to start with this field's name.
             prefix = f"{partner_field.name}_"
             is_used = partner_field.name in partner_fields_by_name or any(
                 column.startswith(prefix) for column in unmatched_columns
@@ -314,6 +342,7 @@ class PartnerFieldSheetParser:
             if not is_used:
                 continue
 
+            # Fields with no schema were already reported in step 4.
             schema = cls.parse_json_schema(partner_field)
             if not schema:
                 continue
@@ -327,6 +356,8 @@ class PartnerFieldSheetParser:
                     f"{','.join(sorted(array_paths))}"
                 )
 
+        # Step 6: if anything went wrong, fail with every error at once;
+        # otherwise hand back the mappings for the rows to be processed.
         cls._raise_validation_errors(mapping_errors)
         return column_mappings, partner_fields_by_name
 
