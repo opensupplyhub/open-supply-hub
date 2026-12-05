@@ -7,6 +7,7 @@ import { withStyles } from '@material-ui/core/styles';
 import { makeFilterStyles, makeSelectFilterStyles } from '../../util/styles';
 
 import CreatableInputOnly from '../CreatableInputOnly';
+import { filterSelectOption } from '../../util/selectFilter';
 import CustomDropdownIndicator from './CustomReactSelectComponents/CustomDropdownIndicator';
 
 function StyledSelect({
@@ -65,6 +66,7 @@ function StyledSelect({
                             classNamePrefix="select"
                             styles={selectFilterStyles}
                             placeholder="Select"
+                            filterOption={filterSelectOption}
                             {...rest}
                         />
                     );
@@ -81,6 +83,7 @@ function StyledSelect({
                         classNamePrefix="select"
                         styles={selectFilterStyles}
                         placeholder="Select"
+                        filterOption={filterSelectOption}
                         menuPosition="fixed"
                         menuPortalTarget={document.body}
                         closeMenuOnScroll={e =>
