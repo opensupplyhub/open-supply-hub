@@ -324,7 +324,7 @@ class PartnerFieldSheetParser:
             )
 
         # Step 5: refuse object fields with a list (array) property, since
-        # one sheet cell can't hold a list. Only fields the sheet uses are
+        # a list doesn't fit in one sheet cell. Only fields the sheet uses are
         # checked, so an unused field like that can't block the upload.
         for partner_field in contributor_fields:
             if partner_field.type != PartnerField.OBJECT:

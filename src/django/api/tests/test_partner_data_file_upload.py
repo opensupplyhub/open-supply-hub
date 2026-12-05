@@ -872,7 +872,7 @@ class PartnerDataFileUploadTest(TestCase):
         OSDEV-4009: a row with values for inactive spotlight fields goes
         from column mapping through the real moderation event creator
         (permission and type checks included) and creates an UPDATE
-        moderation event holding those values. It calls the event creator
+        moderation event with those values in it. It calls the event creator
         directly rather than processor.process, so reading the sheet and
         looping over rows are covered by the other tests, not this one.
 
@@ -919,7 +919,7 @@ class PartnerDataFileUploadTest(TestCase):
         )
 
         # Step 5: load the saved event and check it is for the right
-        # facility and holds the inactive values: the text as given, and
+        # facility and contains the inactive values: the text as given, and
         # the score converted from "7" to a number inside its object.
         event = ModerationEvent.objects.get(uuid=moderation_id)
         self.assertEqual(event.os_id, self.facility.id)
