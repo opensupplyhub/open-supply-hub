@@ -171,28 +171,41 @@ class PartnerFieldSheetParser:
     def get_contributor_partner_fields(cls, contributor) -> List[PartnerField]:
         """
         Return every partner field assigned to the contributor, including
-        fields with active=False, sorted by name from Z to A.
+        fields with active=False. Active fields come first, and each group
+        is sorted by name from Z to A.
 
         Why include inactive fields: `contributor.partner_fields` only
         returns fields with active=True, so a sheet column for an inactive
         field would match no field and build_column_mappings would raise an
-        error for it. Inactive
-        fields are hidden from the public, but a partner assigned to one
-        must still be able to load data into it. The API
-        (PATCH /api/v1/production-locations/{os_id}/) and the
+        error for it. Inactive fields are hidden from the public, but a
+        partner assigned to one must still be able to load data into it.
+        The API (PATCH /api/v1/production-locations/{os_id}/) and the
         `direct_data_load` management command already allow this.
 
-        Why sort Z to A: `match_column` gives a column to the first field in
-        this list that matches it, and one column name can match two
-        fields. For example, 'audit_score' matches a text field named
+        Why the order matters: `match_column` gives a column to the first
+        field in this list that matches it, and one column name can match
+        two fields. For example, 'audit_score' matches a text field named
         'audit_score' and also the 'score' property of an object field named
-        'audit'. Sorting Z to A puts 'audit_score' before 'audit', so the
-        column always goes to the text field. `direct_data_load` sorts the
-        same way, so both upload routes give the column to the same field.
+        'audit'.
+
+        Why active fields first: before inactive fields were included, a
+        column could only go to an active field. Putting active fields
+        first keeps it that way, so every column that matched an active
+        field before still goes to that same field, and inactive fields
+        only get columns that no active field matches.
+
+        Why Z to A within each group: it puts 'audit_score' before 'audit',
+        so when two fields of the same group match, the column always goes
+        to the field whose whole name is the column name.
+        `direct_data_load` sorts by name from Z to A too, but it does not
+        put active fields first. So the two upload routes can give a column
+        to different fields only when an active field and an inactive field
+        both match it.
         """
         return list(
             contributor.all_partner_fields_including_inactive.order_by(
-                "-name"
+                "-active",
+                "-name",
             )
         )
 
@@ -263,8 +276,9 @@ class PartnerFieldSheetParser:
         the moderator can fix them all before uploading again.
         """
         # Step 1: get every field assigned to this contributor, including
-        # inactive ones, sorted by name from Z to A. The docstring of
-        # get_contributor_partner_fields explains both choices.
+        # inactive ones. Active fields come first, and each group is sorted
+        # by name from Z to A. The docstring of
+        # get_contributor_partner_fields explains why.
         contributor_fields = cls.get_contributor_partner_fields(contributor)
         contributor_allowed = {field.name for field in contributor_fields}
 

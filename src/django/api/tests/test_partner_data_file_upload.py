@@ -862,8 +862,9 @@ class PartnerDataFileUploadTest(TestCase):
         column.
 
         match_column gives a column to the first matching field in the list
-        from get_contributor_partner_fields, which is sorted by name from Z
-        to A. That puts 'audit_score' before 'audit'.
+        from get_contributor_partner_fields. Both fields here are active, so
+        their order comes from the sort by name from Z to A, which puts
+        'audit_score' before 'audit'.
 
         'audit' is created first on purpose. Without an ORDER BY, Postgres
         usually returns rows in the order they were created, so if the Z to
@@ -871,8 +872,9 @@ class PartnerDataFileUploadTest(TestCase):
         this test would fail. Postgres doesn't guarantee that order, so the
         test is very likely, but not certain, to catch a removed sort.
 
-        The direct_data_load management command sorts fields the same way.
-        Its matching test is
+        The direct_data_load management command also sorts by name from Z
+        to A, so it gives this column to the same field. Its matching test
+        is
         test_an_ambiguous_column_resolves_as_in_the_sheet_upload in
         test_direct_data_load_partner_fields.py.
         """
@@ -911,6 +913,56 @@ class PartnerDataFileUploadTest(TestCase):
             "audit_score",
         )
         self.assertIsNone(mappings["audit_score"].path_segments)
+
+    def test_active_object_keeps_column_over_inactive_standalone_field(self):
+        """
+        If a column name matches the property of an active object field and
+        also the name of an inactive standalone (text or number) field, the
+        active object field gets the column.
+
+        'wages_amount' is the column name for property 'amount' of the
+        active object field 'wages', and also the name of an inactive text
+        field. Before inactive fields were included, the column could only
+        go to 'wages'. get_contributor_partner_fields puts active fields
+        first so that it still does. With a sort by name alone,
+        'wages_amount' would come before 'wages' and take the column, so
+        this test fails if active fields stop coming first.
+        """
+        # Step 1: create the active object field 'wages' (with the integer
+        # property 'amount') and the inactive text field 'wages_amount',
+        # and assign both to self.contributor.
+        wages = PartnerField.objects.create(
+            name="wages",
+            type=PartnerField.OBJECT,
+            label="Wages",
+            json_schema={
+                "type": "object",
+                "properties": {"amount": {"type": "integer"}},
+            },
+        )
+        wages_amount = (
+            PartnerField.objects.get_all_including_inactive().create(
+                name="wages_amount",
+                type=PartnerField.STRING,
+                label="Wages Amount",
+                active=False,
+            )
+        )
+        self.contributor.partner_fields.add(wages, wages_amount)
+
+        # Step 2: call build_column_mappings for a sheet whose only column
+        # is 'wages_amount'. That name matches the 'amount' property of
+        # 'wages' and also the inactive text field 'wages_amount'.
+        mappings, _ = PartnerFieldSheetParser.build_column_mappings(
+            ["wages_amount"],
+            self.contributor,
+        )
+
+        # Step 3: check the column was matched to the 'amount' property of
+        # the active object field 'wages': the field is 'wages' and
+        # path_segments is ['amount'].
+        self.assertEqual(mappings["wages_amount"].partner_field.name, "wages")
+        self.assertEqual(mappings["wages_amount"].path_segments, ["amount"])
 
     def test_create_moderation_event_for_inactive_field(self):
         """
