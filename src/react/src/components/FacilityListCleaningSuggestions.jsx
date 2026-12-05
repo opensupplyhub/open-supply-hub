@@ -130,10 +130,15 @@ export const CODE_LABELS = Object.freeze({
     country_address_mismatch: 'address does not match the country',
     name_too_many: 'name has details that are not the name',
     multiple_names: 'more than one name',
-    sector_unrecognized: 'sector not in the supported list',
+    // OSDEV-3916: no longer raised; replaced by not_sector_product_type.
+    // sector_unrecognized: 'sector not in the supported list',
     non_roman_characters: 'non-Roman characters',
     column_swap: 'values in the wrong column',
     spelling_uncertain: 'possible misspelling',
+    parent_company_incomplete: 'parent company looks incomplete',
+    not_facility_type_processing_type:
+        'not a facility type or processing type',
+    not_sector_product_type: 'not a sector or product type',
 });
 
 // What a contributor can do about each required fix, in their words.
@@ -178,12 +183,19 @@ const CODE_HELP = Object.freeze({
         'Add a distinguishing detail to each site\u2019s name, keep the rows as they are if they are different sites, or remove the copies.',
     non_roman_characters:
         'Give the Roman or English form of the value, or remove the row.',
-    sector_unrecognized:
-        'Choose a sector from the supported list, or remove the row.',
+    // OSDEV-3916: replaced by not_sector_product_type.
+    // sector_unrecognized:
+    //     'Choose a sector from the supported list, or remove the row.',
     column_swap:
         'Move the value to the column it belongs in, or remove the row.',
     spelling_uncertain:
         'Check the spelling and fix it if it is wrong, or keep the original.',
+    parent_company_incomplete:
+        "Give the parent company's full business name, or if no full business name is available, remove the parent company value from this row.",
+    not_facility_type_processing_type:
+        'List the specific activities that occur at this facility.',
+    not_sector_product_type:
+        'List the product(s) or component(s) produced in the facility and/or the sector.',
 });
 
 // Every flag has a way out: the named advice for its type, or the general
@@ -301,6 +313,35 @@ const GUIDE = {
         fix: [
             'Include the company name, the branch name if there is one, and the location if it helps tell sites apart.',
             'Avoid generic names like "Factory 1" or "China Office", or a city name with no company in it.',
+        ],
+    },
+    parent_company_incomplete: {
+        title: 'Incomplete or generic parent company name',
+        problem:
+            'The parent company name is missing important details or is too general to identify the exact company.',
+        why:
+            'Data shared on OS Hub, even for non-required fields like parent company, should be specific and accurate.',
+        fix: [
+            "Include the parent company's full business name.",
+            'If no full business name is available, remove the parent company value from this row.',
+        ],
+    },
+    not_facility_type_processing_type: {
+        title: 'Not a facility type or processing type',
+        problem:
+            'The value in facility_type_processing_type does not describe the processes or activities that occur at the facility.',
+        why:
+            'This field helps others understand what activities the facility does, so it needs to describe activities taking place at the facility, not something like a supplier tier, a sourcing label, a general sector, or a specific product.',
+        fix: ['List the specific activities that occur at this facility.'],
+    },
+    not_sector_product_type: {
+        title: 'Not a sector or product type',
+        problem:
+            'The value in sector_product_type does not describe a sector or a product.',
+        why:
+            'This field helps others understand what the location produces or what sector(s) it produces its products for.',
+        fix: [
+            'List the product(s) or component(s) produced in the facility and/or the sector the facility makes those products for.',
         ],
     },
     name_too_many: {
@@ -501,7 +542,8 @@ const GUIDE = {
 GUIDE.name_in_address = GUIDE.business_name_in_address;
 GUIDE.facility_type_mapping = GUIDE.sector_mapping;
 GUIDE.country_address_mismatch = GUIDE.country_mismatch;
-GUIDE.sector_unrecognized = GUIDE.sector_values;
+// OSDEV-3916: replaced by not_sector_product_type.
+// GUIDE.sector_unrecognized = GUIDE.sector_values;
 GUIDE.column_swap = GUIDE.sector_values;
 GUIDE.non_roman_characters = GUIDE.encoding;
 GUIDE.spelling_uncertain = GUIDE.spelling;
