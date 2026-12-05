@@ -696,6 +696,16 @@ class PartnerDataFileUploadTest(TestCase):
         fields goes through the real moderation event pipeline (permission
         and type checks included) and creates an UPDATE moderation event
         holding those values.
+
+        Why this test exists: the other upload tests replace the moderation
+        event step with a Mock and only check that it was called, while the
+        moderation event step is tested on its own in
+        test_location_contribution_strategy.py. Each half accepted inactive
+        fields on its own terms, but the upload rejected them at column
+        matching, before they ever reached that step, and no test ran the
+        two halves together with an inactive field. This one uses the real
+        ModerationEventCreator, so it fails if inactive values stop making
+        it from the sheet into the moderation event.
         """
         self._add_inactive_fields()
         mappings, _ = PartnerFieldSheetParser.build_column_mappings(
