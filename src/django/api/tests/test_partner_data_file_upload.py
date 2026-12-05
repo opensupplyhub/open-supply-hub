@@ -12,6 +12,7 @@ from api.models.contributor.contributor import Contributor
 from api.models.facility.facility import Facility
 from api.models.facility.facility_list import FacilityList
 from api.models.facility.facility_list_item import FacilityListItem
+from api.models.moderation_event import ModerationEvent
 from api.models.partner_data_file_upload import PartnerDataFileUpload
 from api.models.partner_field import PartnerField
 from api.models.source import Source
@@ -579,3 +580,152 @@ class PartnerDataFileUploadTest(TestCase):
         self.assertEqual(stats["rows_failed"], 0)
         processor.event_creator.create.assert_called_once()
         mock_sheets.mark_row.assert_called_once()
+
+    def _add_inactive_fields(self):
+        """
+        Create one inactive scalar field and one inactive object field and
+        assign both to the test contributor, like a spotlight partner whose
+        fields have not been switched on publicly yet.
+        """
+        all_fields = PartnerField.objects.get_all_including_inactive()
+        inactive_string = all_fields.create(
+            name="inactive_spotlight_field",
+            type=PartnerField.STRING,
+            label="Inactive Spotlight Field",
+            active=False,
+        )
+        inactive_object = all_fields.create(
+            name="inactive_spotlight_object",
+            type=PartnerField.OBJECT,
+            label="Inactive Spotlight Object",
+            active=False,
+            json_schema={
+                "type": "object",
+                "properties": {
+                    "score": {"type": "integer"},
+                },
+            },
+        )
+        # add() writes to the junction table directly, so it works even
+        # though reads through contributor.partner_fields are active-only.
+        self.contributor.partner_fields.add(inactive_string, inactive_object)
+        return inactive_string, inactive_object
+
+    def test_build_column_mappings_accepts_assigned_inactive_fields(self):
+        """
+        OSDEV-4009: a sheet with columns for inactive fields the contributor
+        is assigned to maps cleanly, alongside active fields, instead of
+        being rejected as unknown columns.
+        """
+        self._add_inactive_fields()
+
+        mappings, partner_fields = (
+            PartnerFieldSheetParser.build_column_mappings(
+                [
+                    "custom_partner_field",
+                    "inactive_spotlight_field",
+                    "inactive_spotlight_object_score",
+                ],
+                self.contributor,
+            )
+        )
+
+        self.assertEqual(
+            set(mappings),
+            {
+                "custom_partner_field",
+                "inactive_spotlight_field",
+                "inactive_spotlight_object_score",
+            },
+        )
+        self.assertEqual(
+            set(partner_fields),
+            {
+                "custom_partner_field",
+                "inactive_spotlight_field",
+                "inactive_spotlight_object",
+            },
+        )
+
+    def test_build_column_mappings_active_only_unchanged(self):
+        """
+        OSDEV-4009: a contributor who also has inactive fields can still
+        upload a sheet that uses active fields only, exactly as before.
+        """
+        self._add_inactive_fields()
+
+        mappings, partner_fields = (
+            PartnerFieldSheetParser.build_column_mappings(
+                [
+                    "custom_partner_field",
+                    "partner_object_field_metric_group_reporting_year",
+                ],
+                self.contributor,
+            )
+        )
+
+        self.assertEqual(
+            set(partner_fields),
+            {"custom_partner_field", "partner_object_field"},
+        )
+        self.assertEqual(len(mappings), 2)
+
+    def test_build_column_mappings_rejects_unassigned_inactive_field(self):
+        """
+        Including inactive fields must not widen permissions: an inactive
+        field that is not assigned to the contributor is still refused.
+        """
+        PartnerField.objects.get_all_including_inactive().create(
+            name="unassigned_inactive_field",
+            type=PartnerField.STRING,
+            label="Unassigned Inactive Field",
+            active=False,
+        )
+
+        with self.assertRaises(ValueError) as context:
+            PartnerFieldSheetParser.build_column_mappings(
+                ["unassigned_inactive_field"],
+                self.contributor,
+            )
+
+        self.assertIn("unassigned_inactive_field", str(context.exception))
+
+    def test_create_moderation_event_for_inactive_field(self):
+        """
+        OSDEV-4009 end to end: a row with values for inactive spotlight
+        fields goes through the real moderation event pipeline (permission
+        and type checks included) and creates an UPDATE moderation event
+        holding those values.
+        """
+        self._add_inactive_fields()
+        mappings, _ = PartnerFieldSheetParser.build_column_mappings(
+            [
+                "custom_partner_field",
+                "inactive_spotlight_field",
+                "inactive_spotlight_object_score",
+            ],
+            self.contributor,
+        )
+        processor = PartnerDataFileUploadProcessor(Mock())
+
+        moderation_id = processor.event_creator.create(
+            self.contributor,
+            {
+                "os_id": self.facility.id,
+                "custom_partner_field": "active value",
+                "inactive_spotlight_field": "inactive value",
+                "inactive_spotlight_object_score": "7",
+            },
+            mappings,
+        )
+
+        event = ModerationEvent.objects.get(uuid=moderation_id)
+        self.assertEqual(event.os_id, self.facility.id)
+        self.assertEqual(
+            event.raw_data["inactive_spotlight_field"],
+            "inactive value",
+        )
+        self.assertEqual(
+            event.raw_data["inactive_spotlight_object"],
+            {"score": 7},
+        )

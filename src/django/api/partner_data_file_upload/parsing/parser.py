@@ -169,8 +169,20 @@ class PartnerFieldSheetParser:
 
     @classmethod
     def get_contributor_partner_fields(cls, contributor) -> List[PartnerField]:
+        """
+        Return every partner field assigned to the contributor, inactive
+        ones included.
+
+        `contributor.partner_fields` goes through the active-only manager,
+        which would reject sheet columns for inactive spotlight fields.
+        Inactive fields are hidden from the public, but an assigned partner
+        must still be able to load data into them, matching the API and
+        `direct_data_load` behaviour.
+        """
         return list(
-            contributor.partner_fields.order_by("-name")
+            contributor.all_partner_fields_including_inactive.order_by(
+                "-name"
+            )
         )
 
     @classmethod
