@@ -853,7 +853,8 @@ class PartnerDataFileUploadTest(TestCase):
         )
         self.contributor.partner_fields.add(audit, audit_score)
 
-        # Step 2: map a sheet whose only column matches both fields.
+        # Step 2: work out which field the sheet's only column,
+        # 'audit_score', should fill. Its name matches both fields.
         mappings, _ = PartnerFieldSheetParser.build_column_mappings(
             ["audit_score"],
             self.contributor,
@@ -890,7 +891,8 @@ class PartnerDataFileUploadTest(TestCase):
         # active ones from setUp.
         self._add_inactive_fields()
 
-        # Step 2: map a sheet's columns, one active field and two inactive.
+        # Step 2: work out which field each sheet column fills: one
+        # active field and two inactive ones.
         mappings, _ = PartnerFieldSheetParser.build_column_mappings(
             [
                 "custom_partner_field",
