@@ -7,6 +7,10 @@ The score says nothing about whether the data is correct, so nothing here
 accurate.
 '''
 
+# Waffle switch: on, every visitor sees profile completeness; off, the
+# endpoint answers 404 and the page shows nothing.
+PROFILE_COMPLETENESS_SWITCH = 'show_profile_completeness'
+
 # The eight components the scorer averages into the score, in display
 # order, keyed by the scorer's own output column names.
 COMPONENTS = (
