@@ -95,7 +95,7 @@ class ProcessingFacilityList(ProcessingFacility):
         `enable_list_cleaning_feedback` switch inside `start_run`, and never
         allowed to break the parse step.
         '''
-        from api.services.list_cleaning import start_run
+        from api.services.list_cleaning import fail_to_start, start_run
         try:
             # The parse runs inside the list-create transaction, so a
             # database error here is kept to its own savepoint: without
@@ -112,6 +112,18 @@ class ProcessingFacilityList(ProcessingFacility):
                 message=error_message,
                 extra_data={'affected_list': str(self.__facility_list)}
             )
+            # Leave a FAILED run behind, so the contributor's dialog
+            # shows "checks unavailable" instead of waiting for a run
+            # that will never come. Its own savepoint, and never a
+            # reason to fail the parse.
+            try:
+                with transaction.atomic():
+                    fail_to_start(self.__facility_list, str(e))
+            except Exception as record_error:
+                log.error(
+                    '[List Upload] Could not record the failed list '
+                    f'cleaning start either: {record_error}'
+                )
             return
         if run is not None:
             log.info(

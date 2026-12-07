@@ -79,7 +79,7 @@ describe('ListCleaningReviewDialog', () => {
         expect(
             screen.getByText('under a minute', { selector: 'strong' }),
         ).toBeInTheDocument();
-        expect(screen.getByText(/Reading the rows/)).toBeInTheDocument();
+        expect(screen.getByText(/Reading your file/)).toBeInTheDocument();
         expect(screen.getByRole('progressbar', { name: /Estimated progress/ })).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: /Skip and go to my list/ }));
         expect(onContinue).toHaveBeenCalled();
@@ -88,6 +88,91 @@ describe('ListCleaningReviewDialog', () => {
     test('explains when the checks could not run', () => {
         renderDialog(reviewData({ run: { status: 'FAILED', error: 'x' } }));
         expect(screen.getByText('Automatic checks unavailable')).toBeInTheDocument();
+    });
+
+    // The dialog opens before the upload's parse job has run, so the
+    // server reports the parse beside the run (OSDEV-4020).
+    const noRun = (parse, extra = {}) => ({
+        run: null,
+        summary: null,
+        rows: [],
+        enabled: true,
+        tour_seen: false,
+        parse,
+        parsing_errors: [],
+        ...extra,
+    });
+
+    test('while the file is still being read, the steps say so', () => {
+        renderDialog(noRun('pending'));
+        expect(screen.getByText('Checking your list for problems')).toBeInTheDocument();
+        const reading = screen.getByText(/Reading your file/);
+        expect(reading.textContent).toMatch(/^\u2022/);
+        expect(screen.getByText(/Checking every row/).textContent).toMatch(/^\u2022/);
+    });
+
+    test('once the file is read, reading is ticked while the run starts', () => {
+        renderDialog(noRun('done'));
+        expect(screen.getByText(/Reading your file/).textContent).toMatch(/^\u2713/);
+    });
+
+    test('a file the parse rejected shows its errors and goes to the list', () => {
+        const { onContinue } = renderDialog(
+            noRun('failed', {
+                parsing_errors: [
+                    {
+                        message: 'Required Fields are missing: name, address, country.',
+                        field: 'non_field_errors',
+                        type: 'RequiredFieldsMissingError',
+                    },
+                    { message: 'Sheet "Data" is empty.', type: 'Other' },
+                ],
+            }),
+        );
+        expect(screen.getByText('We could not read your file')).toBeInTheDocument();
+        expect(screen.queryByText('Checking your list for problems')).not.toBeInTheDocument();
+        // The raw message is replaced by the list page's mapped copy, with
+        // its template link, so the two screens never disagree.
+        expect(screen.getByText(/required columns are missing/)).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: /template/ })).toBeInTheDocument();
+        expect(screen.getByText('Sheet "Data" is empty.')).toBeInTheDocument();
+        expect(screen.getByText(/continue to have trouble/)).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: /Go to my list/ }));
+        expect(onContinue).toHaveBeenCalled();
+    });
+
+    test('with the checks switched off and no run, it does not wait', () => {
+        renderDialog(noRun('done', { enabled: false }));
+        expect(screen.getByText('Automatic checks unavailable')).toBeInTheDocument();
+    });
+
+    test('after the wait limit the file is still being read, and polling slows', () => {
+        // 'modern' so Date.now() advances with the clock (the limit is
+        // measured from when the dialog opened).
+        jest.useFakeTimers('modern');
+        try {
+            renderDialog(noRun('pending'));
+            // Mounting fetches once; every 3 s poll adds one.
+            const before = actions.fetchFacilityListCleaning.mock.calls.length;
+            act(() => {
+                jest.advanceTimersByTime(30 * 1000);
+            });
+            expect(actions.fetchFacilityListCleaning.mock.calls.length).toBe(before + 10);
+            act(() => {
+                jest.advanceTimersByTime(3 * 60 * 1000);
+            });
+            expect(screen.getByText('Still reading your file')).toBeInTheDocument();
+            expect(screen.getByText(/Your file is still being read/)).toBeInTheDocument();
+            expect(screen.getByRole('button', { name: /Continue to my list/ })).toBeInTheDocument();
+            // Past the limit the poll runs every 15 s, not every 3 s.
+            const slowFrom = actions.fetchFacilityListCleaning.mock.calls.length;
+            act(() => {
+                jest.advanceTimersByTime(60 * 1000);
+            });
+            expect(actions.fetchFacilityListCleaning.mock.calls.length).toBe(slowFrom + 4);
+        } finally {
+            jest.useRealTimers();
+        }
     });
 
     test('the review step shows the journey, the tracker, the tiers and the one submission', () => {

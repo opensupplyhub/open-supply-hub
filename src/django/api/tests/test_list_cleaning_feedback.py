@@ -626,6 +626,88 @@ class ListCleaningFeedbackTest(APITestCase):
         response = self.client.get(self.url())
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIsNone(response.data['run'])
+        # The parse has written the header (and rows), so the dialog
+        # waits for the run, not for the file to be read.
+        self.assertEqual(response.data['parse'], 'done')
+        self.assertEqual(response.data['parsing_errors'], [])
+
+    # -- the parse, as seen by the dialog (OSDEV-4020) -------------------
+
+    def test_get_reports_a_parse_still_pending(self):
+        # The dialog opens as soon as the upload returns, before the
+        # parse job has written anything: no header, no rows, no run.
+        self.list.header = ''
+        self.list.save(update_fields=['header'])
+        FacilityListItem.objects.filter(source=self.source).delete()
+        self.client.force_login(self.user)
+        response = self.client.get(self.url())
+        self.assertIsNone(response.data['run'])
+        self.assertEqual(response.data['parse'], 'pending')
+        self.assertEqual(response.data['parsing_errors'], [])
+
+    def test_get_reports_rows_without_a_header_as_parsed(self):
+        self.list.header = ''
+        self.list.save(update_fields=['header'])
+        self.client.force_login(self.user)
+        response = self.client.get(self.url())
+        self.assertEqual(response.data['parse'], 'done')
+
+    def test_get_reports_a_failed_parse_with_its_errors(self):
+        # A parse that rejects the file never starts a run; the errors
+        # it saved are the ones the list page shows.
+        errors = [{
+            'message': 'Required Fields are missing: name, address, '
+                       'country.',
+            'field': 'non_field_errors',
+            'type': 'RequiredFieldsMissingError',
+        }]
+        self.list.header = ''
+        self.list.parsing_errors = errors
+        self.list.save(update_fields=['header', 'parsing_errors'])
+        FacilityListItem.objects.filter(source=self.source).delete()
+        self.client.force_login(self.user)
+        response = self.client.get(self.url())
+        self.assertIsNone(response.data['run'])
+        self.assertEqual(response.data['parse'], 'failed')
+        self.assertEqual(response.data['parsing_errors'], errors)
+
+    def test_get_with_a_run_reports_the_parse_too(self):
+        self._ingested_run()
+        self.client.force_login(self.user)
+        response = self.client.get(self.url())
+        self.assertEqual(response.data['run']['status'], 'COMPLETE')
+        self.assertEqual(response.data['parse'], 'done')
+        self.assertEqual(response.data['parsing_errors'], [])
+
+    @override_switch(SWITCH_NAME, active=True)
+    def test_list_level_parse_errors_start_no_run(self):
+        from api.facility_actions.processing_facility_list import (
+            ProcessingFacilityList,
+        )
+        from contricleaner.lib.dto.list_dto import ListDTO
+        errors = [{'message': 'Required Fields are missing: name, '
+                              'address, country.',
+                   'field': 'non_field_errors',
+                   'type': 'RequiredFieldsMissingError'}]
+        self.list.header = ''
+        self.list.save(update_fields=['header'])
+        FacilityListItem.objects.filter(source=self.source).delete()
+        with self.assertLogs('api.facility_actions.processing_facility_list',
+                             level='ERROR'):
+            ProcessingFacilityList({
+                'facility_list': self.list,
+                'contri_cleaner_processed_data': ListDTO(
+                    rows=[], errors=errors),
+                'parsing_started': str(timezone.now()),
+            }).process_facility()
+        self.list.refresh_from_db()
+        self.assertEqual(self.list.parsing_errors, errors)
+        self.assertFalse(self.list.cleaning_runs.exists())
+        self.client.force_login(self.user)
+        response = self.client.get(self.url())
+        self.assertIsNone(response.data['run'])
+        self.assertEqual(response.data['parse'], 'failed')
+        self.assertEqual(response.data['parsing_errors'], errors)
 
     def test_contributor_sees_must_fix_and_notes_as_advisory(self):
         # The pipeline's moderator notes reach the contributor as
@@ -2001,6 +2083,17 @@ class ListCleaningFeedbackTest(APITestCase):
                 self.assertEqual(
                     FacilityListItem.objects.filter(
                         source=self.source).count(), 3)
+        # A FAILED run is left behind, so the dialog shows "checks
+        # unavailable" instead of waiting for a run that never comes.
+        run = self.list.cleaning_runs.get()
+        self.assertEqual(run.status, ListCleaningRun.FAILED)
+        self.assertIn('division by zero', run.error)
+        self.assertEqual(run.closed_reason, ListCleaningRun.FAILED_RUN)
+        self.assertIsNotNone(run.closed_at)
+        self.client.force_login(self.user)
+        response = self.client.get(self.url())
+        self.assertEqual(response.data['run']['status'], 'FAILED')
+        self.assertEqual(response.data['parse'], 'done')
 
     def test_uploaded_row_column_does_not_overwrite_the_row_number(self):
         item = self.items[0]

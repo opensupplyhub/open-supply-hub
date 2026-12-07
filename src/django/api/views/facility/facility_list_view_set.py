@@ -496,21 +496,27 @@ class FacilityListViewSet(ModelViewSet):
         superusers. `run` is null when no run has been started.
         `tour_seen` says whether this user has closed the walkthrough
         before, so the review opens without it.
+
+        The dialog opens before the upload's parse job has run, so
+        `parse` says where that stands (`pending`, `done` or `failed`)
+        and `parsing_errors` carries the list-level errors of a failed
+        parse, the same ones the list page shows: a parse that fails
+        never starts a run, so without them `run: null` would be
+        indistinguishable from a parse still queued.
         """
         facility_list = self._get_list_for_user(request, pk)
         tour_seen = list_cleaning.tour_seen(request.user)
         run = facility_list.cleaning_runs.first()
         if run is None:
-            return Response({
-                'enabled': list_cleaning.feature_enabled(),
-                'run': None, 'summary': None, 'rows': [],
-                'tour_seen': tour_seen,
-            })
-        run = list_cleaning.settle_run(run)
-        data = serialize_run(
-            run, include_internal=request.user.is_superuser)
+            data = {'run': None, 'summary': None, 'rows': []}
+        else:
+            run = list_cleaning.settle_run(run)
+            data = serialize_run(
+                run, include_internal=request.user.is_superuser)
         data['enabled'] = list_cleaning.feature_enabled()
         data['tour_seen'] = tour_seen
+        data['parse'] = list_cleaning.parse_state(facility_list)
+        data['parsing_errors'] = facility_list.parsing_errors or []
         return Response(data)
 
     @staticmethod
