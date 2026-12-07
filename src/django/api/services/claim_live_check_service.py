@@ -122,7 +122,7 @@ def is_claim_live_check_active() -> bool:
 def get_dev_stub() -> str:
     '''
     The local development stub's instruction, or '' when there is none.
-    Only honoured with DEBUG on, which is the Local environment alone.
+    Only honored with DEBUG on, which is the Local environment alone.
     '''
     return settings.CLAIMS_LIVE_REVIEW_DEV_STUB if settings.DEBUG else ''
 

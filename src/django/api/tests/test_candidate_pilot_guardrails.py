@@ -422,7 +422,7 @@ class CandidateGuardModelBoundaryTest(CandidateGuardFixtureMixin, TestCase):
 class ContributorUploadBlankNameStillRejectedTest(TestCase):
     """AC #1: a blank name is still rejected at the API boundary, exactly
     as before this change, so the model guard is a backstop and never the
-    first line of defence for contributor uploads.
+    first line of defense for contributor uploads.
 
     Paths and where their existing coverage lives:
 

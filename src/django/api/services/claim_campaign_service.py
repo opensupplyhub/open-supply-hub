@@ -96,7 +96,7 @@ def resolve_claim_campaign(facility, code):
     nothing. An invalid or unknown code never blocks the claim.
 
     A campaign's roster is its chosen suppliers when it has any;
-    otherwise (v1 behaviour) it is every facility on the contributor's
+    otherwise (v1 behavior) it is every facility on the contributor's
     currently-active uploaded lists (replaced lists do not count).
 
     While the claim_campaigns switch is off no attribution happens at

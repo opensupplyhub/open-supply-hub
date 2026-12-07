@@ -135,7 +135,7 @@ class ContriBot:
         bot.save(targetfolder="./output")
 
     Attributes:
-        df: Normalised facility data (column names lowercased, index offset for Excel rows).
+        df: Normalized facility data (column names lowercased, index offset for Excel rows).
         wb: The openpyxl workbook, including generated report sheets.
         diagnostics_table: Table-level findings (``T*`` codes).
         diagnostics_column: Cell-level findings (``C*`` codes).
@@ -1156,7 +1156,7 @@ class ContriBot:
     def check_table(self):
         """Run table-level checks and collect column statistics.
 
-        Validates required columns, lat/lng pairing, unrecognised columns, and
+        Validates required columns, lat/lng pairing, unrecognized columns, and
         empty tables. Populates ``diagnostics_table`` with ``T*`` codes.
         """
         self._add_stats(
@@ -1972,7 +1972,7 @@ class ContriBot:
         return self.comments
 
     def check_column_multiple_commas(self, column):
-        """Detect and normalise consecutive or empty comma-separated segments (``C0020``).
+        """Detect and normalize consecutive or empty comma-separated segments (``C0020``).
 
         Args:
             column: Lowercased column name to inspect (typically ``name`` or ``address``).
@@ -2122,7 +2122,7 @@ class ContriBot:
             sheet: openpyxl worksheet.
             row_number: Zero-based row index.
             font_size: Font size used to pick height heuristics.
-            rows: Optional pre-materialised ``list(sheet.rows)``. Callers that
+            rows: Optional pre-materialized ``list(sheet.rows)``. Callers that
                 loop over every row should pass it, otherwise each call walks
                 the whole sheet again and the loop becomes quadratic.
 
@@ -2166,7 +2166,7 @@ class ContriBot:
     def check_name_address_duplicates(self):
         """Find similar or duplicate name/address pairs and populate Similarities (``T0010``–``T0014``).
 
-        Compares all row pairs using fuzzy matching on normalised names and
+        Compares all row pairs using fuzzy matching on normalized names and
         addresses. Writes results to the Similarities sheet and records table-level
         duplicate findings.
         """

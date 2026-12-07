@@ -56,7 +56,7 @@ const renderSearch = props => {
 };
 
 describe('IsicSearch', () => {
-    test('is labelled Industry Classification and loads on focus', () => {
+    test('is labeled Industry Classification and loads on focus', () => {
         const { input, onLoad } = renderSearch();
 
         expect(screen.getByText('Industry Classification')).toBeTruthy();

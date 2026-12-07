@@ -7,7 +7,7 @@ import ProfileVisibilityNote from '../Shared/ProfileVisibilityNote/ProfileVisibi
 /*
  * Claimant-submitted details (OSDEV-3356): everything else the
  * claimant provided on the claim form that verification doesn't
- * surface — evidence for judgement calls (LinkedIn especially), shown
+ * surface — evidence for judgment calls (LinkedIn especially), shown
  * compactly and only when present.
  */
 

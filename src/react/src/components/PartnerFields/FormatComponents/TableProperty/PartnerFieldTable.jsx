@@ -7,7 +7,7 @@ import tablePropertyStyles from './styles';
 /**
  * Render an object value as a table, driven by the `format: "table"`
  * marker on its schema (see `getTableConfig`): one row per marked
- * property, labelled by the property's title, and one column per
+ * property, labeled by the property's title, and one column per
  * header the schema names. Renders nothing when the schema carries no
  * usable marker or the value has no rows.
  */

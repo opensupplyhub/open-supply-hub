@@ -519,7 +519,7 @@ class CandidatesListEndpointTest(APITestCase):
         self.assertIn(self.c_alone.id, self._ids(first))
 
         # A facility confirmed next to it after the order was cached: the
-        # id is still in the cached list, but the row now has a neighbour
+        # id is still in the cached list, but the row now has a neighbor
         # and must not be served under has_nearby=false.
         self._create_facility(
             self.list_source,

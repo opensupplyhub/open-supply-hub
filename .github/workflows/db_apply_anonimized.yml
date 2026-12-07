@@ -58,7 +58,7 @@ jobs:
           # (deployment/terraform/database_restore.tf), and streams its log here.
           bash ./deployment/run_restore_task start "${{ vars.ENV_NAME }}"
       - name: Stop the restore task
-        # Also runs when the workflow is cancelled or a step fails, so the
+        # Also runs when the workflow is canceled or a step fails, so the
         # Fargate task doesn't keep restoring on its own.
         if: always()
         env:
@@ -135,7 +135,7 @@ jobs:
         run: |
           bash ./deployment/clear_opensearch/clear_opensearch.sh
       - name: Close the OpenSearch tunnel
-        # Also runs when the workflow is cancelled or a step fails.
+        # Also runs when the workflow is canceled or a step fails.
         if: always()
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
