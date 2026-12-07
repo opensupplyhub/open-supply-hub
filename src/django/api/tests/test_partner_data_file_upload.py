@@ -764,6 +764,92 @@ class PartnerDataFileUploadTest(TestCase):
         self.assertIn("unsupported array", str(context.exception))
         self.assertIn("inactive_list_object", str(context.exception))
 
+    def _add_active_object_with_array(self):
+        """
+        Create the active object field 'active_list_object' and assign it to
+        self.contributor. Its schema matches 'inactive_list_object' from
+        _add_inactive_object_with_array: 'score' (an integer) and
+        'certifications' (an array of strings). Returns the field.
+        """
+        field = PartnerField.objects.create(
+            name="active_list_object",
+            type=PartnerField.OBJECT,
+            label="Active List Object",
+            json_schema={
+                "type": "object",
+                "properties": {
+                    "score": {"type": "integer"},
+                    "certifications": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                    },
+                },
+            },
+        )
+        self.contributor.partner_fields.add(field)
+        return field
+
+    def test_unused_active_array_field_does_not_block_upload(self):
+        """
+        build_column_mappings does not raise for a sheet whose only column
+        is 'custom_partner_field', even though the contributor also has the
+        active field 'active_list_object', which has an array property.
+
+        This is a change in behaviour for active fields. Before OSDEV-4009,
+        the array check looked at every field assigned to the contributor,
+        so 'active_list_object' made every sheet upload for this
+        contributor fail, including sheets with no column for it. Now only
+        fields the sheet has a column for are checked.
+        test_unused_inactive_array_field_does_not_block_upload covers the
+        same case for an inactive field.
+        """
+        # Step 1: assign self.contributor the active field
+        # 'active_list_object', which has the array property
+        # 'certifications'.
+        self._add_active_object_with_array()
+
+        # Step 2: call build_column_mappings for a sheet with no column for
+        # 'active_list_object'.
+        mappings, partner_fields = (
+            PartnerFieldSheetParser.build_column_mappings(
+                ["custom_partner_field"],
+                self.contributor,
+            )
+        )
+
+        # Step 3: check that no error was raised and that the only column
+        # was matched to 'custom_partner_field'.
+        self.assertEqual(set(mappings), {"custom_partner_field"})
+        self.assertEqual(set(partner_fields), {"custom_partner_field"})
+
+    def test_used_active_array_field_is_still_rejected(self):
+        """
+        build_column_mappings still raises the "unsupported array
+        properties" error when the sheet has a column for the active field
+        'active_list_object' ('active_list_object_score'), because that
+        field also has an array property, 'certifications'.
+        test_used_array_field_is_still_rejected covers the same case for an
+        inactive field.
+        """
+        # Step 1: assign self.contributor the active field
+        # 'active_list_object', which has the array property
+        # 'certifications'.
+        self._add_active_object_with_array()
+
+        # Step 2: call build_column_mappings for a sheet with the column
+        # 'active_list_object_score', which fills the 'score' property of
+        # 'active_list_object', and check that it raises.
+        with self.assertRaises(ValueError) as context:
+            PartnerFieldSheetParser.build_column_mappings(
+                ["custom_partner_field", "active_list_object_score"],
+                self.contributor,
+            )
+
+        # Step 3: check that the error is the array error and names
+        # 'active_list_object'.
+        self.assertIn("unsupported array", str(context.exception))
+        self.assertIn("active_list_object", str(context.exception))
+
     def test_column_aimed_at_array_property_gets_array_error(self):
         """
         A column for the array property itself,
