@@ -16,32 +16,16 @@ from api.profile_completeness import (
 @throttle_classes([])
 def profile_completeness(request, os_id):
     """
-    Returns the latest profile completeness score stored for a production
-    location. Answers 404 while the `show_profile_completeness` switch is
-    off, and for a location with no stored score.
+    Internal endpoint for the production location page: the latest profile
+    completeness score stored for a location. Not part of the public API
+    and not in the API docs. Answers 404 while the
+    `show_profile_completeness` switch is off, and for a location with no
+    stored score.
 
-    It is a separate endpoint rather than a field on
-    `GET /api/facilities/{os_id}/` so turning the switch on or off takes
-    effect without waiting for that response's caches to expire.
-
-    ## Sample Response
-
-        {
-            "os_id": "IN20190866W0EJK",
-            "value": 0.63,
-            "level": 2,
-            "level_name": "Enhanced",
-            "max_level": 3,
-            "components": [
-                {
-                    "key": "claimed_status",
-                    "label": "Claimed status",
-                    "value": 1.0
-                }
-            ],
-            "scorer_version": "v111126",
-            "run_date": "2026-11-11"
-        }
+    It is separate from `GET /api/facilities/{os_id}/` so turning the
+    switch on or off takes effect without waiting for that response's
+    caches to expire. The scorer version and run date stay internal (the
+    Django admin lists them).
     """
     if not switch_is_active(PROFILE_COMPLETENESS_SWITCH):
         raise Http404()
@@ -66,6 +50,4 @@ def profile_completeness(request, os_id):
             }
             for key, label in COMPONENTS
         ],
-        'scorer_version': run.scorer_version,
-        'run_date': run.run_date,
     })

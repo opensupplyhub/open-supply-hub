@@ -125,9 +125,6 @@ public_apis = [
     path('api/claim-statuses/', views.claim_statuses, name='claim_statuses'),
     path('api/claim-profile-options/', views.claim_profile_options,
          name='claim_profile_options'),
-    path('api/profile-completeness/<str:os_id>/',
-         views.profile_completeness,
-         name='profile_completeness'),
     path('api/facility-processing-types/', views.facility_processing_types,
          name='facility_processing_types'),
     path('api/taxonomy-counts/', views.TaxonomyCountsView.as_view(),
@@ -292,6 +289,12 @@ internal_apis = [
     path('tile/<layer>/<cachekey>/<int:z>/<int:x>/<int:y>.<ext>',
          views.get_tile, name='tile'),
     path('api/current_tile_cache_key/', views.current_tile_cache_key),
+    # Internal: read by the production location page only, so it is kept
+    # out of the public API docs. Under api/ so CloudFront routes it to
+    # Django.
+    path('api/profile-completeness/<str:os_id>/',
+         views.profile_completeness,
+         name='profile_completeness'),
     path(
         'api-blocks/',
         views.ApiBlockViewSet.as_view({'get': 'list'}),

@@ -46,8 +46,8 @@ class ProfileCompletenessEndpointTest(ProfileCompletenessTestBase):
         self.assertEqual(data['level'], 2)
         self.assertEqual(data['level_name'], 'Enhanced')
         self.assertEqual(data['max_level'], 3)
-        self.assertEqual(data['scorer_version'], 'v111126')
-        self.assertEqual(data['run_date'], '2026-11-11')
+        self.assertNotIn('scorer_version', data)
+        self.assertNotIn('run_date', data)
         self.assertEqual(
             [c['key'] for c in data['components']], list(COMPONENT_KEYS)
         )
@@ -55,6 +55,14 @@ class ProfileCompletenessEndpointTest(ProfileCompletenessTestBase):
             data['components'][0],
             {'key': 'claimed_status', 'label': 'Claimed status', 'value': 1},
         )
+
+    def test_not_in_the_public_api_docs(self):
+        response = self.client.get('/api/docs/?format=openapi')
+        self.assertEqual(response.status_code, 200)
+        docs = response.content.decode()
+        # A neighbouring public endpoint is there, so the docs are complete.
+        self.assertIn('claim-profile-options', docs)
+        self.assertNotIn('profile-completeness', docs)
 
     @override_switch(PROFILE_COMPLETENESS_SWITCH, active=False)
     def test_switch_off_gets_404(self):
