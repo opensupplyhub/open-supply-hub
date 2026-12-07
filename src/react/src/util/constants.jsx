@@ -634,6 +634,9 @@ export const ENABLE_V1_CLAIMS_FLOW = 'enable_v1_claims_flow';
 // Earth Genome candidate pilot kill switch (OSDEV-3627): off hides the
 // candidate footprint layer; the API answers 404 for candidates anyway.
 export const EARTH_GENOME_CANDIDATES = 'earth_genome_candidates';
+// Profile completeness on production location profiles (OSDEV-3495): the
+// endpoint answers 404 while it is off, and the page shows nothing.
+export const SHOW_PROFILE_COMPLETENESS = 'show_profile_completeness';
 // Relaxed claim eligibility (employees may claim) — swaps the
 // owner/manager wording across claimant- and moderator-facing copy.
 export const RELAXED_CLAIM_ELIGIBILITY = 'relaxed_claim_eligibility';

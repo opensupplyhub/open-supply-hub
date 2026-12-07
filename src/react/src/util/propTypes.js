@@ -40,6 +40,7 @@ import {
     ENABLE_CLAIMS_V2_DASHBOARD,
     RELAXED_CLAIM_ELIGIBILITY,
     EARTH_GENOME_CANDIDATES,
+    SHOW_PROFILE_COMPLETENESS,
     CLAIM_LIVE_CHECK,
 } from './constants';
 
@@ -392,6 +393,7 @@ export const featureFlagPropType = oneOf([
     RELAXED_CLAIM_ELIGIBILITY,
     EARTH_GENOME_CANDIDATES,
     CLAIM_LIVE_CHECK,
+    SHOW_PROFILE_COMPLETENESS,
 ]);
 
 export const facilityClaimsListPropType = arrayOf(
