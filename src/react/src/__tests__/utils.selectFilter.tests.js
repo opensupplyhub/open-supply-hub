@@ -99,3 +99,22 @@ describe('"and" is only dropped when something else remains', () => {
         expect(filterSelectOption(option('And Company'), 'and')).toBe(true);
     });
 });
+
+// react-select folds accents with a lookup table, and that table covers
+// letters whose diacritic is a stroke or a slash. NFD cannot decompose those,
+// so a hand-rolled NFD copy of the substring test silently stopped finding
+// names that carry one. The substring pass is react-select's own filter for
+// this reason; these pin the behaviour so a future copy cannot regress it.
+describe('letters that NFD cannot decompose are still matched', () => {
+    [
+        ['Trønderby Register Centre', 'tronderby'],
+        ['Trønderby Register Centre', 'tronderby register'],
+        ['Szkło-Werk', 'szklo'],
+        ['Oddział Wschód Sp. z o.o.', 'oddzial'],
+        ['Đại Phú Garment', 'dai phu'],
+    ].forEach(([label, query]) => {
+        it(`finds "${label}" from "${query}"`, () => {
+            expect(filterSelectOption(option(label), query)).toBe(true);
+        });
+    });
+});

@@ -7,11 +7,25 @@
  * typing the spaces around the ampersand, and the unspaced spelling the brand
  * itself uses matches nothing. See OSDEV-4026.
  *
- * The matcher below keeps that substring test and adds a token pass on top, so
- * the two are a union: an option the dropdown finds today is still found, and
- * the token pass can only add options. That mirrors the guarantee made for the
- * free-text facility search in OSDEV-3790.
+ * The matcher below calls that filter and adds a token pass on top, so the two
+ * are a union: an option the dropdown finds today is still found, and the token
+ * pass can only add options. That mirrors the guarantee made for the free-text
+ * facility search in OSDEV-3790.
+ *
+ * The substring half is react-select's own `createFilter()` rather than a
+ * reimplementation of it, because reimplementing it broke that guarantee once
+ * already. react-select folds accents with a lookup table, not with NFD, and
+ * that table covers letters whose diacritic is a stroke or a slash \u2014 "\u00f8", "\u0142",
+ * "\u0111". NFD cannot decompose those: each is a single indivisible code point
+ * rather than a base letter with a mark added. An NFD-based copy left them
+ * intact, `normalize()` below then treated them as punctuation and split the
+ * word around them, and names carrying one stopped being reachable by their
+ * plain ASCII spelling even though the dropdown finds them today. Calling the
+ * real filter makes the guarantee structural rather than something to
+ * re-verify by hand.
  */
+
+import { createFilter } from 'react-select';
 
 const foldDiacritics = value =>
     value.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -55,10 +69,26 @@ const matchesTokens = (label, tokens) => {
     );
 };
 
-const matchesSubstring = (candidate, rawInput) =>
-    foldDiacritics(candidate.toLowerCase()).indexOf(
-        foldDiacritics(rawInput.toLowerCase().trim()),
-    ) > -1;
+// react-select's default filter, with its own defaults: a substring test over
+// `${label} ${value}`, trimmed, case-insensitive and accent-folded. Searching a
+// contributor by its id keeps working because `value` is part of what it
+// stringifies.
+const matchesSubstring = createFilter();
+
+// react-select runs the filter over every option on each keystroke, so the
+// query would otherwise be re-tokenized once per option. Only the most recent
+// one is worth holding on to.
+let lastRawInput;
+let lastTokens;
+
+const tokensFor = rawInput => {
+    if (rawInput !== lastRawInput) {
+        lastRawInput = rawInput;
+        lastTokens = tokenize(rawInput);
+    }
+
+    return lastTokens;
+};
 
 /**
  * A react-select `filterOption`. `option` is `{ label, value, data }`.
@@ -68,16 +98,13 @@ export const filterSelectOption = (option, rawInput) => {
         return true;
     }
 
-    const label = option.label || '';
-    // `value` stays in the substring candidate so searching a contributor by
-    // its id keeps working.
-    if (matchesSubstring(`${label} ${option.value || ''}`, rawInput)) {
+    if (matchesSubstring(option, rawInput)) {
         return true;
     }
 
-    const tokens = tokenize(rawInput);
+    const tokens = tokensFor(rawInput);
 
-    return tokens.length > 0 && matchesTokens(label, tokens);
+    return tokens.length > 0 && matchesTokens(option.label || '', tokens);
 };
 
 export default filterSelectOption;
