@@ -52,6 +52,7 @@ docker compose exec django python manage.py test
 ## Release notes & PR descriptions
 
 - To write the description for each PR, use the [pr-description](.agent/skills/pr-description/SKILL.md) skill.
+- To write a PR's AI Prompt Log (a Confluence page, linked from the PR), use the [ai-prompt-log](.agent/skills/ai-prompt-log/SKILL.md) skill.
 - To update the GitHub engineering release notes, use the [release-notes](.agent/skills/release-notes/SKILL.md) skill.
 - To create Confluence release notes and a Slack post draft, use the [confluence-release-notes](.agent/skills/confluence-release-notes/SKILL.md) skill.
 
@@ -59,12 +60,13 @@ docker compose exec django python manage.py test
 
 IMPORTANT: Every PR body must follow the repository template at [pull_request_template.md](pull_request_template.md). Read that file before drafting a PR description, and reproduce its sections in order with the guidance HTML comments removed:
 
-1. `## Jira Ticket` — link as `[OSDEV-123](https://opensupplyhub.atlassian.net/browse/OSDEV-123)`, derived from the branch name when possible.
-2. `## Summary of Changes` — what changed and why, including the root cause found and the approach taken.
-3. `## Type of Change` — check every box that applies.
-4. `## Testing` — how the change was verified; screenshots or a recording for UI changes, requests/queries for backend changes.
-5. `## Known TODO Items` — deferred work, follow-up tickets, known limitations, or `None`.
-6. `## Checklist` — keep the Implementation / Testing & Validation / Documentation & Communication / Final Review subsections.
+1. `## Checklist` — keep the Implementation / Testing & Validation / Documentation & Communication / Final Review subsections. It comes first so reviewers see its state at a glance.
+2. `## Jira Ticket` — link as `[OSDEV-123](https://opensupplyhub.atlassian.net/browse/OSDEV-123)`, derived from the branch name when possible.
+3. `## Summary of Changes` — what changed and why, including the root cause found and the approach taken.
+4. `## Type of Change` — check every box that applies.
+5. `## Testing` — how the change was verified; screenshots or a recording for UI changes, requests/queries for backend changes.
+6. `## Known TODO Items` — deferred work, follow-up tickets, known limitations, or `None`.
+7. `## AI Prompt Log` — a one-line link to the PR's AI Prompt Log page in Confluence, or `No AI assistance used.` Required on every PR. Never paste prompts into the PR or the repository: it is public. Right after opening the PR, run the [ai-prompt-log](.agent/skills/ai-prompt-log/SKILL.md) skill, which writes the page and adds the link.
 
 Do not invent, drop, or reorder sections. Leave a section as `N/A` only when it genuinely does not apply. Never check a checklist box on the user's behalf unless the work was actually verified — leave it unchecked and flag it instead.
 

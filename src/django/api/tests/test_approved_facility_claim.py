@@ -13,6 +13,7 @@ from api.models import (
     Source,
     User,
 )
+from api.models.extended_field import ExtendedField
 from api.models.facility.facility_index import FacilityIndex
 from rest_framework.test import APITestCase
 from waffle.testutils import override_switch
@@ -192,6 +193,228 @@ class ApprovedFacilityClaimTest(APITestCase):
         self.assertEqual(updated_description, "test_facility_description")
 
         self.assertEqual(len(mail.outbox), 1)
+
+    def save_parent_company(self, parent_company, **fields):
+        # Approve the claim without saving this test's copy of it: a
+        # full save would write the copy's stale values over whatever an
+        # earlier request in the same test stored.
+        FacilityClaim.objects.filter(pk=self.facility_claim.id).update(
+            status=FacilityClaimStatuses.APPROVED
+        )
+        payload = {
+            "facility_description": "description",
+            "facility_phone_number_publicly_visible": False,
+            "point_of_contact_publicly_visible": False,
+            "office_info_publicly_visible": False,
+            "facility_website_publicly_visible": False,
+            "facility_parent_company": parent_company,
+        }
+        payload.update(fields)
+        return self.client.put(
+            "/api/facility-claims/{}/claimed/".format(self.facility_claim.id),
+            payload,
+            format="json",
+        )
+
+    def saved_claim(self):
+        return FacilityClaim.objects.get(pk=self.facility_claim.id)
+
+    def store_on_claim(self, **values):
+        # Sets the claim up in the database, where the endpoint reads
+        # it. Changing self.facility_claim alone would not reach it.
+        FacilityClaim.objects.filter(pk=self.facility_claim.id).update(
+            **values
+        )
+        claim = self.saved_claim()
+        for name, value in values.items():
+            self.assertEqual(value, getattr(claim, name))
+
+    @override_switch("claim_a_facility", active=True)
+    def test_typed_parent_company_at_the_length_limit_is_saved(self):
+        # The limit counts characters, so one outside the basic plane
+        # (sent by a browser as two UTF-16 units) still counts once.
+        for name in ("n" * 200, "n" * 199 + "\U0001F3ED"):
+            with self.subTest(name=name[-2:]):
+                response = self.save_parent_company(
+                    {"id": None, "name": name}
+                )
+
+                self.assertEqual(200, response.status_code)
+                self.assertEqual(
+                    name, self.saved_claim().parent_company_name
+                )
+
+    @override_switch("claim_a_facility", active=True)
+    def test_typed_parent_company_over_the_length_limit_is_rejected(self):
+        # Used to reach the database and fail there with a server error.
+        response = self.save_parent_company(
+            {"id": None, "name": "n" * 201},
+            facility_description="must not be saved",
+        )
+
+        self.assertEqual(400, response.status_code)
+        self.assertEqual(
+            ["The parent company must be 200 characters or fewer."],
+            response.json()["facility_parent_company"],
+        )
+        claim = self.saved_claim()
+        self.assertIsNone(claim.parent_company_name)
+        self.assertNotEqual("must not be saved", claim.facility_description)
+
+    @override_switch("claim_a_facility", active=True)
+    def test_female_workers_percentage_is_saved(self):
+        for sent, stored in ((40, 40), ("40", 40), (0, 0), (100, 100),
+                             (" 7 ", 7), (55.0, 55)):
+            with self.subTest(sent=sent):
+                response = self.save_parent_company(
+                    None, facility_female_workers_percentage=sent
+                )
+
+                self.assertEqual(200, response.status_code)
+                self.assertEqual(
+                    stored,
+                    self.saved_claim().facility_female_workers_percentage,
+                )
+
+    @override_switch("claim_a_facility", active=True)
+    def test_empty_female_workers_percentage_clears_the_value(self):
+        for sent in (None, ""):
+            with self.subTest(sent=sent):
+                self.save_parent_company(
+                    None, facility_female_workers_percentage=40
+                )
+                self.assertEqual(
+                    40, self.saved_claim().facility_female_workers_percentage
+                )
+                response = self.save_parent_company(
+                    None, facility_female_workers_percentage=sent
+                )
+
+                self.assertEqual(200, response.status_code)
+                self.assertIsNone(
+                    self.saved_claim().facility_female_workers_percentage
+                )
+
+    @override_switch("claim_a_facility", active=True)
+    def test_invalid_female_workers_percentage_is_rejected(self):
+        # Used to be saved as sent (112, -3) or cleared without an
+        # error (45.5, "abc").
+        self.save_parent_company(None, facility_female_workers_percentage=40)
+
+        for sent in (112, -3, "112", "45.5", 45.5, "abc", True, [40],
+                     "+50", "-0", "1e2", "\u0663\u0665", "9" * 5000,
+                     10 ** 30):
+            with self.subTest(sent=sent):
+                response = self.save_parent_company(
+                    None,
+                    facility_female_workers_percentage=sent,
+                    facility_description="must not be saved",
+                )
+
+                self.assertEqual(400, response.status_code)
+                self.assertEqual(
+                    ["Enter a whole number from 0 to 100."],
+                    response.json()["facility_female_workers_percentage"],
+                )
+                claim = self.saved_claim()
+                self.assertEqual(40, claim.facility_female_workers_percentage)
+                self.assertEqual("description", claim.facility_description)
+
+    @override_switch("claim_a_facility", active=True)
+    def test_typed_parent_company_is_saved_with_the_other_changes(self):
+        # The form sends a newly typed value with a null id (OSDEV-3914).
+        response = self.save_parent_company(
+            {"id": None, "name": "  New Parent Group "},
+            facility_description="a new description",
+        )
+
+        self.assertEqual(200, response.status_code)
+        claim = self.saved_claim()
+        self.assertEqual("New Parent Group", claim.parent_company_name)
+        self.assertIsNone(claim.parent_company)
+        self.assertEqual("a new description", claim.facility_description)
+        self.assertEqual(
+            "New Parent Group",
+            response.json()["facility_parent_company"]["name"],
+        )
+        extended_field = ExtendedField.objects.get(
+            facility_claim=claim,
+            field_name=ExtendedField.PARENT_COMPANY,
+        )
+        self.assertIn(
+            "New Parent Group", json.dumps(extended_field.value)
+        )
+
+    @override_switch("claim_a_facility", active=True)
+    def test_parent_company_saved_before_is_kept_when_sent_back(self):
+        # A typed value is read back with the name as its id, and the
+        # form sends it back unchanged.
+        self.store_on_claim(parent_company_name="Old Parent Co. Ltd.")
+        response = self.save_parent_company(
+            {"id": "Old Parent Co. Ltd.", "name": "Old Parent Co. Ltd."}
+        )
+
+        self.assertEqual(200, response.status_code)
+        claim = self.saved_claim()
+        self.assertEqual("Old Parent Co. Ltd.", claim.parent_company_name)
+        self.assertIsNone(claim.parent_company)
+
+    @override_switch("claim_a_facility", active=True)
+    def test_typed_parent_company_made_of_digits_is_not_a_contributor(self):
+        response = self.save_parent_company(
+            {"id": str(self.list_contributor.id),
+             "name": str(self.list_contributor.id)}
+        )
+
+        self.assertEqual(200, response.status_code)
+        claim = self.saved_claim()
+        self.assertEqual(
+            str(self.list_contributor.id), claim.parent_company_name
+        )
+        self.assertIsNone(claim.parent_company)
+
+    @override_switch("claim_a_facility", active=True)
+    def test_parent_company_without_an_id_is_saved_as_typed(self):
+        response = self.save_parent_company({"name": "Typed Group"})
+
+        self.assertEqual(200, response.status_code)
+        self.assertEqual("Typed Group", self.saved_claim().parent_company_name)
+
+    @override_switch("claim_a_facility", active=True)
+    def test_parent_company_with_a_contributor_id_links_the_contributor(self):
+        response = self.save_parent_company(
+            {"id": self.list_contributor.id, "name": "ignored"}
+        )
+
+        self.assertEqual(200, response.status_code)
+        claim = self.saved_claim()
+        self.assertEqual(self.list_contributor, claim.parent_company)
+        self.assertEqual(
+            self.list_contributor.name, claim.parent_company_name
+        )
+
+    @override_switch("claim_a_facility", active=True)
+    def test_unknown_parent_company_id_is_a_field_error_and_saves_nothing(
+        self
+    ):
+        response = self.save_parent_company(
+            {"id": 987654321, "name": "Nobody"},
+            facility_description="must not be saved",
+        )
+
+        self.assertEqual(400, response.status_code)
+        self.assertIn("facility_parent_company", response.json())
+        claim = self.saved_claim()
+        self.assertEqual("description", claim.facility_description)
+        self.assertIsNone(claim.parent_company_name)
+
+    @override_switch("claim_a_facility", active=True)
+    def test_empty_parent_company_clears_it(self):
+        self.store_on_claim(parent_company_name="Old Group")
+        response = self.save_parent_company({"id": None, "name": "  "})
+
+        self.assertEqual(200, response.status_code)
+        self.assertIsNone(self.saved_claim().parent_company_name)
 
     @override_switch("claim_a_facility", active=True)
     def test_noop_claim_profile_update_skips_save(self):

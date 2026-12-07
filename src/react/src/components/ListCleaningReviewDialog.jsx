@@ -25,13 +25,14 @@ import {
 } from '../actions/facilityListCleaning';
 
 import {
+    DownloadFixedList,
+    GroupTabs,
+    hasFixedList,
+    ListFindings,
+    plural,
+    ReadinessTracker,
     RESET,
     RUN_STATUS,
-    ReadinessTracker,
-    ListFindings,
-    GroupTabs,
-    DownloadFixedList,
-    plural,
 } from './FacilityListCleaningSuggestions';
 
 import COLOURS from '../util/COLOURS';
@@ -210,6 +211,15 @@ const styles = Object.freeze({
         padding: '12px 0',
         marginTop: '16px',
     }),
+    // The Closed screen's buttons sit inside the centred column, so
+    // they take no footer rule or sticky bottom of their own.
+    closedActions: Object.freeze({
+        display: 'flex',
+        flexWrap: 'wrap',
+        gap: '12px',
+        alignItems: 'center',
+        justifyContent: 'center',
+    }),
     muted: Object.freeze({
         color: COLOURS.DARK_GREY,
         fontSize: '13px',
@@ -367,6 +377,11 @@ const WhatHappensNext = () => (
 
 const Done = ({ listID, summary, lastApplied, asUploaded, onContinue }) => {
     const flagged = summary.rows_flagged_unresolved || 0;
+    // Same condition as the list page: a submission that applied
+    // nothing (every fix declined, no automatic ones) has no fixed
+    // list to offer there either, unless rows the parser could not
+    // read are tagged in it.
+    const downloadable = hasFixedList(summary);
     const removedNote = summary.rows_removed
         ? `, including ${plural(summary.rows_removed, 'row')} removed`
         : '';
@@ -403,12 +418,15 @@ const Done = ({ listID, summary, lastApplied, asUploaded, onContinue }) => {
                 )}
                 <li>
                     No further changes can be made here. To see the status of
-                    your list, go to your list page.
+                    your list, go to your list page
+                    {downloadable
+                        ? '; the download below stays available there.'
+                        : '.'}
                 </li>
             </ul>
             <WhatHappensNext />
             <div style={styles.actions}>
-                <DownloadFixedList listID={listID} applied={!asUploaded} />
+                {downloadable && <DownloadFixedList listID={listID} applied />}
                 <Button
                     variant="contained"
                     color="primary"
@@ -447,8 +465,9 @@ const closedText = (run, summary) => {
     )}${how}. No further changes are possible.`;
 };
 
-// Reopened after the window closed: nothing to decide any more.
-const Closed = ({ run, summary, onContinue }) => (
+// Reopened after the window closed: nothing to decide any more, but a
+// list that took changes can still be downloaded as it went through.
+const Closed = ({ listID, run, summary, onContinue }) => (
     <div style={styles.centred}>
         <Typography style={styles.heading}>
             {run.closed_reason === 'submitted'
@@ -456,14 +475,20 @@ const Closed = ({ run, summary, onContinue }) => (
                 : 'The review window has closed'}
         </Typography>
         <Typography>{closedText(run, summary)}</Typography>
-        <Button variant="contained" color="primary" onClick={onContinue}>
-            Go to my list
-        </Button>
+        <div style={styles.closedActions}>
+            {hasFixedList(summary) && (
+                <DownloadFixedList listID={listID} applied />
+            )}
+            <Button variant="contained" color="primary" onClick={onContinue}>
+                Go to my list
+            </Button>
+        </div>
     </div>
 );
 
 Closed.defaultProps = { summary: null };
 Closed.propTypes = {
+    listID: number.isRequired,
     run: object.isRequired,
     summary: object,
     onContinue: func.isRequired,
@@ -907,7 +932,12 @@ const ListCleaningReviewDialog = ({
     } else if (!windowOpen) {
         activeStep = STEP.SUBMIT;
         content = (
-            <Closed run={run} summary={summary} onContinue={onContinue} />
+            <Closed
+                listID={listID}
+                run={run}
+                summary={summary}
+                onContinue={onContinue}
+            />
         );
     } else {
         activeStep = STEP.REVIEW;
