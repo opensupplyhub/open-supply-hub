@@ -90,7 +90,7 @@ This project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html
     * `reindex_database`
 * Applying the Terraform for this release lets the production app call the claims automation pipeline (OSDEV-3913). Before turning on the `claim_live_check` switch, confirm that the pipeline's stack names the production app task role in its `LiveCheckCallerRoleArn` parameter and that the pipeline's single-claim guards (OSDEV-3803) are deployed. Until the switch is on, nothing is called.
 * Revoke the two API tokens that were previously committed, on every environment already seeded with them (Development confirmed). They remain valid until deleted; this release only stops them being recreated. See [OSDEV-3961](https://opensupplyhub.atlassian.net/browse/OSDEV-3961).
-* Before deploying to Test or Production, create the Secrets Manager secret that environment's `claim_inbox_email_secret_name` names (`oshub/test/claim-inbox-email`, `oshub/production/claim-inbox-email`), holding the claims inbox address as a plain string. Terraform looks the secret up by name, so the deploy fails if it does not exist (OSDEV-4030).
+* Before deploying to Test or Production, create the Secrets Manager secret that environment's `claim_inbox_email_secret_name` names (`oshub/test/claim-inbox-email`, `oshub/production/claim-inbox-email`), holding one email address as plain text (not a key/value pair, and not a list of addresses). Terraform reads the secret, so the deploy stops at the plan if it does not exist or has no value. A value that is not a single valid address is not caught: the claimant-update notice would then fail to send rather than fall back to `NOTIFICATION_EMAIL_TO` (OSDEV-4030).
 
 
 ## Release 2.33.0

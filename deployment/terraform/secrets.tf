@@ -87,6 +87,13 @@ data "aws_secretsmanager_secret" "claim_inbox_email" {
   name  = var.claim_inbox_email_secret_name
 }
 
+# Read only so that a secret with no value fails the plan, as a missing
+# secret does, instead of leaving new app tasks unable to start.
+data "aws_secretsmanager_secret_version" "claim_inbox_email" {
+  count     = var.claim_inbox_email_secret_name != "" ? 1 : 0
+  secret_id = data.aws_secretsmanager_secret.claim_inbox_email[0].id
+}
+
 data "aws_secretsmanager_secret" "google_server_side_api_key" {
   count = var.google_server_side_api_key_secret_name != "" ? 1 : 0
   name  = var.google_server_side_api_key_secret_name
