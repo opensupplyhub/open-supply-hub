@@ -452,9 +452,36 @@ def _names_a_dropped_copy(record, item, items_by_row):
     return kept is not None and kept.status == FacilityListItem.DUPLICATE
 
 
+def _parser_dropped_suggestions(record, item, common, now, items_by_row,
+                                pointers):
+    """
+    The suggestions for a row the parser dropped at upload. A pipeline
+    told so sends its removal and nothing else. An older one judged the
+    row as live, so it may send corrections and flags for a row that is
+    not in the list (not kept: there is nothing on it to fix), and may
+    have removed it in favour of another dropped copy (the removal then
+    points at the copy the parser kept instead). A result that did not
+    remove it at all gets its removal from `_platform_removals`.
+    """
+    row_number = record.get('row')
+    if record.get('changes') or record.get('issues'):
+        log.warning(
+            f'[List Cleaning] Row {row_number}: the parser dropped it at '
+            'upload; its corrections and flags are not kept')
+    if record.get('status') != 'removed':
+        return []
+    kept = (items_by_row or {}).get(record.get('duplicate_of'))
+    if kept is not None and kept.status == FacilityListItem.DUPLICATE:
+        record = {**record, 'duplicate_of': (pointers or {}).get(row_number)}
+    return [_removal(record, item, common, now)]
+
+
 def _record_suggestions(record, item, common, now, dropped, repeated=None,
-                        items_by_row=None):
+                        items_by_row=None, pointers=None):
     """Every suggestion one pipeline record carries for its row."""
+    if item is not None and item.status == FacilityListItem.DUPLICATE:
+        return _parser_dropped_suggestions(record, item, common, now,
+                                           items_by_row, pointers)
     corrections = []
     for change in record.get('changes') or []:
         field = change.get('field', '')
@@ -480,7 +507,7 @@ def _record_suggestions(record, item, common, now, dropped, repeated=None,
     return out
 
 
-def _platform_removals(run, items_by_row, suggestions, now):
+def _platform_removals(run, items_by_row, suggestions, now, pointers):
     """
     A removal for every row the parser dropped that the result did not
     account for, so the review shows it as an exact repeat removed at
@@ -491,15 +518,11 @@ def _platform_removals(run, items_by_row, suggestions, now):
     covered = {s.facility_list_item_id for s in suggestions
                if s.kind == ListCleaningSuggestion.REMOVAL
                and s.facility_list_item_id is not None}
-    pointers = None
     out = []
     for row_number, item in sorted(items_by_row.items()):
         if (item.status != FacilityListItem.DUPLICATE
                 or item.id in covered):
             continue
-        if pointers is None:
-            pointers = parser_duplicates(
-                [items_by_row[r] for r in sorted(items_by_row)])
         record = {'removed_reason': 'duplicate',
                   'duplicate_of': pointers.get(row_number),
                   'source': PLATFORM_SOURCE}
@@ -589,6 +612,11 @@ def ingest_result(run, result):
             source=run.facility_list.source)
     }
     run.suggestions.all().delete()
+    # Which kept row each parser-dropped row repeats, by the parser's own
+    # key: the pointer for a removal the result did not make or made
+    # towards another dropped copy.
+    pointers = parser_duplicates(
+        [items_by_row[r] for r in sorted(items_by_row)])
 
     records = result.get('records') or []
     file_pass = _file_pass(result)
@@ -601,8 +629,10 @@ def ingest_result(run, result):
         common = {'run': run, 'facility_list_item': item,
                   'row_number': row_number}
         suggestions += _record_suggestions(
-            record, item, common, now, dropped, repeated, items_by_row)
-    suggestions += _platform_removals(run, items_by_row, suggestions, now)
+            record, item, common, now, dropped, repeated, items_by_row,
+            pointers)
+    suggestions += _platform_removals(run, items_by_row, suggestions, now,
+                                      pointers)
     if dropped:
         log.warning(
             f'[List Cleaning] Run {run.id}: dropped {len(dropped)} '

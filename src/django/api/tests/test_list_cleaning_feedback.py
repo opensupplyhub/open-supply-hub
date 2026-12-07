@@ -1322,6 +1322,59 @@ class ListCleaningFeedbackTest(APITestCase):
         self.assertNotIn('removed', lines[1])
         self.assertTrue(lines[3].endswith(',removed: duplicate of row 2'))
 
+    def test_flags_on_a_row_the_parser_dropped_are_not_kept(self):
+        # A pipeline not told what the parser dropped judged row 4 as
+        # live and sent a correction and a flag for it. The row is not in
+        # the list, so neither is kept: its one suggestion is the removal.
+        self._drop_row_4_at_parse()
+        records = copy.deepcopy(SAMPLE_RESULT['records'])
+        records[2] = {
+            'row': 4, 'status': 'needs_your_action',
+            'changes': [{'field': 'number_of_workers', 'value': '1200',
+                         'reason': 'workers_format'}],
+            'issues': [{'code': 'address_too_few', 'severity': 'advisory',
+                        'field': 'address', 'note': 'Too few parts.'}]}
+        run = self._ingest(records)
+        row_4 = list(run.suggestions.filter(row_number=4))
+        self.assertEqual([s.kind for s in row_4],
+                         [ListCleaningSuggestion.REMOVAL])
+        self.assertEqual(row_4[0].extra['duplicate_of'], 2)
+        self.assertTrue(row_4[0].extra['parser_removed'])
+
+    def test_a_removal_pointing_at_a_dropped_row_falls_back_to_the_parsers(
+            self):
+        # Three copies: the parser kept 2 and dropped 4 and 5. A pipeline
+        # not told so kept the fuller 4, removing 2 and 5 in its favour.
+        # Row 2 stays (the guard), row 4 gets its removal added, and row
+        # 5's removal points at 2, the copy the parser kept, not at the
+        # dropped 4.
+        self._drop_row_4_at_parse()
+        FacilityListItem.objects.create(
+            source=self.source, row_index=3,
+            raw_data=self.items[0].raw_data, raw_json=self.items[0].raw_json,
+            name=self.items[0].name, address=self.items[0].address,
+            country_code='VN', sector=['Apparel'],
+            status=FacilityListItem.DUPLICATE)
+        records = copy.deepcopy(SAMPLE_RESULT['records'])
+        records[0].update(status='removed', removed_reason='duplicate',
+                          duplicate_of=4)
+        records[2] = {'row': 4, 'status': 'unchanged', 'changes': [],
+                      'issues': []}
+        records.append({'row': 5, 'status': 'removed', 'changes': [],
+                        'issues': [], 'removed_reason': 'duplicate',
+                        'duplicate_of': 4})
+        run = self._ingest(records, exact_duplicates=[
+            {'keep': 4, 'remove': 2, 'match': 'exact'},
+            {'keep': 4, 'remove': 5, 'match': 'exact'}])
+        removals = {s.row_number: s for s in run.suggestions.filter(
+            kind=ListCleaningSuggestion.REMOVAL)}
+        self.assertEqual(set(removals), {4, 5})
+        for n in (4, 5):
+            self.assertEqual(removals[n].extra['duplicate_of'], 2, n)
+            self.assertEqual(removals[n].extra['source'], 'platform', n)
+            self.assertTrue(removals[n].extra['parser_removed'], n)
+        self.assertIn('repeats row 2', removals[5].note)
+
     def test_a_row_only_the_parser_caught_is_shown_and_tagged(self):
         # The pipeline did not see rows 2 and 4 as a pair at all.
         self._drop_row_4_at_parse()
