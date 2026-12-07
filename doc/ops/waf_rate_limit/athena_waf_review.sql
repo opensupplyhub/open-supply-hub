@@ -11,7 +11,7 @@
 --   ApiRateLimitAnonPerIp  /api/ requests without token  limit   500 / 5 min
 --
 -- CloudFront logs don't include the Authorization header, so the anonymous
--- rule is approximated with requests that carry the website referrer
+-- rule is approximated with requests that carry the website referrer.
 -- Query 1 compares the replay with CloudWatch Blocked/CountedRequests
 -- per day, so we know how close it is.
 --
@@ -42,11 +42,25 @@ WHERE "date" >= current_date - INTERVAL '90' DAY
 
 
 -- ---------------------------------------------------------------------
+-- How queries 1 and 2 replay the rules: for every request, count the
+-- requests the same IP sent in the 5 minutes up to and including it (a
+-- trailing window per request, like WAF's look-back over the evaluation
+-- window). The request would have been blocked when that count is over
+-- the limit. Because the window is anchored on each request's timestamp,
+-- bursts that straddle minute boundaries are counted in full.
+-- WAF itself re-evaluates about every 10 seconds and reacts with a short
+-- delay, so its real numbers are approximate and usually a bit lower.
+-- CloudFront logs have 1-second timestamps, so the window is the 300
+-- seconds ending at the request (INTERVAL '299' SECOND PRECEDING plus the
+-- request's own second). Requests in the same second are ordered
+-- arbitrarily so each one only counts the requests up to itself.
+-- ---------------------------------------------------------------------
+
+-- ---------------------------------------------------------------------
 -- 1. Daily requests each rule would have blocked (replay).
 --    Compare with CloudWatch BlockedRequests (CountedRequests in Count
 --    mode) per rule per day (scripts/waf_count_review_cli.sh).
---    Close numbers = the replay is
---    trustworthy for the per-IP lists below.
+--    Close numbers = the replay is trustworthy for the per-IP list below.
 -- ---------------------------------------------------------------------
 WITH params AS (
     SELECT 2000 AS all_limit, 500 AS anon_limit
@@ -58,36 +72,28 @@ scoped AS (
     SELECT 'ApiRateLimitAnonPerIp', request_ip, ts
     FROM osh_prd_api_requests_waf_review WHERE is_web_app
 ),
-per_minute AS (
-    SELECT rule_name, request_ip,
-           CAST(floor(to_unixtime(ts) / 60) AS bigint) AS minute_idx,
-           count(*)                                    AS n
+trailing AS (
+    SELECT rule_name, request_ip, ts,
+           count(*) OVER (PARTITION BY rule_name, request_ip ORDER BY ts
+                          RANGE BETWEEN INTERVAL '299' SECOND PRECEDING AND CURRENT ROW)
+         - count(*) OVER (PARTITION BY rule_name, request_ip, ts)
+         + row_number() OVER (PARTITION BY rule_name, request_ip, ts ORDER BY ts) AS n_5min
     FROM scoped
-    GROUP BY 1, 2, 3
 ),
-rolling AS (
-    SELECT rule_name, request_ip, minute_idx + k AS window_end, sum(n) AS n_5min
-    FROM per_minute
-    CROSS JOIN UNNEST(sequence(0, 4)) AS t (k)
-    GROUP BY 1, 2, 3
-),
-blocked AS (
-    SELECT m.rule_name, m.request_ip, m.minute_idx,
-           greatest(0, least(m.n, r.n_5min -
-               CASE m.rule_name WHEN 'ApiRateLimitPerIp' THEN p.all_limit
-                                ELSE p.anon_limit END)) AS would_block
-    FROM per_minute m
-    JOIN rolling r
-      ON r.rule_name = m.rule_name AND r.request_ip = m.request_ip
-     AND r.window_end = m.minute_idx
+judged AS (
+    SELECT t.rule_name, t.request_ip, t.ts, t.n_5min,
+           t.n_5min > CASE t.rule_name WHEN 'ApiRateLimitPerIp' THEN p.all_limit
+                                       ELSE p.anon_limit END AS over_limit
+    FROM trailing t
     CROSS JOIN params p
 )
-SELECT date(from_unixtime(minute_idx * 60))           AS day_utc,
+SELECT date(ts)                                                 AS day_utc,
        rule_name,
-       sum(would_block)                               AS requests_would_block,
-       count(DISTINCT CASE WHEN would_block > 0 THEN request_ip END) AS ips
-FROM blocked
+       count_if(over_limit)                                     AS requests_would_block,
+       count(DISTINCT CASE WHEN over_limit THEN request_ip END) AS ips
+FROM judged
 GROUP BY 1, 2
+HAVING count_if(over_limit) > 0
 ORDER BY 1, 2;
 
 
@@ -115,44 +121,34 @@ scoped AS (
     SELECT 'ApiRateLimitAnonPerIp', request_ip, ts
     FROM osh_prd_api_requests_waf_review WHERE is_web_app
 ),
-per_minute AS (
-    SELECT rule_name, request_ip,
-           CAST(floor(to_unixtime(ts) / 60) AS bigint) AS minute_idx,
-           count(*)                                    AS n
+trailing AS (
+    SELECT rule_name, request_ip, ts,
+           count(*) OVER (PARTITION BY rule_name, request_ip ORDER BY ts
+                          RANGE BETWEEN INTERVAL '299' SECOND PRECEDING AND CURRENT ROW)
+         - count(*) OVER (PARTITION BY rule_name, request_ip, ts)
+         + row_number() OVER (PARTITION BY rule_name, request_ip, ts ORDER BY ts) AS n_5min
     FROM scoped
-    GROUP BY 1, 2, 3
 ),
-rolling AS (
-    SELECT rule_name, request_ip, minute_idx + k AS window_end, sum(n) AS n_5min
-    FROM per_minute
-    CROSS JOIN UNNEST(sequence(0, 4)) AS t (k)
-    GROUP BY 1, 2, 3
-),
-blocked AS (
-    SELECT m.rule_name, m.request_ip, m.minute_idx, r.n_5min,
-           greatest(0, least(m.n, r.n_5min -
-               CASE m.rule_name WHEN 'ApiRateLimitPerIp' THEN p.all_limit
-                                ELSE p.anon_limit END)) AS would_block
-    FROM per_minute m
-    JOIN rolling r
-      ON r.rule_name = m.rule_name AND r.request_ip = m.request_ip
-     AND r.window_end = m.minute_idx
+judged AS (
+    SELECT t.rule_name, t.request_ip, t.ts, t.n_5min,
+           t.n_5min > CASE t.rule_name WHEN 'ApiRateLimitPerIp' THEN p.all_limit
+                                       ELSE p.anon_limit END AS over_limit
+    FROM trailing t
     CROSS JOIN params p
 ),
 offenders AS (
     SELECT request_ip,
-           array_join(array_sort(array_agg(DISTINCT
-               CASE WHEN would_block > 0 THEN rule_name END)), ', ') AS rules_hit,
-           sum(would_block)                                          AS requests_would_block,
-           count_if(would_block > 0)                                 AS minutes_over,
-           count(DISTINCT CASE WHEN would_block > 0
-                 THEN date(from_unixtime(minute_idx * 60)) END)      AS days_over,
-           max(n_5min)                                               AS peak_5min,
-           from_unixtime(min(CASE WHEN would_block > 0 THEN minute_idx END) * 60) AS first_over_utc,
-           from_unixtime(max(CASE WHEN would_block > 0 THEN minute_idx END) * 60) AS last_over_utc
-    FROM blocked
+           count_if(over_limit AND rule_name = 'ApiRateLimitPerIp')     AS blocked_by_all_rule,
+           count_if(over_limit AND rule_name = 'ApiRateLimitAnonPerIp') AS blocked_by_anon_rule,
+           count(DISTINCT CASE WHEN over_limit
+                 THEN date_trunc('minute', ts) END)                     AS minutes_over,
+           count(DISTINCT CASE WHEN over_limit THEN date(ts) END)       AS days_over,
+           max(CASE WHEN rule_name = 'ApiRateLimitPerIp' THEN n_5min END) AS peak_5min,
+           min(CASE WHEN over_limit THEN ts END)                        AS first_over_utc,
+           max(CASE WHEN over_limit THEN ts END)                        AS last_over_utc
+    FROM judged
     GROUP BY 1
-    HAVING sum(would_block) > 0
+    HAVING count_if(over_limit) > 0
 ),
 profile AS (
     SELECT request_ip,
@@ -163,7 +159,7 @@ profile AS (
                                                                    AS pct_cache_hit,
            round(100.0 * count_if(status = 429) / count(*), 1)     AS pct_django_429,
            count(DISTINCT user_agent)                              AS distinct_user_agents,
-           arbitrary(coalesce(try(url_decode(user_agent)), user_agent))                       AS sample_user_agent,
+           arbitrary(coalesce(try(url_decode(user_agent)), user_agent)) AS sample_user_agent,
            approx_most_frequent(3, regexp_extract(uri, '^/api/(v1/)?[^/]+'), 1000)
                                                                    AS top_endpoints
     FROM osh_prd_api_requests_waf_review
@@ -171,8 +167,8 @@ profile AS (
     GROUP BY 1
 )
 SELECT o.request_ip,
-       o.rules_hit,
-       o.requests_would_block,
+       o.blocked_by_all_rule,
+       o.blocked_by_anon_rule,
        o.minutes_over,
        o.days_over,
        o.peak_5min,
@@ -188,7 +184,7 @@ SELECT o.request_ip,
        p.top_endpoints
 FROM offenders o
 JOIN profile p ON p.request_ip = o.request_ip
-ORDER BY o.requests_would_block DESC;
+ORDER BY greatest(o.blocked_by_all_rule, o.blocked_by_anon_rule) DESC;
 
 
 -- ---------------------------------------------------------------------
@@ -248,3 +244,29 @@ WHERE request_ip = '203.0.113.10'
 GROUP BY 1, 2
 ORDER BY requests DESC
 LIMIT 30;
+
+
+-- ---------------------------------------------------------------------
+-- 5. Denylist entries: are they still sending requests?
+--    Historical source for the quarterly clean-up when the WAF logs don't
+--    cover the full 90 days yet (runbook, Step 4). Reads the CloudFront
+--    log table directly (all paths, last 90 days), not the /api/ snapshot,
+--    because the denylist blocks every request. Requests WAF blocked still
+--    appear here, with status 403.
+--    Put the denylist entries to check in the IN list (single IPs, without
+--    the /32). For an IPv6 /64 entry, add a LIKE on its first four groups,
+--    e.g. OR request_ip LIKE '2001:db8:1:2:%' (works for the usual fully
+--    written prefix; check the drill-down if the address is compressed).
+--    An entry with no row here had no requests in the 90 days.
+-- ---------------------------------------------------------------------
+SELECT request_ip,
+       count(*)                    AS requests,
+       count_if(status = 403)      AS status_403,
+       min("date")                 AS first_seen,
+       max("date")                 AS last_seen
+FROM osh_prd_cdn_logs
+WHERE "date" >= current_date - INTERVAL '90' DAY
+  AND host_header = 'opensupplyhub.org'
+  AND (request_ip IN ('203.0.113.10', '203.0.113.11'))
+GROUP BY 1
+ORDER BY last_seen DESC;

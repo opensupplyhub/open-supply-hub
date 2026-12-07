@@ -39,15 +39,31 @@ aws wafv2 get-web-acl --scope CLOUDFRONT --region "$REGION" \
   --query 'WebACL.Rules[].[Priority, Name, keys(Action || OverrideAction)[0]]' \
   --output table
 
+# CloudWatch's WebACL dimension is the web ACL's metric name
+# (VisibilityConfig.MetricName, "<Environment>-web-acl-metrics" in waf.tf),
+# not its name; the Rule dimension is each rule's metric name, which waf.tf
+# sets to the rule name. ACL_NAME is still what the WAF API calls use.
+ACL_METRIC_NAME="$(aws wafv2 get-web-acl --scope CLOUDFRONT --region "$REGION" \
+  --name "$ACL_NAME" --id "$ACL_ID" \
+  --query 'WebACL.VisibilityConfig.MetricName' --output text)"
+
 # CloudWatch only lists metrics that had data in the last 2 weeks, so take the
 # dimension set from the web ACL's own AllowedRequests metric (Rule=ALL,
 # always present while the ACL receives traffic) and swap in each rule name.
-base_dims="$(aws cloudwatch list-metrics --region "$REGION" --namespace AWS/WAFV2 \
-  --metric-name AllowedRequests \
-  --dimensions "Name=WebACL,Value=${ACL_NAME}" "Name=Rule,Value=ALL" \
-  --query 'Metrics[0].Dimensions' --output json)"
+# The ACL name is tried as a fallback in case metrics are published under it.
+base_dims="null"
+for webacl_dim in "$ACL_METRIC_NAME" "$ACL_NAME"; do
+  base_dims="$(aws cloudwatch list-metrics --region "$REGION" --namespace AWS/WAFV2 \
+    --metric-name AllowedRequests \
+    --dimensions "Name=WebACL,Value=${webacl_dim}" "Name=Rule,Value=ALL" \
+    --query 'Metrics[0].Dimensions' --output json)"
+  if [ "$base_dims" != "null" ]; then
+    echo "== CloudWatch metrics found under WebACL=${webacl_dim}"
+    break
+  fi
+done
 if [ "$base_dims" = "null" ]; then
-  echo "No WAF metrics found for ${ACL_NAME}" >&2
+  echo "No WAF metrics found for WebACL=${ACL_METRIC_NAME} or ${ACL_NAME}" >&2
   exit 1
 fi
 

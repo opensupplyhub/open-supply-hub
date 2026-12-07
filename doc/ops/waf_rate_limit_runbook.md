@@ -5,7 +5,7 @@ The CloudFront web ACL (`deployment/terraform/waf.tf`) has two rate-based rules 
 | Rule | Counts | Limit variable |
 |---|---|---|
 | `ApiRateLimitPerIp` | every `/api/` request | `waf_api_rate_limit_per_ip` |
-| `ApiRateLimitAnonPerIp` | `/api/` requests without an `Authorization: Token` header and without a `sessionid` cookie (anonymous) | `waf_api_anon_rate_limit_per_ip` |
+| `ApiRateLimitAnonPerIp` | `/api/` requests without an `Authorization: Token` header (anonymous, including logged-in website users, whose session WAF can't verify) | `waf_api_anon_rate_limit_per_ip` |
 
 A blocked request gets `429` with `{"detail": "Request was throttled."}`. The action (`count` or `block`) is set per environment with `waf_rate_limit_action`.
 
@@ -131,16 +131,59 @@ GROUP BY 1, 2
 ORDER BY 1, 3 DESC;
 ```
 
-### Step 4: Clean stale denylist entries (WAF logs)
+### Step 4: Clean stale denylist entries
 
-```
-fields httpRequest.clientIp as ip
-| filter terminatingRuleId like /BlockDenylisted/
-| stats count(*) as blocked, latest(@timestamp) as last_seen by ip
-| sort blocked desc
-```
+An entry can be removed when it has been quiet for a **full 90 days**: no requests from it at all. Two things must be true before you remove it:
 
-Compare with the secret. An entry with **no blocks in 90 days** has gone quiet, or the IP has been reassigned (common for cloud IPs). Remove it as described in "Update the IP denylist".
+1. **The entry has been on the list for at least 90 days.** An entry added more recently hasn't been observed for a full window yet. Find the date in the review ticket that added it, or in the secret's version history:
+
+   ```bash
+   S=oshub/production/ip-denylist
+   R=eu-west-1
+   ENTRY="203.0.113.10/32"
+   aws secretsmanager list-secret-version-ids --secret-id "$S" --region "$R" --include-deprecated \
+     --query 'sort_by(Versions, &CreatedDate)[].[CreatedDate, VersionId]' --output text |
+   while read -r created id; do
+     if aws secretsmanager get-secret-value --secret-id "$S" --region "$R" --version-id "$id" \
+          --query SecretString --output text 2>/dev/null | grep -qF "\"$ENTRY\""; then
+       echo "$ENTRY is in the oldest kept version that has it, created $created"
+       break
+     fi
+   done
+   ```
+
+   Secrets Manager only keeps a limited number of old versions, so the date it prints can be later than the real one. That errs on the side of keeping the entry.
+
+2. **The data source covers the whole 90 days.** "No results" only proves the entry was quiet if the source has data for the entire window.
+
+   - **WAF logs** only exist from the release that enabled them (OSDEV-3614), so check when the log group started:
+
+     ```bash
+     ms=$(aws logs describe-log-groups --region us-east-1 \
+       --log-group-name-prefix aws-waf-logs-opensupplyhub-production \
+       --query 'logGroups[0].creationTime' --output text)
+     date -u -d "@$((ms / 1000))"   # macOS: date -u -r $((ms / 1000))
+     ```
+
+     If that's **90 days ago or more**, run this in Logs Insights over the last 90 days:
+
+     ```
+     fields httpRequest.clientIp as ip
+     | filter terminatingRuleId like /BlockDenylisted/
+     | stats count(*) as blocked, latest(@timestamp) as last_seen by ip
+     | sort blocked desc
+     ```
+
+   - **If the WAF logs cover less than 90 days**, use the CloudFront access logs instead. They go back much further, and a request WAF blocked still appears there, with status `403`. Run query 5 of `doc/ops/waf_rate_limit/athena_waf_review.sql` with the entries you want to check. It reads the full log table for the last 90 days (all paths, not just `/api/`), because the denylist blocks every request.
+
+Then decide, entry by entry:
+
+| Entry on the list ≥ 90 days? | Source covers 90 days? | Requests in the window? | Action |
+|---|---|---|---|
+| Yes | Yes | None | **Remove** it, as described in "Update the IP denylist". It has gone quiet, or the IP has been reassigned (common for cloud IPs). |
+| Yes | Yes | Some | Keep |
+| No | — | — | Keep; check again next quarter |
+| — | No | None | Keep; the window isn't complete yet |
 
 ### Step 5: Customer check (production database, read-only)
 
