@@ -1417,6 +1417,61 @@ class ListCleaningFeedbackTest(APITestCase):
             {'keep': 2, 'remove': 5, 'match': 'exact'},
             {'keep': 2, 'remove': 4, 'match': 'exact', 'source': 'platform'}])
 
+    def test_a_pair_takes_its_kept_row_from_the_stored_removal(self):
+        # The result paired the dropped row 4 with the live row 3 (its
+        # own, broader key) but sent no record for it. The removal added
+        # for row 4 points at row 2, the copy the parser kept, and the
+        # stored pair says the same.
+        self._drop_row_4_at_parse()
+        records = copy.deepcopy(SAMPLE_RESULT['records'])[:2]
+        run = self._ingest(records, exact_duplicates=[
+            {'keep': 3, 'remove': 4, 'match': 'exact'}])
+        removal = run.suggestions.get(kind=ListCleaningSuggestion.REMOVAL)
+        self.assertEqual((removal.row_number, removal.extra['duplicate_of']),
+                         (4, 2))
+        self.assertEqual(run.file_pass['exact_duplicates'],
+                         [{'keep': 2, 'remove': 4, 'match': 'exact'}])
+
+    def test_a_platform_removal_follows_the_runs_removal_of_the_kept_row(
+            self):
+        # The run removes the copy the parser kept, row 2, in favour of
+        # the fuller row 3, and sends nothing for the dropped row 4. Row
+        # 4's removal points at the row that stays, 3, not at 2; its
+        # pair says so too.
+        self._drop_row_4_at_parse()
+        records = copy.deepcopy(SAMPLE_RESULT['records'])[:2]
+        records[0].update(status='removed', removed_reason='duplicate',
+                          duplicate_of=3)
+        run = self._ingest(records, exact_duplicates=[
+            {'keep': 3, 'remove': 2, 'match': 'exact'}])
+        removals = {s.row_number: s for s in run.suggestions.filter(
+            kind=ListCleaningSuggestion.REMOVAL)}
+        self.assertEqual(set(removals), {2, 4})
+        self.assertEqual(removals[4].extra['duplicate_of'], 3)
+        self.assertIn('repeats row 3', removals[4].note)
+        self.assertIn('removed automatically', removals[4].note)
+        self.assertEqual(run.file_pass['exact_duplicates'], [
+            {'keep': 3, 'remove': 2, 'match': 'exact'},
+            {'keep': 3, 'remove': 4, 'match': 'exact', 'source': 'platform'}])
+        lines = build_fixed_csv(run).splitlines()
+        self.assertTrue(lines[3].endswith(',removed: duplicate of row 3'))
+
+    def test_a_platform_removal_loses_its_pointer_when_the_kept_row_is_blank(
+            self):
+        # The run removes the copy the parser kept as a blank row, with
+        # no survivor; the dropped copy's removal then has no pointer and
+        # makes no pair.
+        self._drop_row_4_at_parse()
+        records = copy.deepcopy(SAMPLE_RESULT['records'])[:2]
+        records[0] = {'row': 2, 'status': 'removed', 'changes': [],
+                      'issues': [], 'removed_reason': 'empty'}
+        run = self._ingest(records, exact_duplicates=[])
+        removal = run.suggestions.get(
+            row_number=4, kind=ListCleaningSuggestion.REMOVAL)
+        self.assertIsNone(removal.extra['duplicate_of'])
+        self.assertIn('repeats another row', removal.note)
+        self.assertEqual(run.file_pass['exact_duplicates'], [])
+
     def test_an_older_pipelines_removal_of_a_dropped_row_is_the_platforms(
             self):
         # A pipeline not told what the parser dropped found the pair

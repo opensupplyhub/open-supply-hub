@@ -348,6 +348,16 @@ def _issue(item, issue, common, repeated=None):
     )
 
 
+def _duplicate_note(duplicate_of, parser_removed):
+    note = (f'This row repeats row {duplicate_of}, so it was removed.'
+            if duplicate_of else
+            'This row repeats another row, so it was removed.')
+    if parser_removed:
+        note += (' It is an exact repeat, so it was removed '
+                 'automatically when the list was uploaded.')
+    return note
+
+
 def _removal(record, item, common, now):
     # Exact duplicates and blank rows are removed automatically: neither
     # needs judgment. The contributor can still put a row back, except
@@ -361,12 +371,7 @@ def _removal(record, item, common, now):
         or (item is not None
             and item.status == FacilityListItem.DUPLICATE))
     if reason == 'duplicate':
-        note = (f'This row repeats row {duplicate_of}, so it was removed.'
-                if duplicate_of else
-                'This row repeats another row, so it was removed.')
-        if parser_removed:
-            note += (' It is an exact repeat, so it was removed '
-                     'automatically when the list was uploaded.')
+        note = _duplicate_note(duplicate_of, parser_removed)
     else:
         note = 'This row is blank, so it was removed.'
     extra = {'duplicate_of': duplicate_of, 'auto': True,
@@ -542,33 +547,53 @@ def _platform_removals(run, items_by_row, suggestions, now, pointers):
     return out
 
 
-def _tidy_pairs(file_pass, items_by_row, suggestions):
+def _settle_pointers(suggestions):
     """
-    The run's exact-duplicate pairs as the stored removals say. A result
-    from a pipeline not told what the parser dropped can pair the kept
-    copy as removed in favour of the dropped one (the guard refuses that
-    removal: the pair goes), point a removal at a dropped copy (the pair
-    follows the removal to the parser's survivor), or not pair a dropped
-    row at all (the removal added for it gets its pair).
+    Every duplicate removal's pointer names a row that stays. The
+    parser's key gives a dropped row the copy the parser kept, but this
+    run may remove that copy itself, in favour of a fuller variant the
+    rules paired it with or as a blank row; a result from the pipeline
+    chains its own pointers past that, one from an import or an older
+    pipeline need not. The pointer follows the run's removals to the
+    row that stays, and is dropped when none does.
     """
+    S = ListCleaningSuggestion
+    removed_to = {s.row_number: (s.extra or {}).get('duplicate_of')
+                  for s in suggestions if s.kind == S.REMOVAL}
+    for s in suggestions:
+        if s.kind != S.REMOVAL or s.code != 'duplicate':
+            continue
+        extra = s.extra or {}
+        target = extra.get('duplicate_of')
+        seen = {s.row_number}
+        while target is not None and target in removed_to:
+            if target in seen:
+                target = None
+                break
+            seen.add(target)
+            target = removed_to[target]
+        if target != extra.get('duplicate_of'):
+            s.extra = {**extra, 'duplicate_of': target}
+            s.note = _duplicate_note(target, extra.get('parser_removed'))
+
+
+def _tidy_pairs(file_pass, suggestions):
+    """
+    The run's exact-duplicate pairs as the stored removals say: a pair
+    whose removed row has no duplicate removal (the ingest guard refused
+    it) goes, a pair's kept row is the one the removal points at (the
+    result's may be a row the parser dropped, or one this run removed),
+    and a removal added for a row the result did not pair gets a pair.
+    """
+    S = ListCleaningSuggestion
     removals = {s.row_number: s for s in suggestions
-                if s.kind == ListCleaningSuggestion.REMOVAL}
-
-    def dropped(row_number):
-        item = items_by_row.get(row_number)
-        return item is not None and item.status == FacilityListItem.DUPLICATE
-
+                if s.kind == S.REMOVAL and s.code == 'duplicate'}
     pairs = []
     for pair in file_pass.get('exact_duplicates') or []:
         removal = removals.get(pair.get('remove'))
-        if removal is None:
-            continue
-        keep = pair.get('keep')
-        if dropped(keep):
-            keep = (removal.extra or {}).get('duplicate_of')
-            if keep is None:
-                continue
-        pairs.append({**pair, 'keep': keep})
+        keep = (removal.extra or {}).get('duplicate_of') if removal else None
+        if keep is not None:
+            pairs.append({**pair, 'keep': keep})
     paired = {pair['remove'] for pair in pairs}
     for row_number, removal in sorted(removals.items()):
         extra = removal.extra or {}
@@ -678,7 +703,8 @@ def ingest_result(run, result):
             pointers)
     suggestions += _platform_removals(run, items_by_row, suggestions, now,
                                       pointers)
-    _tidy_pairs(file_pass, items_by_row, suggestions)
+    _settle_pointers(suggestions)
+    _tidy_pairs(file_pass, suggestions)
     if dropped:
         log.warning(
             f'[List Cleaning] Run {run.id}: dropped {len(dropped)} '
