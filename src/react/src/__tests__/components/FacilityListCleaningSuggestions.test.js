@@ -30,7 +30,7 @@ describe('helpers', () => {
         expect(plural(2, 'row')).toBe('2 rows');
         expect(plural(3, 'fix', 'fixes')).toBe('3 fixes');
         expect(describeCode('whitespace+casing')).toBe(
-            'extra spaces removed, capitalisation fixed',
+            'extra spaces removed, capitalization fixed',
         );
         expect(describeCode('made_up_code')).toBe('made up code');
         expect(codeGuide('address_po_box+pii').title).toBe('PO Box in the address');
