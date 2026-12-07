@@ -933,9 +933,9 @@ class PendingClaimNotificationAndListTest(APITestCase):
     @override_switch('claim_a_facility', active=True)
     @override_settings(
         NOTIFICATION_EMAIL_TO='notices@example.com',
-        CLAIM_INBOX_EMAIL='claims@example.com',
+        CLAIM_FROM_EMAIL='claims@example.com',
     )
-    def test_edit_notice_goes_to_claims_inbox(self):
+    def test_edit_notice_goes_to_claims_address(self):
         self.login()
         self.edit_contact_person()
         self.assertEqual(['claims@example.com'], self.notice_recipients())
@@ -943,9 +943,9 @@ class PendingClaimNotificationAndListTest(APITestCase):
     @override_switch('claim_a_facility', active=True)
     @override_settings(
         NOTIFICATION_EMAIL_TO='notices@example.com',
-        CLAIM_INBOX_EMAIL='claims@example.com',
+        CLAIM_FROM_EMAIL='claims@example.com',
     )
-    def test_new_document_notice_goes_to_claims_inbox(self):
+    def test_new_document_notice_goes_to_claims_address(self):
         self.login()
         with self.captureOnCommitCallbacks(execute=True):
             response = self.client.post(
@@ -959,9 +959,9 @@ class PendingClaimNotificationAndListTest(APITestCase):
     @override_switch('claim_a_facility', active=True)
     @override_settings(
         NOTIFICATION_EMAIL_TO='notices@example.com',
-        CLAIM_INBOX_EMAIL='claims@example.com',
+        CLAIM_FROM_EMAIL='claims@example.com',
     )
-    def test_removed_document_notice_goes_to_claims_inbox(self):
+    def test_removed_document_notice_goes_to_claims_address(self):
         from django.core import mail as django_mail
 
         self.login()
@@ -985,12 +985,11 @@ class PendingClaimNotificationAndListTest(APITestCase):
     @override_switch('claim_a_facility', active=True)
     @override_settings(
         NOTIFICATION_EMAIL_TO='notices@example.com',
-        CLAIM_INBOX_EMAIL='',
-        CLAIM_FROM_EMAIL='claims@example.com',
+        CLAIM_FROM_EMAIL='',
     )
-    def test_no_claims_inbox_configured_sends_to_notification_address(self):
-        # As before the setting existed. The sender of claim emails is
-        # never used as a recipient.
+    def test_no_claims_address_configured_sends_to_notification_address(
+        self,
+    ):
         self.login()
         self.edit_contact_person()
         self.assertEqual(['notices@example.com'], self.notice_recipients())

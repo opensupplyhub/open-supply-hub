@@ -122,7 +122,6 @@ default_from_email_secret_name                    = "oshub/production/default-fr
 data_from_email_secret_name                       = "oshub/production/data-from-email"
 notification_email_to_secret_name                 = "oshub/production/notification-email-to"
 claim_from_email_secret_name                      = "oshub/production/claim-from-email"
-claim_inbox_email_secret_name                     = "oshub/production/claim-inbox-email"
 google_server_side_api_key_secret_name            = "oshub/production/google-server-side-api-key"
 google_client_side_api_key_secret_name            = "oshub/production/google-client-side-api-key"
 google_analytics_key_secret_name                  = "oshub/production/google-analytics-key"

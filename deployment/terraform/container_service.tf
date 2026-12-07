@@ -215,7 +215,6 @@ data "template_file" "app" {
     data_from_email_arn                           = local.data_from_email_arn
     notification_email_to_arn                     = local.notification_email_to_arn
     claim_from_email_arn                          = local.claim_from_email_arn
-    claim_inbox_email_secret_entry                = local.claim_inbox_email_secret_entry
     google_server_side_api_key_arn                = local.google_server_side_api_key_arn
     google_client_side_api_key_arn                = local.google_client_side_api_key_arn
     oar_client_key_arn                            = local.oar_client_key_arn

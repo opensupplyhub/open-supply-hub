@@ -347,13 +347,14 @@ def send_claim_updated_by_claimant_notice(request, facility_claim, changes):
     events). The email deliberately carries only names and a dashboard
     link — never document contents or download URLs.
 
-    The notice goes to the claims inbox (CLAIM_INBOX_EMAIL), where the
-    moderators who follow up on claims read their mail (OSDEV-4030).
-    Where that setting is empty it goes to NOTIFICATION_EMAIL_TO, as it
-    did before the setting existed.
+    The notice goes to the claims address (CLAIM_FROM_EMAIL), the
+    mailbox claim emails are sent from and claimants reply to, where
+    the moderators who follow up on claims read their mail
+    (OSDEV-4030). Where that setting is empty it goes to
+    NOTIFICATION_EMAIL_TO, as it did before.
     """
     recipients = [
-        settings.CLAIM_INBOX_EMAIL or settings.NOTIFICATION_EMAIL_TO
+        settings.CLAIM_FROM_EMAIL or settings.NOTIFICATION_EMAIL_TO
     ]
 
     subj_template = get_template('mail/claim_updated_by_claimant_subject.txt')
