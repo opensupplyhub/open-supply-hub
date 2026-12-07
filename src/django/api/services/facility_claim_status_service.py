@@ -17,11 +17,15 @@ from django.conf import settings
 from api.constants import (
     FacilityClaimAIDecisions,
     FacilityClaimDenialTypes,
+    FacilityClaimReviewNoteTypes,
     FacilityClaimStatuses,
     FacilityClaimWaitingOn,
 )
 from api.exceptions import BadRequestException
 from api.models.facility.facility_claim import FacilityClaim
+from api.models.facility.facility_claim_review_note import (
+    FacilityClaimReviewNote,
+)
 from api.models.user import User
 
 log = logging.getLogger(__name__)
@@ -69,6 +73,26 @@ def is_claims_automation_account(user: User) -> bool:
     if not configured:
         return False
     return user.email.lower() == configured
+
+
+def moderator_has_messaged_claimant(claim: FacilityClaim) -> bool:
+    '''
+    True when a moderator has sent this claim's claimant a message, so a
+    later edit by the claimant is an answer to a person's feedback.
+
+    Messages sent by the claims automation account do not count: the
+    pipeline reviews an edited claim again by itself.
+    '''
+    messages = FacilityClaimReviewNote.objects.filter(
+        claim=claim,
+        note_type=FacilityClaimReviewNoteTypes.CLAIMANT_MESSAGE,
+    )
+    automation_email = (
+        settings.CLAIMS_AUTOMATION_ACCOUNT_EMAIL or ''
+    ).strip()
+    if automation_email:
+        messages = messages.exclude(author__email__iexact=automation_email)
+    return messages.exists()
 
 
 def get_status_label(claim: FacilityClaim) -> str:

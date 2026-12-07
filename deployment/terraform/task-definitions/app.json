@@ -67,6 +67,7 @@
         { "name": "DATA_FROM_EMAIL", "valueFrom": "${data_from_email_arn}" },
         { "name": "NOTIFICATION_EMAIL_TO", "valueFrom": "${notification_email_to_arn}" },
         { "name": "CLAIM_FROM_EMAIL", "valueFrom": "${claim_from_email_arn}" },
+        ${claim_inbox_email_secret_entry}
         { "name": "GOOGLE_SERVER_SIDE_API_KEY", "valueFrom": "${google_server_side_api_key_arn}" },
         { "name": "REACT_APP_GOOGLE_CLIENT_SIDE_API_KEY", "valueFrom": "${google_client_side_api_key_arn}" },
         { "name": "OAR_CLIENT_KEY", "valueFrom": "${oar_client_key_arn}" }

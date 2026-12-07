@@ -82,6 +82,11 @@ data "aws_secretsmanager_secret_version" "claim_from_email" {
   secret_id = data.aws_secretsmanager_secret.claim_from_email[0].id
 }
 
+data "aws_secretsmanager_secret" "claim_inbox_email" {
+  count = var.claim_inbox_email_secret_name != "" ? 1 : 0
+  name  = var.claim_inbox_email_secret_name
+}
+
 data "aws_secretsmanager_secret" "google_server_side_api_key" {
   count = var.google_server_side_api_key_secret_name != "" ? 1 : 0
   name  = var.google_server_side_api_key_secret_name
@@ -512,6 +517,13 @@ locals {
   claim_from_email     = var.claim_from_email_secret_name != "" ? data.aws_secretsmanager_secret_version.claim_from_email[0].secret_string : var.claim_from_email
   claim_from_email_arn = var.claim_from_email_secret_name != "" ? data.aws_secretsmanager_secret.claim_from_email[0].arn : ""
 
+  # Optional (OSDEV-4030): only an environment that names the secret
+  # gets CLAIM_INBOX_EMAIL. ECS rejects a secret entry with an empty
+  # valueFrom, so the whole entry of the task definition is built here
+  # and is empty when there is no secret.
+  claim_inbox_email_arn          = var.claim_inbox_email_secret_name != "" ? data.aws_secretsmanager_secret.claim_inbox_email[0].arn : ""
+  claim_inbox_email_secret_entry = local.claim_inbox_email_arn != "" ? "{ \"name\": \"CLAIM_INBOX_EMAIL\", \"valueFrom\": \"${local.claim_inbox_email_arn}\" }," : ""
+
   google_server_side_api_key     = var.google_server_side_api_key_secret_name != "" ? data.aws_secretsmanager_secret_version.google_server_side_api_key[0].secret_string : var.google_server_side_api_key
   google_server_side_api_key_arn = var.google_server_side_api_key_secret_name != "" ? data.aws_secretsmanager_secret.google_server_side_api_key[0].arn : ""
 
@@ -611,6 +623,7 @@ locals {
     local.data_from_email_arn,
     local.notification_email_to_arn,
     local.claim_from_email_arn,
+    local.claim_inbox_email_arn,
     local.google_server_side_api_key_arn,
     local.google_client_side_api_key_arn,
     local.google_service_account_creds_base64_arn,
