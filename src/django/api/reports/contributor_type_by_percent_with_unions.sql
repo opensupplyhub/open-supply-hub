@@ -1,6 +1,11 @@
 -- Count the total number of contributors which cumulate each month
 -- Count cumulative level of contributor type by % only for contributors that have active data.
--- Open Supply Hub staff accounts are excluded, except Union contributors.
+-- Open Supply Hub staff accounts are excluded, except Union contributors:
+-- a Union administered from an opensupplyhub.org account is still counted,
+-- because OS Hub may share data on behalf of Unions that it is in an active
+-- partnership with and that have agreed to that support.
+-- This also adds that contributor to total_contributors, so the other types'
+-- percentages here are slightly lower than in contributor_type_by_percent.
 WITH base_query AS (
   SELECT
     min(to_char(s.created_at, 'YYYY-MM')) AS month,
