@@ -29,6 +29,7 @@ from api.models import (
     User,
 )
 from api.services.list_cleaning import (
+    START_FAILED_ERROR,
     SWITCH_NAME,
     apply_run,
     build_payload,
@@ -2118,7 +2119,7 @@ class ListCleaningFeedbackTest(APITestCase):
                       '.report_error_to_rollbar'), \
                 self.assertLogs('api.facility_actions'
                                 '.processing_facility_list',
-                                level='ERROR'):
+                                level='ERROR') as logs:
             with transaction.atomic():
                 processing._ProcessingFacilityList__start_list_cleaning()
                 # The list-create transaction is still usable: without a
@@ -2131,7 +2132,11 @@ class ListCleaningFeedbackTest(APITestCase):
         # unavailable" instead of waiting for a run that never comes.
         run = self.list.cleaning_runs.get()
         self.assertEqual(run.status, ListCleaningRun.FAILED)
-        self.assertIn('division by zero', run.error)
+        # The cause goes to the log; the run carries only a message
+        # safe to serve to the list owner.
+        self.assertEqual(run.error, START_FAILED_ERROR)
+        self.assertTrue(any('division by zero' in line
+                            for line in logs.output))
         self.assertEqual(run.closed_reason, ListCleaningRun.FAILED_RUN)
         self.assertIsNotNone(run.closed_at)
         self.client.force_login(self.user)

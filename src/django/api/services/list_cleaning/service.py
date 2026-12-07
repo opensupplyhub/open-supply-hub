@@ -118,18 +118,24 @@ def parse_state(facility_list):
     return PARSE_PENDING
 
 
-def fail_to_start(facility_list, error, runner_name=None):
+# What a run that never started says. `run.error` is served to the list
+# owner, so the exception itself (which can carry SQL or configuration
+# detail) stays in the log and the Rollbar report, never on the run.
+START_FAILED_ERROR = 'The automatic checks could not be started.'
+
+
+def fail_to_start(facility_list, runner_name=None):
     """
     Record that the run could not be started at all (an error before
     or inside `start_run` that left no run behind), as a FAILED run, so
     the review dialog can say the checks are unavailable instead of
-    waiting for a run that will never come.
+    waiting for a run that will never come. The caller logs the cause.
     """
     run = ListCleaningRun.objects.create(
         facility_list=facility_list,
         runner=runner_name or settings.LIST_CLEANING_RUNNER,
         review_until=review_deadline())
-    _fail(run, error)
+    _fail(run, START_FAILED_ERROR)
     return run
 
 

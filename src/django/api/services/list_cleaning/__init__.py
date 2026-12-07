@@ -3,6 +3,7 @@ from .service import (  # noqa: F401
     DOWNLOAD_SHAPES,
     PAIRED_SHAPE,
     REMOVAL_TAG_COLUMN,
+    START_FAILED_ERROR,
     SWITCH_NAME,
     DecisionError,
     ReviewOpen,

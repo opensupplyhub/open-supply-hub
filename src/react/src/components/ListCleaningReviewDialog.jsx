@@ -65,9 +65,9 @@ const countdown = seconds => {
 
 // The contributor is waiting on this screen, so poll faster than the
 // list-page panel does. After a while stop pretending it is quick and
-// poll slowly instead of stopping: a parse job that waits minutes for
-// a machine (deployed, the parse runs in AWS Batch) still lands in the
-// review when it is done.
+// poll slowly: a parse job that waits minutes for a machine (deployed,
+// the parse runs in AWS Batch) still lands in the review when it is
+// done, without a request every few seconds the whole time.
 const POLL_INTERVAL_MS = 3000;
 const SLOW_POLL_INTERVAL_MS = 15000;
 const MAX_WAIT_MS = 3 * 60 * 1000;
@@ -356,28 +356,39 @@ Unavailable.propTypes = { onContinue: func.isRequired };
  * The parse rejected the file (a required column missing, a sheet that
  * could not be read), so there are no rows to check. The errors are
  * the ones the list page shows, through the same component, so the
- * two never disagree.
+ * two never disagree. An InternalError is the parser's own failure,
+ * not the file's, so that one does not tell the contributor to fix
+ * the file.
  */
-const ParseFailed = ({ errors, onContinue }) => (
-    <div style={styles.centred}>
-        <Typography style={styles.heading}>
-            We could not read your file
-        </Typography>
-        <Typography>
-            Your file was uploaded, but it could not be read, so nothing in it
-            was checked and it cannot go on to a moderator. Fix the file and
-            upload it again.
-        </Typography>
-        <div style={styles.errors}>
-            <ListUploadErrors
-                errors={replaceListParsingErrorMessages(errors)}
-            />
+const ParseFailed = ({ errors, onContinue }) => {
+    const ours = errors.some(e => e.type === 'InternalError');
+    return (
+        <div style={styles.centred}>
+            <Typography style={styles.heading}>
+                {ours
+                    ? 'Something went wrong on our side'
+                    : 'We could not read your file'}
+            </Typography>
+            <Typography>
+                {ours
+                    ? 'Your file was uploaded, but a problem on our side ' +
+                      'stopped it being read, so nothing in it was checked ' +
+                      'and it cannot go on to a moderator yet.'
+                    : 'Your file was uploaded, but it could not be read, so ' +
+                      'nothing in it was checked and it cannot go on to a ' +
+                      'moderator. Fix the file and upload it again.'}
+            </Typography>
+            <div style={styles.errors}>
+                <ListUploadErrors
+                    errors={replaceListParsingErrorMessages(errors)}
+                />
+            </div>
+            <Button variant="contained" color="primary" onClick={onContinue}>
+                Go to my list
+            </Button>
         </div>
-        <Button variant="contained" color="primary" onClick={onContinue}>
-            Go to my list
-        </Button>
-    </div>
-);
+    );
+};
 
 ParseFailed.defaultProps = { errors: [] };
 ParseFailed.propTypes = {
@@ -857,9 +868,12 @@ const ListCleaningReviewDialog = ({
     const runStatus = run?.status ?? null;
     // No run yet means the parse is still to finish, unless the server
     // says the parse failed (it then never starts one) or the checks
-    // are switched off (it then never will).
+    // are switched off (it then never will). The switch only settles
+    // it once the parse has reported: a file the parse is about to
+    // reject should still end on the parse-failed screen.
     const parseFailed = data?.parse === 'failed';
-    const switchedOff = !run && data?.enabled === false;
+    const switchedOff =
+        !run && data?.enabled === false && data?.parse !== 'pending';
     const waiting =
         open &&
         !!listID &&

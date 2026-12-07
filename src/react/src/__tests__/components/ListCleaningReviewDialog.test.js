@@ -146,6 +146,31 @@ describe('ListCleaningReviewDialog', () => {
         expect(screen.getByText('Automatic checks unavailable')).toBeInTheDocument();
     });
 
+    test('switched off but the file still being read, it waits for the parse', () => {
+        // The parse may yet reject the file; the switch decides nothing
+        // until it has reported.
+        renderDialog(noRun('pending', { enabled: false }));
+        expect(screen.getByText('Checking your list for problems')).toBeInTheDocument();
+        expect(screen.queryByText('Automatic checks unavailable')).not.toBeInTheDocument();
+    });
+
+    test('a parse that failed on our side does not blame the file', () => {
+        renderDialog(
+            noRun('failed', {
+                parsing_errors: [
+                    {
+                        message:
+                            'We are currently experiencing an issue with our system and will address it as soon as we can. Please wait and try your upload again.',
+                        type: 'InternalError',
+                    },
+                ],
+            }),
+        );
+        expect(screen.getByText('Something went wrong on our side')).toBeInTheDocument();
+        expect(screen.queryByText(/Fix the file/)).not.toBeInTheDocument();
+        expect(screen.getByText(/try your upload again/)).toBeInTheDocument();
+    });
+
     test('after the wait limit the file is still being read, and polling slows', () => {
         // 'modern' so Date.now() advances with the clock (the limit is
         // measured from when the dialog opened).

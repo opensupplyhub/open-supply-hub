@@ -123,7 +123,7 @@ class ProcessingFacilityList(ProcessingFacility):
             # reason to fail the parse.
             try:
                 with transaction.atomic():
-                    fail_to_start(self.__facility_list, str(e))
+                    fail_to_start(self.__facility_list)
             except Exception as record_error:
                 log.error(
                     '[List Upload] Could not record the failed list '
