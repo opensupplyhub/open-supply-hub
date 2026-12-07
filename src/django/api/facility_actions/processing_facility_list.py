@@ -51,6 +51,11 @@ class ProcessingFacilityList(ProcessingFacility):
         header_str = ','.join(header_row_keys)
 
         self.__facility_list.header = header_str
+        # A parse that gets this far succeeded, so errors left by an
+        # earlier attempt on the same list (an operator re-running the
+        # parse step) no longer describe it. The cleaning endpoint and
+        # the list page both read this field as "the last parse failed".
+        self.__facility_list.parsing_errors = []
         self.__facility_list.save()
 
         create_nonstandard_fields(

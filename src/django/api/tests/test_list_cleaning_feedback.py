@@ -709,6 +709,50 @@ class ListCleaningFeedbackTest(APITestCase):
         self.assertEqual(response.data['parse'], 'failed')
         self.assertEqual(response.data['parsing_errors'], errors)
 
+    def test_a_successful_parse_clears_errors_from_an_earlier_attempt(self):
+        # An operator re-running the parse step on a list that failed
+        # before: the old errors must not outlive the parse that
+        # succeeded, or the dialog and the list page keep reporting a
+        # failure over a list that has rows and a run.
+        from api.facility_actions.processing_facility_list import (
+            ProcessingFacilityList,
+        )
+        from contricleaner.lib.dto.list_dto import ListDTO
+        from contricleaner.lib.dto.row_dto import RowDTO
+        self.list.header = ''
+        self.list.parsing_errors = [{
+            'message': 'There was an error within your file.',
+            'field': 'non_field_errors',
+            'type': 'ParsingError'}]
+        self.list.save(update_fields=['header', 'parsing_errors'])
+        FacilityListItem.objects.filter(source=self.source).delete()
+        raw = {'name': 'Mill A', 'address': '', 'country': 'US'}
+        # A row-level error keeps the row out of geocoding; the parse
+        # itself still succeeded at the list level.
+        row = RowDTO(raw_json=raw, name='Mill A', clean_name='mill a',
+                     address='', clean_address='', country_code='US',
+                     sector=[], fields={}, errors=[{
+                         'message': 'Address is required.',
+                         'field': 'address', 'type': 'RequiredFieldError'}])
+        with patch('api.services.list_cleaning.start_run',
+                   return_value=None), \
+                self.assertLogs(
+                    'api.facility_actions.processing_facility_list',
+                    level='ERROR'):
+            ProcessingFacilityList({
+                'facility_list': self.list,
+                'contri_cleaner_processed_data': ListDTO(
+                    rows=[row], errors=[]),
+                'parsing_started': str(timezone.now()),
+            }).process_facility()
+        self.list.refresh_from_db()
+        self.assertEqual(self.list.parsing_errors, [])
+        self.assertEqual(self.list.header, 'name,address,country')
+        self.client.force_login(self.user)
+        response = self.client.get(self.url())
+        self.assertEqual(response.data['parse'], 'done')
+        self.assertEqual(response.data['parsing_errors'], [])
+
     def test_contributor_sees_must_fix_and_notes_as_advisory(self):
         # The pipeline's moderator notes reach the contributor as
         # advisory flags they can fix or remove.
