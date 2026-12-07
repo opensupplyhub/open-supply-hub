@@ -107,9 +107,12 @@ def parser_duplicates(items):
     """
     Row number -> row number of the copy the parser kept, for every item
     in DUPLICATE status. The parser keeps no pointer, so its key is
-    recomputed over the items in file order: the first row with a key is
-    the one it kept. None when no earlier row shares the key (a row put
-    into DUPLICATE by something other than the parser).
+    recomputed over the items in file order: the first kept row with a
+    key is the one it kept. None when no kept row shares the key (a row
+    put into DUPLICATE by something other than the parser, or a kept
+    row whose key a review since changed). A dropped row is never a
+    survivor: two dropped copies of a changed survivor both get None
+    rather than one pointing at the other.
     """
     first_seen = {}
     out = {}
@@ -122,9 +125,9 @@ def parser_duplicates(items):
             item.clean_address or clean(item.address or ''))
         row = item.row_index + ROW_OFFSET
         if item.status == FacilityListItem.DUPLICATE:
-            keep = first_seen.get(key)
-            out[row] = keep if keep != row else None
-        first_seen.setdefault(key, row)
+            out[row] = first_seen.get(key)
+        else:
+            first_seen.setdefault(key, row)
     return out
 
 
@@ -444,9 +447,11 @@ def _names_a_dropped_copy(record, item, items_by_row):
     the facility. The row stays, and the dropped copy gets its own
     removal from `_platform_removals`.
     """
+    # Any row the parser kept counts, whatever processing has since made
+    # of it: a restart after geocoding or matching sends it again.
     if (record.get('status') != 'removed'
             or record.get('removed_reason') != 'duplicate'
-            or item is None or item.status != FacilityListItem.PARSED):
+            or item is None or item.status == FacilityListItem.DUPLICATE):
         return False
     kept = (items_by_row or {}).get(record.get('duplicate_of'))
     return kept is not None and kept.status == FacilityListItem.DUPLICATE

@@ -1275,6 +1275,42 @@ class ListCleaningFeedbackTest(APITestCase):
         self.assertEqual(rows[1]['platform'],
                          {'removed_reason': 'duplicate', 'duplicate_of': None})
 
+    def test_a_dropped_row_is_never_another_dropped_rows_survivor(self):
+        # The review corrected the kept row 2, so its key changed; rows 3
+        # and 4, dropped as its copies, still carry the old key. On a
+        # restart neither has a survivor: row 4 must not point at row 3.
+        self.items[1].name = self.items[0].name
+        self.items[1].address = self.items[0].address
+        self.items[1].status = FacilityListItem.DUPLICATE
+        self.items[1].save()
+        self.items[2].status = FacilityListItem.DUPLICATE
+        self.items[2].save()
+        self.items[0].name = 'Thanh Cong Textile Joint Stock Co'
+        self.items[0].save()
+        items = FacilityListItem.objects.filter(
+            source=self.source).order_by('row_index')
+        self.assertEqual(cleaning_service.parser_duplicates(items),
+                         {3: None, 4: None})
+
+    def test_the_guard_protects_a_kept_row_that_moved_past_parsing(self):
+        # A restart after matching sends the kept row 2 again, now
+        # MATCHED. A pipeline not told what the parser dropped prefers
+        # row 4; the guard must still keep row 2.
+        self._drop_row_4_at_parse()
+        self.items[0].status = FacilityListItem.MATCHED
+        self.items[0].save()
+        records = copy.deepcopy(SAMPLE_RESULT['records'])
+        records[0].update(status='removed', removed_reason='duplicate',
+                          duplicate_of=4)
+        records[2] = {'row': 4, 'status': 'unchanged', 'changes': [],
+                      'issues': []}
+        run = self._ingest(records, exact_duplicates=[
+            {'keep': 4, 'remove': 2, 'match': 'exact'}])
+        removals = {s.row_number: s for s in run.suggestions.filter(
+            kind=ListCleaningSuggestion.REMOVAL)}
+        self.assertEqual(set(removals), {4})
+        self.assertEqual(removals[4].extra['duplicate_of'], 2)
+
     def test_an_echoed_platform_removal_is_shown_as_removed_at_upload(self):
         self._drop_row_4_at_parse()
         records = copy.deepcopy(SAMPLE_RESULT['records'])
