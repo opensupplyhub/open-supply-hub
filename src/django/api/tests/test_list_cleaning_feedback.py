@@ -1385,6 +1385,33 @@ class ListCleaningFeedbackTest(APITestCase):
             {'keep': 2, 'remove': 4, 'match': 'exact'}])
         self.assertEqual(result['file_pass']['header_issues'], [])
 
+    def test_the_stub_points_a_parser_removal_at_the_row_that_stays(self):
+        # One facility four times. The parser kept 2 over 3 and 4 over 5
+        # (4 differs from 2 only by punctuation, which the parser keeps).
+        # The stub sees 2 and 4 as one facility and keeps the first, 2, so
+        # the parser's removal of 5 must point at 2, not at the removed 4.
+        base = {'country': 'VN', 'address': 'Industrial Zone 1'}
+        result = run_rules({'rows': [
+            {'row': 2, **base, 'name': 'Same Name Co., Ltd.'},
+            {'row': 3, **base, 'name': 'Same Name Co., Ltd.',
+             'platform': {'removed_reason': 'duplicate',
+                          'duplicate_of': 2}},
+            {'row': 4, **base, 'name': 'Same Name Co Ltd'},
+            {'row': 5, **base, 'name': 'Same Name Co Ltd',
+             'platform': {'removed_reason': 'duplicate',
+                          'duplicate_of': 4}},
+        ]})
+        by_row = {r['row']: r for r in result['records']}
+        self.assertNotEqual(by_row[2]['status'], 'removed')
+        for n, source in ((3, 'platform'), (4, 'rules'), (5, 'platform')):
+            self.assertEqual(by_row[n]['removed_reason'], 'duplicate', n)
+            self.assertEqual(by_row[n]['duplicate_of'], 2, n)
+            self.assertEqual(by_row[n]['source'], source, n)
+        self.assertEqual(result['file_pass']['exact_duplicates'], [
+            {'keep': 2, 'remove': 3, 'match': 'exact', 'source': 'platform'},
+            {'keep': 2, 'remove': 4, 'match': 'exact'},
+            {'keep': 2, 'remove': 5, 'match': 'exact', 'source': 'platform'}])
+
     @override_switch(SWITCH_NAME, active=True)
     def test_a_stub_run_shows_the_parsers_duplicate_as_removed_at_upload(
             self):

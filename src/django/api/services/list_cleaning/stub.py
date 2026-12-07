@@ -168,6 +168,20 @@ def _file_pass(rows):
                 'name': entries[0][1],
                 'rows': [n for n, _ in entries],
             })
+    # The row the platform kept may itself lose here to an earlier copy
+    # the parser did not catch; the echoed removal then points at the row
+    # that stays, as the state machine's rules layer does.
+
+    def survivor(n):
+        while n in removed_as_duplicate:
+            n = removed_as_duplicate[n]
+        return n
+    for removal in platform_removed.values():
+        if removal['duplicate_of'] is not None:
+            removal['duplicate_of'] = survivor(removal['duplicate_of'])
+    for pair in file_pass['exact_duplicates']:
+        if pair.get('source') == PLATFORM_SOURCE:
+            pair['keep'] = survivor(pair['keep'])
     file_pass['exact_duplicates'].sort(key=lambda d: d['remove'])
     return file_pass, removed_as_duplicate, platform_removed
 
