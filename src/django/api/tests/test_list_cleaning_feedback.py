@@ -1345,6 +1345,9 @@ class ListCleaningFeedbackTest(APITestCase):
         self.assertEqual(removals[4].extra['source'], 'platform')
         self.assertTrue(run.suggestions.filter(
             row_number=2, kind=ListCleaningSuggestion.CORRECTION).exists())
+        # the pair the guard refused is replaced by the platform's
+        self.assertEqual(run.file_pass['exact_duplicates'], [
+            {'keep': 2, 'remove': 4, 'match': 'exact', 'source': 'platform'}])
         self.client.force_login(self.user)
         response = self.client.post(self.url('submit/'), {}, format='json')
         self.assertEqual(response.status_code, status.HTTP_200_OK,
@@ -1410,6 +1413,23 @@ class ListCleaningFeedbackTest(APITestCase):
             self.assertEqual(removals[n].extra['source'], 'platform', n)
             self.assertTrue(removals[n].extra['parser_removed'], n)
         self.assertIn('repeats row 2', removals[5].note)
+        self.assertEqual(run.file_pass['exact_duplicates'], [
+            {'keep': 2, 'remove': 5, 'match': 'exact'},
+            {'keep': 2, 'remove': 4, 'match': 'exact', 'source': 'platform'}])
+
+    def test_an_older_pipelines_removal_of_a_dropped_row_is_the_platforms(
+            self):
+        # A pipeline not told what the parser dropped found the pair
+        # itself and calls the removal its rules'; stored, it is the
+        # platform's, whichever layer repeated it.
+        self._drop_row_4_at_parse()
+        records = copy.deepcopy(SAMPLE_RESULT['records'])
+        records[2]['source'] = 'rules'
+        run = self._ingest(records)
+        removal = run.suggestions.get(kind=ListCleaningSuggestion.REMOVAL)
+        self.assertEqual(removal.row_number, 4)
+        self.assertTrue(removal.extra['parser_removed'])
+        self.assertEqual(removal.extra['source'], 'platform')
 
     def test_a_row_only_the_parser_caught_is_shown_and_tagged(self):
         # The pipeline did not see rows 2 and 4 as a pair at all.
@@ -1500,6 +1520,35 @@ class ListCleaningFeedbackTest(APITestCase):
             {'keep': 2, 'remove': 3, 'match': 'exact', 'source': 'platform'},
             {'keep': 2, 'remove': 4, 'match': 'exact'},
             {'keep': 2, 'remove': 5, 'match': 'exact', 'source': 'platform'}])
+
+    def test_the_stub_drops_a_pointer_at_a_row_that_is_not_live(self):
+        # As the state machine's rules layer does: a pointer at a row
+        # not in the payload, at itself or at another dropped row is
+        # no survivor, so the removal has none and makes no pair.
+        base = {'country': 'VN', 'address': 'Industrial Zone 1'}
+        result = run_rules({'rows': [
+            {'row': 2, **base, 'name': 'Live Name'},
+            {'row': 3, **base, 'name': 'Gone Name',
+             'platform': {'removed_reason': 'duplicate',
+                          'duplicate_of': 99}},
+            {'row': 4, **base, 'name': 'Self Name',
+             'platform': {'removed_reason': 'duplicate',
+                          'duplicate_of': 4}},
+            {'row': 5, **base, 'name': 'Other Name',
+             'platform': {'removed_reason': 'duplicate',
+                          'duplicate_of': 6}},
+            {'row': 6, **base, 'name': 'Other Name',
+             'platform': {'removed_reason': 'duplicate',
+                          'duplicate_of': 2}},
+        ]})
+        by_row = {r['row']: r for r in result['records']}
+        for n in (3, 4, 5):
+            self.assertEqual(by_row[n]['status'], 'removed', n)
+            self.assertEqual(by_row[n]['source'], 'platform', n)
+            self.assertNotIn('duplicate_of', by_row[n], n)
+        self.assertEqual(by_row[6]['duplicate_of'], 2)
+        self.assertEqual(result['file_pass']['exact_duplicates'], [
+            {'keep': 2, 'remove': 6, 'match': 'exact', 'source': 'platform'}])
 
     @override_switch(SWITCH_NAME, active=True)
     def test_a_stub_run_shows_the_parsers_duplicate_as_removed_at_upload(

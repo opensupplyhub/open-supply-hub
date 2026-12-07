@@ -372,8 +372,10 @@ def _removal(record, item, common, now):
     extra = {'duplicate_of': duplicate_of, 'auto': True,
              **_record_extra(record)}
     if parser_removed:
+        # The platform's removal, whichever layer of the pipeline echoed
+        # or repeated it (an older one calls it the rules').
         extra['parser_removed'] = True
-        extra.setdefault('source', PLATFORM_SOURCE)
+        extra['source'] = PLATFORM_SOURCE
     return ListCleaningSuggestion(
         kind=ListCleaningSuggestion.REMOVAL,
         field='row',
@@ -540,6 +542,44 @@ def _platform_removals(run, items_by_row, suggestions, now, pointers):
     return out
 
 
+def _tidy_pairs(file_pass, items_by_row, suggestions):
+    """
+    The run's exact-duplicate pairs as the stored removals say. A result
+    from a pipeline not told what the parser dropped can pair the kept
+    copy as removed in favour of the dropped one (the guard refuses that
+    removal: the pair goes), point a removal at a dropped copy (the pair
+    follows the removal to the parser's survivor), or not pair a dropped
+    row at all (the removal added for it gets its pair).
+    """
+    removals = {s.row_number: s for s in suggestions
+                if s.kind == ListCleaningSuggestion.REMOVAL}
+
+    def dropped(row_number):
+        item = items_by_row.get(row_number)
+        return item is not None and item.status == FacilityListItem.DUPLICATE
+
+    pairs = []
+    for pair in file_pass.get('exact_duplicates') or []:
+        removal = removals.get(pair.get('remove'))
+        if removal is None:
+            continue
+        keep = pair.get('keep')
+        if dropped(keep):
+            keep = (removal.extra or {}).get('duplicate_of')
+            if keep is None:
+                continue
+        pairs.append({**pair, 'keep': keep})
+    paired = {pair['remove'] for pair in pairs}
+    for row_number, removal in sorted(removals.items()):
+        extra = removal.extra or {}
+        if (row_number in paired or not extra.get('parser_removed')
+                or extra.get('duplicate_of') is None):
+            continue
+        pairs.append({'keep': extra['duplicate_of'], 'remove': row_number,
+                      'match': 'exact', 'source': PLATFORM_SOURCE})
+    file_pass['exact_duplicates'] = pairs
+
+
 def _header_note(issue):
     """
     The state machine reports a header problem as {column, expected,
@@ -638,6 +678,7 @@ def ingest_result(run, result):
             pointers)
     suggestions += _platform_removals(run, items_by_row, suggestions, now,
                                       pointers)
+    _tidy_pairs(file_pass, items_by_row, suggestions)
     if dropped:
         log.warning(
             f'[List Cleaning] Run {run.id}: dropped {len(dropped)} '
