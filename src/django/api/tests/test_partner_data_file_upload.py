@@ -17,6 +17,7 @@ from api.models.partner_data_file_upload import PartnerDataFileUpload
 from api.models.partner_field import PartnerField
 from api.models.source import Source
 from api.models.user import User
+from api.tests.test_data import geocoding_data
 from api.partner_data_file_upload.batch import (
     submit_partner_data_file_upload_job,
     validate_aws_batch_prerequisites,
@@ -964,7 +965,8 @@ class PartnerDataFileUploadTest(TestCase):
         self.assertEqual(mappings["wages_amount"].partner_field.name, "wages")
         self.assertEqual(mappings["wages_amount"].path_segments, ["amount"])
 
-    def test_create_moderation_event_for_inactive_field(self):
+    @patch("api.geocoding.requests.get")
+    def test_create_moderation_event_for_inactive_field(self, mock_get):
         """
         OSDEV-4009: a sheet row with values for inactive fields becomes an
         UPDATE ModerationEvent whose raw_data contains those values. The
@@ -987,12 +989,20 @@ class PartnerDataFileUploadTest(TestCase):
         inactive field. This test does, so it fails if inactive field values
         stop reaching the moderation event.
         """
-        # Step 1: assign self.contributor the two inactive fields from
+        # Step 1: replace the Google geocoding request with a canned US
+        # address. The real ModerationEventCreator ends with
+        # GeocodingProcessor, which geocodes the facility's address because
+        # the row has no lat/lng. Without this, the test calls Google, and in
+        # CI that call finds no address and the event is refused.
+        mock_get.return_value = Mock(ok=True, status_code=200)
+        mock_get.return_value.json.return_value = geocoding_data
+
+        # Step 2: assign self.contributor the two inactive fields from
         # _add_inactive_fields, in addition to the two active fields
         # assigned in setUp.
         self._add_inactive_fields()
 
-        # Step 2: call build_column_mappings for a sheet with three
+        # Step 3: call build_column_mappings for a sheet with three
         # columns: the active field 'custom_partner_field', the inactive
         # field 'inactive_spotlight_field', and
         # 'inactive_spotlight_object_score', which is the 'score' property
@@ -1006,13 +1016,13 @@ class PartnerDataFileUploadTest(TestCase):
             self.contributor,
         )
 
-        # Step 3: create a PartnerDataFileUploadProcessor. Its event
+        # Step 4: create a PartnerDataFileUploadProcessor. Its event
         # creator uses the real ModerationEventCreator. The Google Sheets
         # client is a Mock, because this test never reads or writes a
         # sheet.
         processor = PartnerDataFileUploadProcessor(Mock())
 
-        # Step 4: pass one sheet row, as a dict of column name to cell
+        # Step 5: pass one sheet row, as a dict of column name to cell
         # value, to the event creator. It runs the permission and type
         # checks and saves a ModerationEvent.
         moderation_id = processor.event_creator.create(
@@ -1026,7 +1036,7 @@ class PartnerDataFileUploadTest(TestCase):
             mappings,
         )
 
-        # Step 5: load the saved ModerationEvent and check that it is for
+        # Step 6: load the saved ModerationEvent and check that it is for
         # self.facility and that its raw_data contains both inactive
         # values: the text 'inactive value' unchanged, and the score
         # converted from the string '7' to the integer 7, nested under
