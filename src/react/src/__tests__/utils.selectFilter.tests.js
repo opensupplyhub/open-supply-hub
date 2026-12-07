@@ -163,6 +163,12 @@ describe('an initialism has to be where the name starts', () => {
 // so a hand-rolled NFD copy of the substring test silently stopped finding
 // names that carry one. The substring pass is react-select's own filter for
 // this reason; these pin the behaviour so a future copy cannot regress it.
+//
+// Note what these do *not* cover: every query below is a plain substring of
+// the name, so it is the substring pass answering, not the token pass. The
+// token pass still folds with NFD, so it reads "Szkło" as the two words "szk"
+// and "o" and cannot match these names out of order — "centre tronderby"
+// finds nothing. Making the token pass understand these letters is OSDEV-4035.
 describe('letters that NFD cannot decompose are still matched', () => {
     [
         ['Trønderby Register Centre', 'tronderby'],
