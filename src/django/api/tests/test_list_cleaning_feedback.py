@@ -1345,11 +1345,12 @@ class ListCleaningFeedbackTest(APITestCase):
                          ('removed', 'platform'))
         self.assertEqual(result['file_pass']['header_issues'], [])
 
-    def test_two_rows_removed_in_favour_of_each_other_both_stay(self):
+    def test_two_rows_removed_in_favour_of_each_other_keep_the_first(self):
         # An incoherent result: row 2 removed as a repeat of row 3 and
-        # row 3 as a repeat of row 2. Neither has a copy left, so neither
-        # removal is kept and the report shows no pair; the rows stay for
-        # the contributor to decide.
+        # row 3 as a repeat of row 2. Honouring both would lose every
+        # copy. The first copy stays, as the parser would keep it, and
+        # row 3 is removed in its favour; row 4, pointing at 2, keeps
+        # its removal.
         records = copy.deepcopy(SAMPLE_RESULT['records'])
         records[0].update(status='removed', removed_reason='duplicate',
                           duplicate_of=3)
@@ -1361,12 +1362,17 @@ class ListCleaningFeedbackTest(APITestCase):
                 {'keep': 3, 'remove': 2, 'match': 'exact'},
                 {'keep': 2, 'remove': 3, 'match': 'exact'},
                 {'keep': 2, 'remove': 4, 'match': 'exact'}])
-        removals = {s.row_number for s in run.suggestions.filter(
+        removals = {s.row_number: s for s in run.suggestions.filter(
             kind=ListCleaningSuggestion.REMOVAL)}
-        self.assertEqual(removals, {4})
-        self.assertEqual(run.file_pass['exact_duplicates'],
-                         [{'keep': 2, 'remove': 4, 'match': 'exact'}])
-        self.assertTrue(any('the row stays' in line for line in logs.output))
+        self.assertEqual(set(removals), {3, 4})
+        self.assertEqual(removals[3].extra['duplicate_of'], 2)
+        self.assertIn('repeats row 2', removals[3].note)
+        self.assertEqual(removals[4].extra['duplicate_of'], 2)
+        self.assertEqual(run.file_pass['exact_duplicates'], [
+            {'keep': 2, 'remove': 3, 'match': 'exact'},
+            {'keep': 2, 'remove': 4, 'match': 'exact'}])
+        self.assertTrue(any('Row 2:' in line and 'the row stays' in line
+                            for line in logs.output))
 
     def test_a_row_removed_in_favour_of_a_blank_row_stays(self):
         # Row 2 removed as a repeat of row 3, which the result removes
@@ -1509,6 +1515,8 @@ class ListCleaningFeedbackTest(APITestCase):
             source=self.source, row_index=3,
             raw_data=self.items[0].raw_data, raw_json=self.items[0].raw_json,
             name=self.items[0].name, address=self.items[0].address,
+            clean_name=self.items[0].clean_name,
+            clean_address=self.items[0].clean_address,
             country_code='VN', sector=['Apparel'],
             status=FacilityListItem.DUPLICATE)
         records = copy.deepcopy(SAMPLE_RESULT['records'])

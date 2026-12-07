@@ -112,7 +112,10 @@ def parser_duplicates(items):
     put into DUPLICATE by something other than the parser, or a kept
     row whose key a review since changed). A dropped row is never a
     survivor: two dropped copies of a changed survivor both get None
-    rather than one pointing at the other.
+    rather than one pointing at the other. The stored clean fields are
+    the parser's own (a parsed row always has them: ContriCleaner
+    records an error instead when a value cleans to nothing), so the
+    key is exactly the one it used.
     """
     first_seen = {}
     out = {}
@@ -121,8 +124,7 @@ def parser_duplicates(items):
             continue
         key = exact_duplicate_key(
             item.country_code,
-            item.clean_name or clean(item.name or ''),
-            item.clean_address or clean(item.address or ''))
+            item.clean_name, item.clean_address)
         row = item.row_index + ROW_OFFSET
         if item.status == FacilityListItem.DUPLICATE:
             out[row] = first_seen.get(key)
@@ -555,11 +557,13 @@ def _settle_pointers(suggestions):
     rules paired it with or as a blank row; a result from the pipeline
     chains its own pointers past that, one from an import or an older
     pipeline need not. The pointer follows the run's removals to the row
-    that stays. A live row whose chain ends nowhere (two rows removed in
-    favour of each other, or a kept row removed with no copy left) keeps
-    its row instead: honouring the removal would lose every copy, which
-    is what this whole dance exists to prevent. A row the parser dropped
-    is gone already, so its removal stands with no pointer.
+    that stays. A live row whose chain ends nowhere keeps its row
+    instead: honouring the removal would lose every copy, which is what
+    this whole dance exists to prevent. Rows removed in favour of each
+    other keep the first copy, as the parser would, and the rest point
+    at it; a row removed in favour of a kept row the result removes with
+    no copy left stays. A row the parser dropped is gone already, so its
+    removal stands with no pointer.
     """
     S = ListCleaningSuggestion
 
@@ -567,16 +571,16 @@ def _settle_pointers(suggestions):
         return s.kind == S.REMOVAL and s.code == 'duplicate'
 
     def chain(s, removed_to):
-        # (the live row the chain ends at, or None; whether it came
-        # back round to this row)
+        # (the live row the chain ends at, or None; the rows of the
+        # cycle it ran into, if any)
         target = (s.extra or {}).get('duplicate_of')
-        seen = {s.row_number}
+        path = [s.row_number]
         while target is not None and target in removed_to:
-            if target in seen:
-                return None, target == s.row_number
-            seen.add(target)
+            if target in path:
+                return None, path[path.index(target):]
+            path.append(target)
             target = removed_to[target]
-        return target, False
+        return target, []
 
     def survivor(s, removed_to):
         return chain(s, removed_to)[0]
@@ -586,17 +590,18 @@ def _settle_pointers(suggestions):
                 for s in kept if s.kind == S.REMOVAL}
 
     def directly_lost(s, kept, removed_to):
-        # Its own row is in the cycle, or the row it names is gone with
-        # no copy left. A row that only points into such a chain is
-        # settled by a later round, once the rows it points at stay.
+        # Its own row is the first of the cycle, or the row it names is
+        # gone with no copy left. A row that only points into such a
+        # chain, or is a later copy in the cycle, is settled by a later
+        # round, once the row it points at stays.
         if (not is_duplicate(s) or (s.extra or {}).get('parser_removed')
                 or (s.extra or {}).get('duplicate_of') is None):
             return False
-        target, in_cycle = chain(s, removed_to)
+        target, cycle = chain(s, removed_to)
         if target is not None:
             return False
-        if in_cycle:
-            return True
+        if cycle:
+            return s.row_number == min(cycle)
         named = next((r for r in kept if r.kind == S.REMOVAL
                       and r.row_number == s.extra['duplicate_of']), None)
         return named is not None and (
