@@ -158,6 +158,66 @@ describe('an initialism has to be where the name starts', () => {
     });
 });
 
+describe('punctuation inside a word is closed up, not split', () => {
+    // An apostrophe separates nothing: "Brier's" is one word, and a user who
+    // leaves the apostrophe out is still typing that word.
+    [
+        ["Brier's Outfitters", 'briers outfitters'],
+        ["Marlow's Apparel Network", 'marlows apparel'],
+        ["Quill's UK", 'quills uk'],
+        ["Vance Int'l Enterprises Ltd", 'vance intl'],
+        ['Hallam Int’l Trading Co., Ltd.', 'hallam intl trading'],
+    ].forEach(([label, query]) => {
+        it(`finds "${label}" from "${query}"`, () => {
+            expect(filterSelectOption(option(label), query)).toBe(true);
+        });
+    });
+
+    it('still finds the name when the apostrophe is typed', () => {
+        expect(
+            filterSelectOption(option("Brier's Outfitters"), "brier's"),
+        ).toBe(true);
+    });
+});
+
+// Closing punctuation up removes stray single letters that a split used to
+// leave behind, and with them the matches those letters answered for.
+describe('closing up punctuation does not invent matches', () => {
+    // Both of these match today and stop matching once the word is closed up,
+    // so they fail without the change rather than passing either way. An
+    // example built on a leading one-letter run would not: the initialism rule
+    // already rejects that before the folding is ever reached.
+    it('no longer matches on a word split by an undecomposable letter', () => {
+        // "Gıda" normalized to "g da", leaving "da" as a word of its own that
+        // answered a query the name has nothing else to do with.
+        expect(
+            filterSelectOption(
+                option(
+                    'Gamma Giyim Ev Tekstili Gıda ve Tarım Ürünleri. San. ve Tic. A.ş.',
+                ),
+                'da san',
+            ),
+        ).toBe(false);
+    });
+
+    it('no longer matches on a word split by an apostrophe', () => {
+        // "B'LAO" normalized to "b lao", and "la" is a prefix of "lao".
+        expect(
+            filterSelectOption(option("B'LAO SPORT COMPANY LIMITED"), 'la la'),
+        ).toBe(false);
+    });
+
+    it('keeps the spaced-ampersand spellings working', () => {
+        ['X&Y', 'x&y', 'X & Y', 'X and Y'].forEach(query => {
+            expect(filterSelectOption(SPACED, query)).toBe(true);
+        });
+    });
+
+    it('keeps the id search working', () => {
+        expect(filterSelectOption(SPACED, '4242')).toBe(true);
+    });
+});
+
 // react-select folds accents with a lookup table, and that table covers
 // letters whose diacritic is a stroke or a slash. NFD cannot decompose those,
 // so a hand-rolled NFD copy of the substring test silently stopped finding
