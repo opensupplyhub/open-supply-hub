@@ -241,7 +241,7 @@ def _ordering(sort):
     if field == 'id':
         return ('-id',) if descending else ('id',)
     expression = F(field)
-    # Candidates without a confirmed neighbour have nearest_m NULL; they
+    # Candidates without a confirmed neighbor have nearest_m NULL; they
     # belong at the end whichever way the distance is sorted.
     primary = (
         expression.desc(nulls_last=True)

@@ -16,7 +16,7 @@
 #       Close the port forward started for <local_port>: terminate the SSM
 #       session in AWS and kill the local CLI/plugin processes. Safe to call
 #       more than once, and from a later step (e.g. an `if: always()` cleanup
-#       step that also runs when the workflow is cancelled).
+#       step that also runs when the workflow is canceled).
 #
 # Environment:
 #   AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / AWS_DEFAULT_REGION

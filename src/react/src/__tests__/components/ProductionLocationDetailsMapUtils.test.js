@@ -847,7 +847,7 @@ describe('getFieldContributorInfo — COORDINATES coordinatesErrorText', () => {
         );
     });
 
-    it('prioritises the inexact-coordinates message over the invalid-claim message when both conditions are true', () => {
+    it('prioritizes the inexact-coordinates message over the invalid-claim message when both conditions are true', () => {
         const data = {
             geometry: { coordinates: [-73.8, 40.7] },
             properties: {

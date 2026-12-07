@@ -36,7 +36,7 @@ let nextTooltipId = 0;
  *  - the chip is a disclosure button (WAI-ARIA disclosure pattern):
  *    focus alone does not open it; Enter, Space, a click or a tap
  *    toggles it without moving focus (a tap gives the chip none at all,
- *    since its touchend is cancelled), and the card's text is announced
+ *    since its touchend is canceled), and the card's text is announced
  *    through a polite live region so a screen reader user hears it
  *    without going looking; Tab from the open chip moves into
  *    the link (the popper is portaled, so Tab alone would not reach
@@ -141,7 +141,7 @@ const BetaChipWithWhyBetaTooltip = ({ classes, gaSpotlightContext }) => {
 
     // iOS Safari does not promise a click on an element that is not a
     // link or control, so a tap is handled from its touch events. The
-    // touchend's default is cancelled so the click the browser would
+    // touchend's default is canceled so the click the browser would
     // synthesise after it neither toggles again nor lands on the link
     // once the tooltip has rendered.
     const touchPoint = event => {

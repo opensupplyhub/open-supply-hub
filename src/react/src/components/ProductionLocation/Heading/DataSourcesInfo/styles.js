@@ -19,7 +19,7 @@ const PANEL_MIN_HEIGHT = 108;
 /*
 The first pass typed the legend at 11/12px. That read as a footnote but was
 hard to read, so it is now 14px: one step below the 16px page content, with the
-colours below carrying the distinction that the smaller size used to carry on
+colors below carrying the distinction that the smaller size used to carry on
 its own.
 */
 const LEGEND_TEXT = COLOURS.DARK_GREY;
@@ -52,7 +52,7 @@ export default theme => {
 
     /*
     Both controls in the panel are text buttons: no chrome of their own, and
-    they take their colour from the surrounding legend.
+    they take their color from the surrounding legend.
     */
     const textButton = Object.freeze({
         display: 'flex',
@@ -179,7 +179,7 @@ export default theme => {
             letterSpacing: '.04em',
         }),
         /*
-        No colour of its own, so it follows the hover state of the button it
+        No color of its own, so it follows the hover state of the button it
         sits in rather than staying grey while the label beside it darkens.
         */
         chevron: Object.freeze({

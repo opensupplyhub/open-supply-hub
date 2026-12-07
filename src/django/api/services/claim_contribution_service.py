@@ -143,7 +143,7 @@ def record_claim_contribution(
 
     # Mirror the sectors the claim itself asserts, so the contribution
     # says the same thing as the claim. Only names the Sector table knows
-    # are passed: ContriCleaner files anything it does not recognise as a
+    # are passed: ContriCleaner files anything it does not recognize as a
     # product type, which would attribute invented product types to the
     # claimant. With no known sectors ContriCleaner records 'Unspecified',
     # which the location page already sorts last.

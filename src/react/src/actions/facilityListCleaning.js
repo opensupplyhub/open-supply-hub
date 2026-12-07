@@ -194,7 +194,7 @@ export function recordFacilityListCleaningEvent(listID, kind, meta = {}) {
 }
 
 // Same, for the moment the tab is closing: fetch with keepalive survives
-// page unload where an XHR would be cancelled.
+// page unload where an XHR would be canceled.
 export function beaconFacilityListCleaningEvent(listID, kind, meta = {}) {
     try {
         fetch(makeFacilityListCleaningEventsURL(listID), {

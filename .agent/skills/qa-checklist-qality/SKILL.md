@@ -56,7 +56,7 @@ Use this structure:
 
 1. **Prerequisites** — data/env setup before testing
 2. **AC coverage** — one row per acceptance criterion
-3. **Regression** — existing behaviour unchanged
+3. **Regression** — existing behavior unchanged
 4. **Out of scope** — informational; do not block release
 
 **Item format (required):**

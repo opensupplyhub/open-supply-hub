@@ -514,7 +514,7 @@ class IngestSatelliteDetectionsTest(TestCase):
         self.assertLess(near['distance_m'], 250)
 
         # The far facility is outside the default radius but inside a
-        # wider one; the candidate neighbour is never suggested.
+        # wider one; the candidate neighbor is never suggested.
         wider = suggested_matches(candidate, radius_m=10_000)
         self.assertEqual(
             [row['os_id'] for row in wider],

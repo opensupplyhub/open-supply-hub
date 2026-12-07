@@ -2689,7 +2689,7 @@ class TestLocationContributionStrategy(APITestCase):
         """
         AC#2: A partner NOT assigned to an inactive field is rejected with 403.
 
-        The PermissionProcessor recognises inactive fields as valid names,
+        The PermissionProcessor recognizes inactive fields as valid names,
         so submitting one without assignment is a permission violation.
         """
         PartnerField.objects.get_all_including_inactive().create(

@@ -25,7 +25,7 @@ provider "aws" {
 
 /**
 * Route 53 public hosted zone query logging requires both the CloudWatch Logs
-* log group and the CloudWatch Logs resource policy that authorises Route 53 to
+* log group and the CloudWatch Logs resource policy that authorizes Route 53 to
 * write into it to live in the US East (N. Virginia) region, whatever region
 * the rest of the stack runs in.
 *

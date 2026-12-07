@@ -162,7 +162,7 @@ def cache_page_by_auth_tier(timeout, cache):
     Masking on paid surfaces depends only on *whether* the caller is a token
     (programmatic) API request, not on which token. Varying ``view_cache``
     directly on the ``Authorization`` header would store one identical copy per
-    token, fragmenting the cache and lowering the hit rate. This normalises the
+    token, fragmenting the cache and lowering the hit rate. This normalizes the
     value the cache key is derived from to ``paid`` / ``regular`` - at most two
     entries per URL - while still emitting ``Vary: Authorization`` on the
     response so downstream caches (CDN/browser) stay correct.
@@ -666,7 +666,7 @@ class FacilitiesViewSet(ListModelMixin,
         # Resolve the flagged set once and reuse it: __is_anonymised_only always
         # needs the full set, while the serializer masks names only for API
         # callers (empty for web clients). Passing `flagged` back into
-        # for_facilities_api avoids a second cache round-trip when serialising.
+        # for_facilities_api avoids a second cache round-trip when serializing.
         flagged = ContributorMaskingPolicy.flagged_contributors()
         context['masked_contributors'] = (
             ContributorMaskingPolicy.for_facilities_api(request, flagged)

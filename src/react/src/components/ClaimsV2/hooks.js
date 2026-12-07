@@ -29,7 +29,7 @@ export const useClaimsList = (statuses = 'PENDING') => {
     const [fetchCount, setFetchCount] = useState(0);
 
     /*
-     * The fetch lives in the effect so it can be cancelled: without
+     * The fetch lives in the effect so it can be canceled: without
      * the `cancelled` guard, a slow response for a previous statuses
      * value (or an unmounted component) would overwrite newer state.
      */

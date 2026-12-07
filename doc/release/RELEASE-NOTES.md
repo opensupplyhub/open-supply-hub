@@ -82,6 +82,9 @@ This project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html
 ### What's new
 * [OSDEV-3777](https://opensupplyhub.atlassian.net/browse/OSDEV-3777) - A partner field's JSON schema can mark an object as a table with `"format": "table"` and a `table` block (`columns`, optional `rows`, optional `delimiter`). The Spotlight card and the contributions drawer then show the listed properties as one row each, labelled by the property's title, with one column per header. A row value can be a delimited string (`"234 | 246 | 260 | 274"`) or an object keyed by column; a missing part leaves its cell empty, and the table scrolls sideways inside the card when it is wider than the card. Properties outside the table, and schemas without the marker, render exactly as before. No backend change: the Django admin accepts the marker as is, and the API and downloads serve the stored values unchanged.
 
+### Code/API changes
+* [Improvement] British English spellings in prose are now US English, so the codebase and the product read the same way. The change covers code comments, docstrings, Markdown documentation and a small number of contributor-facing strings in the React app: the list-cleaning suggestion labels "Separators standardized", "Capitalization fixed" and "Country not recognized", the word "neighborhood" in two address fix instructions, the "anonymized contributor data" download tooltip, and the claims review label "Needs your judgment". No identifier, database column, API field, JSON key, enum value, migration, model prompt or taxonomy value is touched, so nothing the system does changes and no data is rewritten.
+
 ### Release instructions
 * Ensure that the following commands are included in the `post_deployment` command:
     * `migrate`

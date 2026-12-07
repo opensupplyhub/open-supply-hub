@@ -394,7 +394,7 @@ class TestLeadingTrailingBlanks:
     )
     def test_each_whitespace_variant(self, make_contribution, value, code):
         osh = _single_col(make_contribution, "name", ["placeholder"])
-        # Assign in-memory: Excel normalises bare control chars (e.g. \r) on the
+        # Assign in-memory: Excel normalizes bare control chars (e.g. \r) on the
         # file round-trip, so inject the raw value the checker actually reads.
         osh.df["name"] = [value]
         osh.check_column_leading_trailing_blanks("name")
@@ -505,7 +505,7 @@ class TestRowHeight:
 
     def test_prematerialised_rows_match_walking_the_sheet(self, contribution):
         # Callers pass rows= to avoid re-walking the sheet per row; the result
-        # must be identical to letting the helper materialise it itself.
+        # must be identical to letting the helper materialize it itself.
         ws = self._sheet("x" * 120)
         ws["A2"] = "short"
         rows = list(ws.rows)

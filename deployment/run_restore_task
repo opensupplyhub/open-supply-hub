@@ -9,7 +9,7 @@
 #   run_restore_task start <Environment>   e.g. Test, Preprod
 #   run_restore_task stop                  stop the task started by `start`
 #                                          (for an `if: always()` step, so a
-#                                          cancelled workflow stops it too)
+#                                          canceled workflow stops it too)
 #
 # Environment: AWS credentials for the environment's account,
 # AWS_DEFAULT_REGION (eu-west-1).
@@ -106,7 +106,7 @@ stop_task() {
   read -r cluster task_arn <"$STATE_FILE"
   log "Stopping ${task_arn}"
   aws ecs stop-task --cluster "$cluster" --task "$task_arn" \
-    --reason "GitHub workflow cancelled or failed" >/dev/null 2>&1 || true
+    --reason "GitHub workflow canceled or failed" >/dev/null 2>&1 || true
   rm -f "$STATE_FILE"
 }
 

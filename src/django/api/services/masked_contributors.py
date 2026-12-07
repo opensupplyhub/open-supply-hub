@@ -16,7 +16,7 @@ class MaskedContributors:
 
     The ``created_from_info`` JSON carries neither id, so masked contributor
     names are also kept and matched by name there. The name set is built from
-    the same query, so it still honours the per-contributor flag.
+    the same query, so it still honors the per-contributor flag.
     """
 
     __slots__ = ('contributor_ids', 'admin_ids', 'names')
