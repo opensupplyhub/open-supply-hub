@@ -554,27 +554,88 @@ def _settle_pointers(suggestions):
     run may remove that copy itself, in favour of a fuller variant the
     rules paired it with or as a blank row; a result from the pipeline
     chains its own pointers past that, one from an import or an older
-    pipeline need not. The pointer follows the run's removals to the
-    row that stays, and is dropped when none does.
+    pipeline need not. The pointer follows the run's removals to the row
+    that stays. A live row whose chain ends nowhere (two rows removed in
+    favour of each other, or a kept row removed with no copy left) keeps
+    its row instead: honouring the removal would lose every copy, which
+    is what this whole dance exists to prevent. A row the parser dropped
+    is gone already, so its removal stands with no pointer.
     """
     S = ListCleaningSuggestion
-    removed_to = {s.row_number: (s.extra or {}).get('duplicate_of')
-                  for s in suggestions if s.kind == S.REMOVAL}
-    for s in suggestions:
-        if s.kind != S.REMOVAL or s.code != 'duplicate':
-            continue
-        extra = s.extra or {}
-        target = extra.get('duplicate_of')
+
+    def is_duplicate(s):
+        return s.kind == S.REMOVAL and s.code == 'duplicate'
+
+    def chain(s, removed_to):
+        # (the live row the chain ends at, or None; whether it came
+        # back round to this row)
+        target = (s.extra or {}).get('duplicate_of')
         seen = {s.row_number}
         while target is not None and target in removed_to:
             if target in seen:
-                target = None
-                break
+                return None, target == s.row_number
             seen.add(target)
             target = removed_to[target]
-        if target != extra.get('duplicate_of'):
-            s.extra = {**extra, 'duplicate_of': target}
-            s.note = _duplicate_note(target, extra.get('parser_removed'))
+        return target, False
+
+    def survivor(s, removed_to):
+        return chain(s, removed_to)[0]
+
+    def pointers(kept):
+        return {s.row_number: (s.extra or {}).get('duplicate_of')
+                for s in kept if s.kind == S.REMOVAL}
+
+    def directly_lost(s, kept, removed_to):
+        # Its own row is in the cycle, or the row it names is gone with
+        # no copy left. A row that only points into such a chain is
+        # settled by a later round, once the rows it points at stay.
+        if (not is_duplicate(s) or (s.extra or {}).get('parser_removed')
+                or (s.extra or {}).get('duplicate_of') is None):
+            return False
+        target, in_cycle = chain(s, removed_to)
+        if target is not None:
+            return False
+        if in_cycle:
+            return True
+        named = next((r for r in kept if r.kind == S.REMOVAL
+                      and r.row_number == s.extra['duplicate_of']), None)
+        return named is not None and (
+            not is_duplicate(named)
+            or (named.extra or {}).get('duplicate_of') is None)
+
+    kept = list(suggestions)
+    # Dropping one removal can revive another's chain (a row pointing
+    # into a cycle), so settle who stays before settling the pointers,
+    # nearest the break first.
+    while True:
+        removed_to = pointers(kept)
+        lost = [s for s in kept if directly_lost(s, kept, removed_to)]
+        if not lost:
+            break
+        for s in lost:
+            log.warning(
+                f'[List Cleaning] Row {s.row_number}: the result removes '
+                f'it as a repeat of row {s.extra.get("duplicate_of")}, '
+                'which it removes as well with no copy left; the row stays')
+        lost_ids = {id(s) for s in lost}
+        kept = [s for s in kept if id(s) not in lost_ids]
+    removed_to = pointers(kept)
+    for s in kept:
+        if not is_duplicate(s):
+            continue
+        extra = s.extra or {}
+        target = survivor(s, removed_to)
+        if target == extra.get('duplicate_of'):
+            continue
+        if target is None:
+            log.warning(
+                f'[List Cleaning] Row {s.row_number}: the parser dropped '
+                f'it as a repeat of row {extra.get("duplicate_of")}, which '
+                'the result removes with no copy left; the removal stands '
+                'with no pointer')
+        s.extra = {**extra, 'duplicate_of': target}
+        s.note = _duplicate_note(target, extra.get('parser_removed'))
+    return kept
 
 
 def _tidy_pairs(file_pass, suggestions):
@@ -703,7 +764,7 @@ def ingest_result(run, result):
             pointers)
     suggestions += _platform_removals(run, items_by_row, suggestions, now,
                                       pointers)
-    _settle_pointers(suggestions)
+    suggestions = _settle_pointers(suggestions)
     _tidy_pairs(file_pass, suggestions)
     if dropped:
         log.warning(

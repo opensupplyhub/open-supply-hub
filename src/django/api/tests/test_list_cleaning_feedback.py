@@ -7,6 +7,7 @@ from io import BytesIO, StringIO
 from unittest.mock import MagicMock, patch
 
 from django.contrib.gis.geos import Point
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.db import connection, transaction
 from django.test.utils import CaptureQueriesContext
@@ -17,6 +18,7 @@ from rest_framework.test import APITestCase
 from waffle.testutils import override_switch
 
 from api.extended_fields import create_extendedfields_for_single_item
+from api.helpers.helpers import clean
 from api.models import (
     Contributor,
     ExtendedField,
@@ -216,6 +218,7 @@ class ListCleaningFeedbackTest(APITestCase):
                           'address': address,
                           'number_of_workers': workers},
                 name=name, address=address, country_code='VN',
+                clean_name=clean(name), clean_address=clean(address),
                 sector=['Apparel'], status=FacilityListItem.PARSED))
 
     def url(self, suffix=''):
@@ -1261,8 +1264,10 @@ class ListCleaningFeedbackTest(APITestCase):
         # hyphens), whatever the pipeline's key would say; a row in
         # DUPLICATE status that no earlier row matches has no pointer.
         self.items[0].name = 'Co-op Textile'
+        self.items[0].clean_name = clean('Co-op Textile')
         self.items[0].save()
         self.items[2].name = 'Coop Textile'
+        self.items[2].clean_name = clean('Coop Textile')
         self.items[2].status = FacilityListItem.DUPLICATE
         self.items[2].save()
         self.items[1].status = FacilityListItem.DUPLICATE
@@ -1275,17 +1280,129 @@ class ListCleaningFeedbackTest(APITestCase):
         self.assertEqual(rows[1]['platform'],
                          {'removed_reason': 'duplicate', 'duplicate_of': None})
 
+    def test_parser_duplicates_reproduces_what_the_parser_dropped(self):
+        # The real upload path: ContriCleaner parses the file and
+        # ProcessingFacilityList drops the exact repeats. Row 3 repeats
+        # row 2 exactly; row 4 differs only by a hyphen, which the
+        # parser's key deletes; row 6 repeats row 5; row 7 differs from
+        # row 5 by a period, which the key keeps. Rows 3, 4 and 6 go.
+        from api.facility_actions.processing_facility_list import (
+            ProcessingFacilityList,
+        )
+        from contricleaner.lib.contri_cleaner import ContriCleaner
+        from contricleaner.tests.os_id_lookup_mock import OSIDLookupMock
+        from contricleaner.tests.sector_cache_mock import SectorCacheMock
+        FacilityListItem.objects.filter(source=self.source).delete()
+        uploaded = SimpleUploadedFile('list.csv', (
+            'country,name,address,sector\n'
+            'VN,Co-op Textile,36 Tay Thanh Street,Apparel\n'
+            'VN,Co-op Textile,36 Tay Thanh Street,Apparel\n'
+            'VN,Coop Textile,36 Tay Thanh Street,Apparel\n'
+            'BD,ABC Garments Ltd.,41 Mirpur Road,Apparel\n'
+            'BD,ABC Garments Ltd.,41 Mirpur Road,Apparel\n'
+            'BD,ABC Garments Ltd,41 Mirpur Road,Apparel\n').encode())
+        data = ContriCleaner(
+            uploaded, SectorCacheMock(), OSIDLookupMock()).process_data()
+        ProcessingFacilityList({
+            'facility_list': self.list,
+            'contri_cleaner_processed_data': data,
+            'parsing_started': str(timezone.now())}).process_facility()
+        items = list(FacilityListItem.objects.filter(
+            source=self.source).order_by('row_index'))
+        self.assertEqual(
+            [i.status for i in items],
+            [FacilityListItem.PARSED, FacilityListItem.DUPLICATE,
+             FacilityListItem.DUPLICATE, FacilityListItem.PARSED,
+             FacilityListItem.DUPLICATE, FacilityListItem.PARSED])
+        self.assertTrue(all(i.clean_name and i.clean_address
+                            for i in items))
+        self.assertEqual(cleaning_service.parser_duplicates(items),
+                         {3: 2, 4: 2, 6: 5})
+        by_row = {r['row']: r for r in build_payload(self.list)['rows']}
+        self.assertEqual(
+            {n: r.get('platform', {}).get('duplicate_of')
+             for n, r in by_row.items()},
+            {2: None, 3: 2, 4: 2, 5: None, 6: 5, 7: None})
+
+    def test_an_uploaded_column_called_platform_is_not_a_removal(self):
+        # The marker is the payload's, set last like `row`: a kept row's
+        # column of that name is a string the stub never reads as a
+        # removal, a dropped row's is replaced by the marker, and the
+        # stub leaves the name out of the header it checks.
+        for item in self.items:
+            item.raw_json = {**item.raw_json, 'platform': 'duplicate'}
+            item.save(update_fields=['raw_json'])
+        self._drop_row_4_at_parse()
+        rows = build_payload(self.list)['rows']
+        self.assertEqual(rows[0]['platform'], 'duplicate')
+        self.assertEqual(rows[2]['platform'],
+                         {'removed_reason': 'duplicate', 'duplicate_of': 2})
+        result = run_rules({'rows': rows})
+        by_row = {r['row']: r for r in result['records']}
+        self.assertNotEqual(by_row[2]['status'], 'removed')
+        self.assertNotEqual(by_row[3]['status'], 'removed')
+        self.assertEqual((by_row[4]['status'], by_row[4]['source']),
+                         ('removed', 'platform'))
+        self.assertEqual(result['file_pass']['header_issues'], [])
+
+    def test_two_rows_removed_in_favour_of_each_other_both_stay(self):
+        # An incoherent result: row 2 removed as a repeat of row 3 and
+        # row 3 as a repeat of row 2. Neither has a copy left, so neither
+        # removal is kept and the report shows no pair; the rows stay for
+        # the contributor to decide.
+        records = copy.deepcopy(SAMPLE_RESULT['records'])
+        records[0].update(status='removed', removed_reason='duplicate',
+                          duplicate_of=3)
+        records[1].update(status='removed', removed_reason='duplicate',
+                          duplicate_of=2)
+        with self.assertLogs('api.services.list_cleaning.service',
+                             level='WARNING') as logs:
+            run = self._ingest(records, exact_duplicates=[
+                {'keep': 3, 'remove': 2, 'match': 'exact'},
+                {'keep': 2, 'remove': 3, 'match': 'exact'},
+                {'keep': 2, 'remove': 4, 'match': 'exact'}])
+        removals = {s.row_number for s in run.suggestions.filter(
+            kind=ListCleaningSuggestion.REMOVAL)}
+        self.assertEqual(removals, {4})
+        self.assertEqual(run.file_pass['exact_duplicates'],
+                         [{'keep': 2, 'remove': 4, 'match': 'exact'}])
+        self.assertTrue(any('the row stays' in line for line in logs.output))
+
+    def test_a_row_removed_in_favour_of_a_blank_row_stays(self):
+        # Row 2 removed as a repeat of row 3, which the result removes
+        # as blank: no copy of row 2 would be left, so it stays. Row 4,
+        # which the parser dropped as a copy of row 2, still points at
+        # it, since row 2 stays.
+        self._drop_row_4_at_parse()
+        records = copy.deepcopy(SAMPLE_RESULT['records'])
+        records[0].update(status='removed', removed_reason='duplicate',
+                          duplicate_of=3)
+        records[1] = {'row': 3, 'status': 'removed', 'changes': [],
+                      'issues': [], 'removed_reason': 'empty'}
+        run = self._ingest(records, exact_duplicates=[
+            {'keep': 3, 'remove': 2, 'match': 'exact'}])
+        removals = {s.row_number: s for s in run.suggestions.filter(
+            kind=ListCleaningSuggestion.REMOVAL)}
+        self.assertEqual(set(removals), {3, 4})
+        self.assertEqual(removals[3].code, 'empty')
+        self.assertEqual(removals[4].extra['duplicate_of'], 2)
+        self.assertEqual(run.file_pass['exact_duplicates'], [
+            {'keep': 2, 'remove': 4, 'match': 'exact', 'source': 'platform'}])
+
     def test_a_dropped_row_is_never_another_dropped_rows_survivor(self):
         # The review corrected the kept row 2, so its key changed; rows 3
         # and 4, dropped as its copies, still carry the old key. On a
         # restart neither has a survivor: row 4 must not point at row 3.
         self.items[1].name = self.items[0].name
+        self.items[1].clean_name = self.items[0].clean_name
         self.items[1].address = self.items[0].address
+        self.items[1].clean_address = self.items[0].clean_address
         self.items[1].status = FacilityListItem.DUPLICATE
         self.items[1].save()
         self.items[2].status = FacilityListItem.DUPLICATE
         self.items[2].save()
         self.items[0].name = 'Thanh Cong Textile Joint Stock Co'
+        self.items[0].clean_name = clean(self.items[0].name)
         self.items[0].save()
         items = FacilityListItem.objects.filter(
             source=self.source).order_by('row_index')
