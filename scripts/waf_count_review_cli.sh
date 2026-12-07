@@ -16,7 +16,6 @@
 
 set -euo pipefail
 
-
 ENVIRONMENT="${ENVIRONMENT:-Production}"
 DEFAULT_START="$(date -u -d '90 days ago' +%Y-%m-%dT00:00:00Z 2>/dev/null \
   || date -u -v-90d +%Y-%m-%dT00:00:00Z)"
