@@ -197,10 +197,14 @@ class PartnerFieldSheetParser:
         Why Z to A within each group: it puts 'audit_score' before 'audit',
         so when two fields of the same group match, the column always goes
         to the field whose whole name is the column name.
-        `direct_data_load` sorts by name from Z to A too, but it does not
-        put active fields first. So the two upload routes can give a column
-        to different fields only when an active field and an inactive field
-        both match it.
+
+        Keep this order the same as in `direct_data_load`. Both routes sort
+        the partner fields the same two ways: active fields first, then
+        field name from Z to A. When a column name matches two fields, the
+        first one in the list gets the column. Because both routes use the
+        same order, a column goes to the same field whichever route is
+        used. If you change the order here, change it in `direct_data_load`
+        too.
         """
         return list(
             contributor.all_partner_fields_including_inactive.order_by(
