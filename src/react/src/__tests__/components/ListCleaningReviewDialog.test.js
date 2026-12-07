@@ -9,6 +9,8 @@ import ListCleaningReviewDialog from '../../components/ListCleaningReviewDialog'
 import {
     applyFacilityListCleaning,
     completeApplyFacilityListCleaning,
+    completeFetchFacilityListCleaning,
+    failFetchFacilityListCleaning,
     recordFacilityListCleaningEvent,
     submitFacilityListCleaningDecisions,
     submitFacilityListCleaningGroupDecisions,
@@ -152,6 +154,43 @@ describe('ListCleaningReviewDialog', () => {
         renderDialog(noRun('pending', { enabled: false }));
         expect(screen.getByText('Checking your list for problems')).toBeInTheDocument();
         expect(screen.queryByText('Automatic checks unavailable')).not.toBeInTheDocument();
+    });
+
+    test('repeated failures to get the status say so, and a reply recovers', () => {
+        const { reduxStore, onContinue } = renderDialog(noRun('pending'));
+        const fail = () =>
+            reduxStore.dispatch(
+                failFetchFacilityListCleaning({
+                    listID: 42,
+                    error: ['An error prevented fetching the automated checks for this list'],
+                }),
+            );
+        // One failed request is noise.
+        act(() => {
+            fail();
+        });
+        expect(screen.getByText('Checking your list for problems')).toBeInTheDocument();
+        // Two in a row is a message, not a parse that is still running.
+        act(() => {
+            fail();
+        });
+        expect(screen.getByText('We could not check your list')).toBeInTheDocument();
+        expect(screen.getByText(/An error prevented fetching/)).toBeInTheDocument();
+        expect(screen.queryByText(/Reading your file/)).not.toBeInTheDocument();
+        // The polling behind it carries on, so a reply moves the dialog on.
+        act(() => {
+            reduxStore.dispatch(
+                completeFetchFacilityListCleaning({
+                    listID: 42,
+                    mutation: 0,
+                    data: reviewData({ run: { status: 'RUNNING' } }),
+                }),
+            );
+        });
+        expect(screen.getByText('Checking your list for problems')).toBeInTheDocument();
+        expect(screen.queryByText('We could not check your list')).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: /Skip and go to my list/ }));
+        expect(onContinue).toHaveBeenCalled();
     });
 
     test('a parse that failed on our side does not blame the file', () => {

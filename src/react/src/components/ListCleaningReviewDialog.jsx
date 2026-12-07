@@ -353,6 +353,37 @@ const Unavailable = ({ onContinue }) => (
 Unavailable.propTypes = { onContinue: func.isRequired };
 
 /*
+ * The status request itself keeps failing (a session that expired, a
+ * server error), so nothing is known about the parse or the run. Said
+ * plainly, rather than as a parse that is still running; the dialog
+ * keeps polling behind it, so a recovery carries on as normal.
+ */
+const Unreachable = ({ errors, onContinue }) => (
+    <div style={styles.centred}>
+        <Typography style={styles.heading}>
+            We could not check your list
+        </Typography>
+        <Typography>
+            Your file was uploaded, but we could not get its status just now.
+            You can continue to your list and the checks will appear there when
+            they are ready.
+        </Typography>
+        {errors && errors.length > 0 && (
+            <Typography color="textSecondary">{errors.join(' ')}</Typography>
+        )}
+        <Button variant="contained" color="primary" onClick={onContinue}>
+            Continue to my list
+        </Button>
+    </div>
+);
+
+Unreachable.defaultProps = { errors: null };
+Unreachable.propTypes = {
+    errors: arrayOf(string),
+    onContinue: func.isRequired,
+};
+
+/*
  * The parse rejected the file (a required column missing, a sheet that
  * could not be read), so there are no rows to check. The errors are
  * the ones the list page shows, through the same component, so the
@@ -825,6 +856,7 @@ const ListCleaningReviewDialog = ({
     resumed,
     onContinue,
     data,
+    fetchError,
     submitting,
     submitError,
     applying,
@@ -838,6 +870,8 @@ const ListCleaningReviewDialog = ({
 }) => {
     const [openedAt, setOpenedAt] = useState(null);
     const [timedOut, setTimedOut] = useState(false);
+    // Status requests that failed in a row; a reply resets it.
+    const [failedPolls, setFailedPolls] = useState(0);
     const [finished, setFinished] = useState(null); // 'submitted' | 'uploaded'
     const [warn, setWarn] = useState(null); // { asUploaded } while shown
     const [showAuto, setShowAuto] = useState(false);
@@ -858,11 +892,22 @@ const ListCleaningReviewDialog = ({
         }
         setOpenedAt(Date.now());
         setTimedOut(false);
+        setFailedPolls(0);
         setFinished(null);
         setTour(null);
         fetchRef.current();
         return () => clearRef.current();
     }, [open, listID]);
+
+    // Each failed request stores a fresh error; a reply clears it.
+    useEffect(() => {
+        if (fetchError) {
+            setFailedPolls(n => n + 1);
+        } else {
+            setFailedPolls(0);
+        }
+    }, [fetchError]);
+    const unreachable = failedPolls >= 2;
 
     const run = data?.run;
     const runStatus = run?.status ?? null;
@@ -975,7 +1020,9 @@ const ListCleaningReviewDialog = ({
 
     let activeStep = STEP.CHECKS;
     let content;
-    if (waiting) {
+    if (waiting && unreachable) {
+        content = <Unreachable errors={fetchError} onContinue={onContinue} />;
+    } else if (waiting) {
         content = (
             <Checking
                 timedOut={timedOut}
@@ -1098,6 +1145,7 @@ ListCleaningReviewDialog.defaultProps = {
     listID: null,
     resumed: false,
     data: null,
+    fetchError: null,
     submitError: null,
     applyError: null,
     lastApplied: null,
@@ -1115,6 +1163,7 @@ ListCleaningReviewDialog.propTypes = {
         parse: string,
         parsing_errors: arrayOf(object),
     }),
+    fetchError: arrayOf(string),
     submitting: bool.isRequired,
     submitError: object,
     applying: bool.isRequired,
@@ -1130,6 +1179,7 @@ ListCleaningReviewDialog.propTypes = {
 const mapStateToProps = ({
     facilityListCleaning: {
         data,
+        error,
         submitting,
         submitError,
         applying,
@@ -1138,6 +1188,7 @@ const mapStateToProps = ({
     },
 }) => ({
     data,
+    fetchError: error,
     submitting,
     submitError,
     applying,
