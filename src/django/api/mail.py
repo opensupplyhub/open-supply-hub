@@ -20,9 +20,6 @@ from api.services.claim_live_check_fixes import FIX_TEXTS
 from api.services.facility_claim_review_note_service import (
     create_review_note,
 )
-from api.services.facility_claim_status_service import (
-    moderator_has_messaged_claimant,
-)
 
 
 PRODUCTION_LOCATION_PAGE_SWITCH = 'enable_production_location_page'
@@ -350,18 +347,14 @@ def send_claim_updated_by_claimant_notice(request, facility_claim, changes):
     events). The email deliberately carries only names and a dashboard
     link — never document contents or download URLs.
 
-    When a moderator has already sent the claimant a message, the edit
-    is an answer to that feedback, so the notice also goes to the claims
-    inbox (CLAIM_INBOX_EMAIL), where the moderators who follow up on
-    claims read their mail (OSDEV-4030). With that setting empty, the
-    notice goes to NOTIFICATION_EMAIL_TO alone.
+    The notice goes to the claims inbox (CLAIM_INBOX_EMAIL), where the
+    moderators who follow up on claims read their mail (OSDEV-4030).
+    Where that setting is empty it goes to NOTIFICATION_EMAIL_TO, as it
+    did before the setting existed.
     """
-    recipients = [settings.NOTIFICATION_EMAIL_TO]
-    claims_inbox = settings.CLAIM_INBOX_EMAIL
-    if (claims_inbox
-            and claims_inbox not in recipients
-            and moderator_has_messaged_claimant(facility_claim)):
-        recipients.append(claims_inbox)
+    recipients = [
+        settings.CLAIM_INBOX_EMAIL or settings.NOTIFICATION_EMAIL_TO
+    ]
 
     subj_template = get_template('mail/claim_updated_by_claimant_subject.txt')
     text_template = get_template('mail/claim_updated_by_claimant_body.txt')

@@ -917,20 +917,6 @@ class PendingClaimNotificationAndListTest(APITestCase):
         self.assertEqual(1, len(django_mail.outbox))
         self.assertIn('proof.png', django_mail.outbox[0].body)
 
-    def message_claimant_as(self, author_email):
-        """A message to the claimant, as the message-claimant action
-        records it."""
-        author = User.objects.create_superuser(
-            email=author_email, password=self.password
-        )
-        FacilityClaimReviewNote.objects.create(
-            claim=self.claim,
-            author=author,
-            note='Please send a clearer document.',
-            note_type=FacilityClaimReviewNoteTypes.CLAIMANT_MESSAGE,
-        )
-        return author
-
     def notice_recipients(self):
         from django.core import mail as django_mail
 
@@ -949,34 +935,17 @@ class PendingClaimNotificationAndListTest(APITestCase):
         NOTIFICATION_EMAIL_TO='notices@example.com',
         CLAIM_INBOX_EMAIL='claims@example.com',
     )
-    def test_notice_goes_only_to_notification_address_before_feedback(self):
+    def test_edit_notice_goes_to_claims_inbox(self):
         self.login()
         self.edit_contact_person()
-        self.assertEqual(['notices@example.com'], self.notice_recipients())
+        self.assertEqual(['claims@example.com'], self.notice_recipients())
 
     @override_switch('claim_a_facility', active=True)
     @override_settings(
         NOTIFICATION_EMAIL_TO='notices@example.com',
         CLAIM_INBOX_EMAIL='claims@example.com',
     )
-    def test_edit_after_moderator_message_also_reaches_claims_address(self):
-        self.message_claimant_as('moderator@example.com')
-        self.login()
-        self.edit_contact_person()
-        self.assertEqual(
-            ['notices@example.com', 'claims@example.com'],
-            self.notice_recipients(),
-        )
-
-    @override_switch('claim_a_facility', active=True)
-    @override_settings(
-        NOTIFICATION_EMAIL_TO='notices@example.com',
-        CLAIM_INBOX_EMAIL='claims@example.com',
-    )
-    def test_new_document_after_moderator_message_reaches_claims_address(
-        self,
-    ):
-        self.message_claimant_as('moderator@example.com')
+    def test_new_document_notice_goes_to_claims_inbox(self):
         self.login()
         with self.captureOnCommitCallbacks(execute=True):
             response = self.client.post(
@@ -985,22 +954,16 @@ class PendingClaimNotificationAndListTest(APITestCase):
                 format='multipart',
             )
         self.assertEqual(200, response.status_code)
-        self.assertEqual(
-            ['notices@example.com', 'claims@example.com'],
-            self.notice_recipients(),
-        )
+        self.assertEqual(['claims@example.com'], self.notice_recipients())
 
     @override_switch('claim_a_facility', active=True)
     @override_settings(
         NOTIFICATION_EMAIL_TO='notices@example.com',
         CLAIM_INBOX_EMAIL='claims@example.com',
     )
-    def test_removed_document_after_moderator_message_reaches_claims_address(
-        self,
-    ):
+    def test_removed_document_notice_goes_to_claims_inbox(self):
         from django.core import mail as django_mail
 
-        self.message_claimant_as('moderator@example.com')
         self.login()
         with self.captureOnCommitCallbacks(execute=True):
             added = self.client.post(
@@ -1017,67 +980,6 @@ class PendingClaimNotificationAndListTest(APITestCase):
                 f'{self.attachments_url}{attachment.id}/'
             )
         self.assertEqual(200, removed.status_code)
-        self.assertEqual(
-            ['notices@example.com', 'claims@example.com'],
-            self.notice_recipients(),
-        )
-
-    @override_switch('claim_a_facility', active=True)
-    @override_settings(
-        NOTIFICATION_EMAIL_TO='notices@example.com',
-        CLAIM_INBOX_EMAIL='claims@example.com',
-        CLAIMS_AUTOMATION_ACCOUNT_EMAIL='Automation@Example.com',
-    )
-    def test_automation_message_alone_does_not_reach_claims_address(self):
-        self.message_claimant_as('automation@example.com')
-        self.login()
-        self.edit_contact_person()
-        self.assertEqual(['notices@example.com'], self.notice_recipients())
-
-    @override_switch('claim_a_facility', active=True)
-    @override_settings(
-        NOTIFICATION_EMAIL_TO='notices@example.com',
-        CLAIM_INBOX_EMAIL='claims@example.com',
-        CLAIMS_AUTOMATION_ACCOUNT_EMAIL='automation@example.com',
-    )
-    def test_moderator_message_counts_beside_an_automation_message(self):
-        self.message_claimant_as('automation@example.com')
-        self.message_claimant_as('moderator@example.com')
-        self.login()
-        self.edit_contact_person()
-        self.assertEqual(
-            ['notices@example.com', 'claims@example.com'],
-            self.notice_recipients(),
-        )
-
-    @override_switch('claim_a_facility', active=True)
-    @override_settings(
-        NOTIFICATION_EMAIL_TO='notices@example.com',
-        CLAIM_INBOX_EMAIL='claims@example.com',
-    )
-    def test_internal_note_alone_does_not_reach_claims_address(self):
-        moderator = User.objects.create_superuser(
-            email='moderator@example.com', password=self.password
-        )
-        FacilityClaimReviewNote.objects.create(
-            claim=self.claim,
-            author=moderator,
-            note='Looked at this.',
-            note_type=FacilityClaimReviewNoteTypes.INTERNAL,
-        )
-        self.login()
-        self.edit_contact_person()
-        self.assertEqual(['notices@example.com'], self.notice_recipients())
-
-    @override_switch('claim_a_facility', active=True)
-    @override_settings(
-        NOTIFICATION_EMAIL_TO='claims@example.com',
-        CLAIM_INBOX_EMAIL='claims@example.com',
-    )
-    def test_notice_is_not_sent_twice_to_one_address(self):
-        self.message_claimant_as('moderator@example.com')
-        self.login()
-        self.edit_contact_person()
         self.assertEqual(['claims@example.com'], self.notice_recipients())
 
     @override_switch('claim_a_facility', active=True)
@@ -1086,9 +988,9 @@ class PendingClaimNotificationAndListTest(APITestCase):
         CLAIM_INBOX_EMAIL='',
         CLAIM_FROM_EMAIL='claims@example.com',
     )
-    def test_no_claims_inbox_configured_sends_to_notification_only(self):
-        # The sender of claim emails is never used as a recipient.
-        self.message_claimant_as('moderator@example.com')
+    def test_no_claims_inbox_configured_sends_to_notification_address(self):
+        # As before the setting existed. The sender of claim emails is
+        # never used as a recipient.
         self.login()
         self.edit_contact_person()
         self.assertEqual(['notices@example.com'], self.notice_recipients())
