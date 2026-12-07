@@ -23,16 +23,65 @@
  * plain ASCII spelling even though the dropdown finds them today. Calling the
  * real filter makes the guarantee structural rather than something to
  * re-verify by hand.
+ *
+ * Punctuation plays two roles in a name and is handled two ways. Between words
+ * it is a separator the user should not have to reproduce, which is the
+ * "X & Y" case above. Inside a word it is part of the word: an apostrophe
+ * separates nothing, so a name like "Brier's" has to stay a single word or the
+ * "briers" a user types reaches nothing. Only the second kind is removed
+ * before splitting; everything else separates.
+ *
+ * What this deliberately does not do is expand an abbreviation. A two-letter
+ * query does not find the spelled-out name it stands for, because the fix is
+ * about how a stored name is spelled, not about knowing which short forms
+ * refer to it. That needs a list of alternate names per contributor.
  */
 
 import { createFilter } from 'react-select';
 
-const foldDiacritics = value =>
-    value.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+// Letters the token pass cannot reach through NFD, because the diacritic is a
+// stroke, a slash or a bar rather than a separate mark, plus the Turkish
+// dotless "\u0131", which is its own letter rather than an "i" with something
+// added. Without these the token pass would treat the letter as punctuation
+// and split the word around it, leaving it blind to names the substring pass
+// can still find. It only has to be good enough to add matches, since the
+// substring pass is react-select's own filter.
+const INDIVISIBLE_LETTERS = {
+    ı: 'i',
+    İ: 'i',
+    ø: 'o',
+    ł: 'l',
+    đ: 'd',
+    ħ: 'h',
+    ŧ: 't',
+    ƀ: 'b',
+    ß: 'ss',
+    æ: 'ae',
+    œ: 'oe',
+    ð: 'd',
+    þ: 'th',
+};
 
-// Punctuation becomes a separator rather than being deleted: collapsing it
-// away entirely would reduce a two-letter query like "X&Y" to "xy", which is a
-// substring of unrelated names such as "Cashmere" or "ALMATECH MANUFACTURING".
+const INDIVISIBLE_PATTERN = new RegExp(
+    `[${Object.keys(INDIVISIBLE_LETTERS).join('')}]`,
+    'g',
+);
+
+const foldDiacritics = value =>
+    value
+        .replace(INDIVISIBLE_PATTERN, letter => INDIVISIBLE_LETTERS[letter])
+        // An apostrophe sits inside a word rather than between two words, so
+        // it is removed instead of separating: a name like "Brier's" has to
+        // stay one word, or the "briers" a user types reaches nothing. The
+        // typographic form is covered too, which is how most names store it.
+        .replace(/['\u2018\u2019\u02bc]/g, '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+
+// Every other punctuation mark becomes a separator rather than being deleted:
+// collapsing it away entirely would reduce a two-letter query like "X&Y" to
+// "xy", which is a substring of unrelated names such as "Cashmere" or
+// "ALMATECH MANUFACTURING".
 const normalize = value =>
     foldDiacritics(String(value || '').toLowerCase())
         .replace(/[^a-z0-9]+/g, ' ')

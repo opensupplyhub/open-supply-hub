@@ -100,6 +100,53 @@ describe('"and" is only dropped when something else remains', () => {
     });
 });
 
+describe('punctuation inside a word is closed up, not split', () => {
+    // An apostrophe separates nothing: "Brier's" is one word, and a user who
+    // leaves the apostrophe out is still typing that word.
+    [
+        ["Brier's Outfitters", 'briers outfitters'],
+        ["Marlow's Apparel Network", 'marlows apparel'],
+        ["Quill's UK", 'quills uk'],
+        ["Vance Int'l Enterprises Ltd", 'vance intl'],
+        ['Hallam Int’l Trading Co., Ltd.', 'hallam intl trading'],
+    ].forEach(([label, query]) => {
+        it(`finds "${label}" from "${query}"`, () => {
+            expect(filterSelectOption(option(label), query)).toBe(true);
+        });
+    });
+
+    it('still finds the name when the apostrophe is typed', () => {
+        expect(
+            filterSelectOption(option("Brier's Outfitters"), "brier's"),
+        ).toBe(true);
+    });
+});
+
+// Closing punctuation up removes stray single letters that a split used to
+// leave behind, and with them the matches those letters answered for.
+describe('closing up punctuation does not invent matches', () => {
+    it('no longer matches a two-letter query on a split-off letter', () => {
+        // Before the dotless "ı" was folded, "Tarım" normalized to "tar m",
+        // leaving a one-letter word "m" that answered a query for "A&M".
+        expect(
+            filterSelectOption(
+                option('Orhan Giyim ve Tarım Ürünleri San. ve Tic. A.ş.'),
+                'A&M',
+            ),
+        ).toBe(false);
+    });
+
+    it('keeps the spaced-ampersand spellings working', () => {
+        ['X&Y', 'x&y', 'X & Y', 'X and Y'].forEach(query => {
+            expect(filterSelectOption(SPACED, query)).toBe(true);
+        });
+    });
+
+    it('keeps the id search working', () => {
+        expect(filterSelectOption(SPACED, '4242')).toBe(true);
+    });
+});
+
 // react-select folds accents with a lookup table, and that table covers
 // letters whose diacritic is a stroke or a slash. NFD cannot decompose those,
 // so a hand-rolled NFD copy of the substring test silently stopped finding
