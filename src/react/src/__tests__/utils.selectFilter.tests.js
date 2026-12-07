@@ -100,6 +100,64 @@ describe('"and" is only dropped when something else remains', () => {
     });
 });
 
+// Reading a one-letter token as "this letter is a word anywhere in the name"
+// is far too loose on real data: company names are full of incidental single
+// letters from "S.A.", "A.Ş.", "S.R.L." and the like. A leading run of
+// one-letter tokens is therefore read as an initialism and has to be where the
+// name starts.
+describe('an initialism has to be where the name starts', () => {
+    it('matches when the letters lead the name', () => {
+        expect(filterSelectOption(SPACED, 'X&Y')).toBe(true);
+    });
+
+    it('matches when a further word follows the letters', () => {
+        expect(
+            filterSelectOption(
+                option('X & Y Fabrics Co., Ltd'),
+                'X&Y Fabrics',
+            ),
+        ).toBe(true);
+    });
+
+    it('does not match letters that only appear later in the name', () => {
+        expect(
+            filterSelectOption(option('Ridgeway Textiles S. A.'), 'S&A'),
+        ).toBe(false);
+    });
+
+    it('does not match a legal-form suffix left as single letters', () => {
+        expect(
+            filterSelectOption(option('Pellow Trading Co. S.R.L.'), 'S&R'),
+        ).toBe(false);
+    });
+
+    // The run is anchored, not the whole token list. Keying off "every token is
+    // one letter" would mean adding a word loosened the match instead of
+    // narrowing it.
+    it('does not loosen when a word is added after the letters', () => {
+        expect(
+            filterSelectOption(option('Pellow Trading Co., Ltd'), 'X&Y Ltd'),
+        ).toBe(false);
+    });
+
+    it('still narrows to the right name when a word is added', () => {
+        expect(
+            filterSelectOption(option('X & Y Fabrics Co., Ltd'), 'X&Y Ltd'),
+        ).toBe(true);
+    });
+
+    it('keeps a one-letter token after a word matching a whole word only', () => {
+        expect(
+            filterSelectOption(option('Pellow S Trading Company'), 'trading s'),
+        ).toBe(true);
+        // "trading s" is not a substring here either, so this is the token
+        // pass answering: "s" is not a word of the name.
+        expect(
+            filterSelectOption(option('Pellow Supplies Trading'), 'trading s'),
+        ).toBe(false);
+    });
+});
+
 // react-select folds accents with a lookup table, and that table covers
 // letters whose diacritic is a stroke or a slash. NFD cannot decompose those,
 // so a hand-rolled NFD copy of the substring test silently stopped finding

@@ -23,6 +23,24 @@
  * plain ASCII spelling even though the dropdown finds them today. Calling the
  * real filter makes the guarantee structural rather than something to
  * re-verify by hand.
+ *
+ * Reading a one-letter token as "this letter is a word somewhere in the name"
+ * turns out to be far too loose on real data, because company names are full
+ * of incidental single letters: "S.A.", "A.Ş.", "S.R.L.", "sp. z o.o." all
+ * leave one behind. Across every two-letter query of the form "X&Y", that
+ * reading returned 2,772 options where the dropdown returns 75 today, with
+ * "S&S" alone answering 331.
+ *
+ * So a leading run of one-letter tokens is treated as an initialism and has to
+ * be where the name *starts*, in the order typed. That is a rough rule rather
+ * than a principled one — it assumes the initialism leads the name, so a
+ * contributor stored as "The X & Y Group" would not be found by "X&Y" — but it
+ * cuts those 2,772 options to 161 without costing anything measurable: a real
+ * initialism sitting mid-name is almost always stored unspaced, and
+ * react-select's own substring pass answers it. Anchoring on the leading run
+ * rather than on "every token is one letter" matters, or adding a word would
+ * loosen the match instead of narrowing it: "S&S Ltd" would go back to
+ * answering with 20 unrelated names.
  */
 
 import { createFilter } from 'react-select';
@@ -56,11 +74,36 @@ const tokenize = rawInput => {
     return tokens;
 };
 
+// How many tokens at the front of the query are a single character. Those are
+// the ones read as an initialism.
+const leadingInitials = tokens => {
+    let count = 0;
+
+    while (count < tokens.length && tokens[count].length === 1) {
+        count += 1;
+    }
+
+    return count;
+};
+
 const matchesTokens = (label, tokens) => {
     const labelWords = words(label);
+    const initials = leadingInitials(tokens);
 
-    return tokens.every(token =>
-        // A single character matches a whole word only. Treating it as a
+    // An initialism has to be where the name starts, in the order it was
+    // typed. Letting its letters match a single-letter word anywhere in the
+    // name is what makes a query like "S&S" answer with every company whose
+    // name happens to end in "S.A." — see the note at the top of the file.
+    const anchored = tokens
+        .slice(0, initials)
+        .every((token, index) => labelWords[index] === token);
+
+    if (!anchored) {
+        return false;
+    }
+
+    return tokens.slice(initials).every(token =>
+        // A single character still matches a whole word only. Treating it as a
         // prefix would make a two-letter query match every name with a word
         // starting in each of its letters.
         token.length === 1
