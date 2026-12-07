@@ -362,7 +362,8 @@ def _removal(record, item, common, now):
                 if duplicate_of else
                 'This row repeats another row, so it was removed.')
         if parser_removed:
-            note += ' It is an exact repeat, so it cannot be put back.'
+            note += (' It is an exact repeat, so it was removed '
+                     'automatically when the list was uploaded.')
     else:
         note = 'This row is blank, so it was removed.'
     extra = {'duplicate_of': duplicate_of, 'auto': True,

@@ -1202,7 +1202,7 @@ class ListCleaningFeedbackTest(APITestCase):
         run = self._ingested_run()
         removal = run.suggestions.get(kind=ListCleaningSuggestion.REMOVAL)
         self.assertTrue(removal.extra['parser_removed'])
-        self.assertIn('cannot be put back', removal.note)
+        self.assertIn('removed automatically', removal.note)
         self.client.force_login(self.user)
         response = self.client.post(self.url('decisions/'), {
             'decisions': [{'id': removal.id, 'decision': 'REJECTED'}]},
@@ -1285,7 +1285,7 @@ class ListCleaningFeedbackTest(APITestCase):
         self.assertTrue(removal.extra['parser_removed'])
         self.assertEqual(removal.extra['source'], 'platform')
         self.assertEqual(removal.extra['duplicate_of'], 2)
-        self.assertIn('cannot be put back', removal.note)
+        self.assertIn('removed automatically', removal.note)
 
     def test_a_pipeline_preferring_the_dropped_copy_cannot_remove_the_kept_one(
             self):
