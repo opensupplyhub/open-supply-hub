@@ -536,6 +536,14 @@ CLAIM_FROM_EMAIL = os.getenv(
 NOTIFICATION_EMAIL_TO = os.getenv(
     'NOTIFICATION_EMAIL_TO', 'notification@example.com')
 
+# The mailbox of the moderators who follow up on claims (OSDEV-4030).
+# The notice that a claimant updated a claim goes here. Empty (the
+# default) means that notice goes to NOTIFICATION_EMAIL_TO, as before.
+# Its own setting, not NOTIFICATION_EMAIL_TO, which other staff notices
+# use, and not CLAIM_FROM_EMAIL, which is the sender of emails to
+# claimants.
+CLAIM_INBOX_EMAIL = os.getenv('CLAIM_INBOX_EMAIL', '').strip()
+
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/2.0/howto/static-files/
 

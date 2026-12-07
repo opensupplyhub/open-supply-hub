@@ -24,6 +24,7 @@ from waffle.testutils import override_switch
 
 from django.contrib.gis.geos import Point
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import override_settings
 
 # Minimal valid file contents for each allowed attachment type.
 PNG_BYTES = (
@@ -915,6 +916,84 @@ class PendingClaimNotificationAndListTest(APITestCase):
         self.assertIsNotNone(self.claim.claimant_updated_at)
         self.assertEqual(1, len(django_mail.outbox))
         self.assertIn('proof.png', django_mail.outbox[0].body)
+
+    def notice_recipients(self):
+        from django.core import mail as django_mail
+
+        self.assertEqual(1, len(django_mail.outbox))
+        return django_mail.outbox[0].to
+
+    def edit_contact_person(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.patch(
+                self.pending_url, {'your_name': 'Someone Else'}, format='json'
+            )
+        self.assertEqual(200, response.status_code)
+
+    @override_switch('claim_a_facility', active=True)
+    @override_settings(
+        NOTIFICATION_EMAIL_TO='notices@example.com',
+        CLAIM_INBOX_EMAIL='claims@example.com',
+    )
+    def test_edit_notice_goes_to_claims_inbox(self):
+        self.login()
+        self.edit_contact_person()
+        self.assertEqual(['claims@example.com'], self.notice_recipients())
+
+    @override_switch('claim_a_facility', active=True)
+    @override_settings(
+        NOTIFICATION_EMAIL_TO='notices@example.com',
+        CLAIM_INBOX_EMAIL='claims@example.com',
+    )
+    def test_new_document_notice_goes_to_claims_inbox(self):
+        self.login()
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(
+                self.attachments_url,
+                {'files': [make_png('proof.png')]},
+                format='multipart',
+            )
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(['claims@example.com'], self.notice_recipients())
+
+    @override_switch('claim_a_facility', active=True)
+    @override_settings(
+        NOTIFICATION_EMAIL_TO='notices@example.com',
+        CLAIM_INBOX_EMAIL='claims@example.com',
+    )
+    def test_removed_document_notice_goes_to_claims_inbox(self):
+        from django.core import mail as django_mail
+
+        self.login()
+        with self.captureOnCommitCallbacks(execute=True):
+            added = self.client.post(
+                self.attachments_url,
+                {'files': [make_png('proof.png')]},
+                format='multipart',
+            )
+        self.assertEqual(200, added.status_code)
+        attachment = FacilityClaimAttachments.objects.get(claim=self.claim)
+        django_mail.outbox.clear()
+
+        with self.captureOnCommitCallbacks(execute=True):
+            removed = self.client.delete(
+                f'{self.attachments_url}{attachment.id}/'
+            )
+        self.assertEqual(200, removed.status_code)
+        self.assertEqual(['claims@example.com'], self.notice_recipients())
+
+    @override_switch('claim_a_facility', active=True)
+    @override_settings(
+        NOTIFICATION_EMAIL_TO='notices@example.com',
+        CLAIM_INBOX_EMAIL='',
+        CLAIM_FROM_EMAIL='claims@example.com',
+    )
+    def test_no_claims_inbox_configured_sends_to_notification_address(self):
+        # As before the setting existed. The sender of claim emails is
+        # never used as a recipient.
+        self.login()
+        self.edit_contact_person()
+        self.assertEqual(['notices@example.com'], self.notice_recipients())
 
     @override_switch('claim_a_facility', active=True)
     def test_claimed_list_defaults_to_approved_only(self):

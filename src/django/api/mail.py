@@ -346,7 +346,16 @@ def send_claim_updated_by_claimant_notice(request, facility_claim, changes):
     change descriptions (changed field names, attachment add/remove
     events). The email deliberately carries only names and a dashboard
     link — never document contents or download URLs.
+
+    The notice goes to the claims inbox (CLAIM_INBOX_EMAIL), where the
+    moderators who follow up on claims read their mail (OSDEV-4030).
+    Where that setting is empty it goes to NOTIFICATION_EMAIL_TO, as it
+    did before the setting existed.
     """
+    recipients = [
+        settings.CLAIM_INBOX_EMAIL or settings.NOTIFICATION_EMAIL_TO
+    ]
+
     subj_template = get_template('mail/claim_updated_by_claimant_subject.txt')
     text_template = get_template('mail/claim_updated_by_claimant_body.txt')
     html_template = get_template('mail/claim_updated_by_claimant_body.html')
@@ -378,7 +387,7 @@ def send_claim_updated_by_claimant_notice(request, facility_claim, changes):
         subj_template.render(notice_dictionary).rstrip(),
         message,
         settings.DEFAULT_FROM_EMAIL,
-        [settings.NOTIFICATION_EMAIL_TO],
+        recipients,
         html_message=html_template.render(notice_dictionary)
     )
 

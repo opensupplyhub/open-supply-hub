@@ -1550,6 +1550,15 @@ variable "claim_from_email_secret_name" {
   default = ""
 }
 
+# Optional (OSDEV-4030). The Secrets Manager secret holding the claims
+# inbox address, which Django reads as CLAIM_INBOX_EMAIL. Empty means
+# the variable is not set on the app at all. A secret named here must
+# exist before the environment is deployed.
+variable "claim_inbox_email_secret_name" {
+  type    = string
+  default = ""
+}
+
 variable "google_server_side_api_key_secret_name" {
   type    = string
   default = ""
