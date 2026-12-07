@@ -137,7 +137,7 @@ export const CODE_LABELS = Object.freeze({
     non_roman_characters: 'non-Roman characters',
     column_swap: 'values in the wrong column',
     spelling_uncertain: 'possible misspelling',
-    parent_company_incomplete: 'parent company looks incomplete',
+    parent_company_incomplete: 'parent company incomplete or too general',
     not_facility_type_processing_type: 'not a facility type or processing type',
     not_sector_product_type: 'not a sector or product type',
 });
