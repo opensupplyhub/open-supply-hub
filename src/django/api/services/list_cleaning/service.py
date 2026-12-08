@@ -50,7 +50,7 @@ from django.utils import timezone
 from waffle import switch_is_active
 
 from api.extended_fields import RAW_DATA_FIELDS, extendedfield_value
-from api.helpers.helpers import clean
+from api.helpers.helpers import clean, exact_duplicate_key
 from api.models.extended_field import ExtendedField
 from api.models.facility.facility import Facility
 from api.models.facility.facility_list import FacilityList
@@ -70,6 +70,7 @@ from simple_history.utils import bulk_create_with_history
 
 from oar.rollbar import report_error_to_rollbar
 
+from .payload import PLATFORM_KEY, PLATFORM_SOURCE
 from .runners import RunFailed, get_runner
 
 log = logging.getLogger(__name__)
@@ -93,14 +94,53 @@ def feature_enabled():
     return switch_is_active(SWITCH_NAME)
 
 
-def build_payload(facility_list):
-    """The state machine input: {list_id, rows: [{row, <columns>...}]}."""
-    items = (
+def _list_items(facility_list):
+    return (
         FacilityListItem.objects
         .filter(source=facility_list.source)
         .exclude(status=FacilityListItem.ERROR_PARSING)
         .order_by('row_index')
     )
+
+
+def parser_duplicates(items):
+    """
+    Row number -> row number of the copy the parser kept, for every item
+    in DUPLICATE status. The parser keeps no pointer, so its key is
+    recomputed over the items in file order: the first kept row with a
+    key is the one it kept. None when no kept row shares the key (a row
+    put into DUPLICATE by something other than the parser, or a kept
+    row whose key a review since changed). A dropped row is never a
+    survivor: two dropped copies of a changed survivor both get None
+    rather than one pointing at the other. The stored clean fields are
+    the parser's own (a parsed row always has them: ContriCleaner
+    records an error instead when a value cleans to nothing), so the
+    key is exactly the one it used.
+    """
+    first_seen = {}
+    out = {}
+    for item in items:
+        if item.status == FacilityListItem.ERROR_PARSING:
+            continue
+        key = exact_duplicate_key(
+            item.country_code,
+            item.clean_name, item.clean_address)
+        row = item.row_index + ROW_OFFSET
+        if item.status == FacilityListItem.DUPLICATE:
+            out[row] = first_seen.get(key)
+        else:
+            first_seen.setdefault(key, row)
+    return out
+
+
+def build_payload(facility_list):
+    """
+    The state machine input: {list_id, rows: [{row, <columns>...}]}. A
+    row the parser already dropped as an exact duplicate carries
+    `platform: {removed_reason, duplicate_of}` as well.
+    """
+    items = list(_list_items(facility_list))
+    dropped = parser_duplicates(items)
     rows = []
     for item in items:
         row = {}
@@ -109,6 +149,9 @@ def build_payload(facility_list):
         # Set last, so an uploaded column that happens to be called
         # "row" cannot overwrite the row number the pipeline keys on.
         row['row'] = item.row_index + ROW_OFFSET
+        if item.status == FacilityListItem.DUPLICATE:
+            row[PLATFORM_KEY] = {'removed_reason': 'duplicate',
+                                 'duplicate_of': dropped.get(row['row'])}
         rows.append(row)
     return {'list_id': str(facility_list.id), 'rows': rows}
 
@@ -307,6 +350,16 @@ def _issue(item, issue, common, repeated=None):
     )
 
 
+def _duplicate_note(duplicate_of, parser_removed):
+    note = (f'This row repeats row {duplicate_of}, so it was removed.'
+            if duplicate_of else
+            'This row repeats another row, so it was removed.')
+    if parser_removed:
+        note += (' It is an exact repeat, so it was removed '
+                 'automatically when the list was uploaded.')
+    return note
+
+
 def _removal(record, item, common, now):
     # Exact duplicates and blank rows are removed automatically: neither
     # needs judgment. The contributor can still put a row back, except
@@ -315,19 +368,21 @@ def _removal(record, item, common, now):
     # so that one is shown but cannot be decided.
     reason = record.get('removed_reason', '') or ''
     duplicate_of = record.get('duplicate_of')
-    parser_removed = (
-        reason == 'duplicate' and item is not None
-        and item.status == FacilityListItem.DUPLICATE)
-    if reason == 'duplicate' and duplicate_of:
-        note = f'This row repeats row {duplicate_of}, so it was removed.'
-        if parser_removed:
-            note += ' It is an exact repeat, so it cannot be put back.'
+    parser_removed = reason == 'duplicate' and (
+        record.get('source') == PLATFORM_SOURCE
+        or (item is not None
+            and item.status == FacilityListItem.DUPLICATE))
+    if reason == 'duplicate':
+        note = _duplicate_note(duplicate_of, parser_removed)
     else:
         note = 'This row is blank, so it was removed.'
     extra = {'duplicate_of': duplicate_of, 'auto': True,
              **_record_extra(record)}
     if parser_removed:
+        # The platform's removal, whichever layer of the pipeline echoed
+        # or repeated it (an older one calls it the rules').
         extra['parser_removed'] = True
+        extra['source'] = PLATFORM_SOURCE
     return ListCleaningSuggestion(
         kind=ListCleaningSuggestion.REMOVAL,
         field='row',
@@ -392,8 +447,55 @@ def _repeated_groups(file_pass):
     return out
 
 
-def _record_suggestions(record, item, common, now, dropped, repeated=None):
+def _names_a_dropped_copy(record, item, items_by_row):
+    """
+    Whether a duplicate removal would drop the copy the parser kept in
+    favour of the copy it already dropped. A pipeline that was not told
+    which copy survived prefers the fuller row, and the parser keeps the
+    first; honouring such a removal would remove both copies and lose
+    the facility. The row stays, and the dropped copy gets its own
+    removal from `_platform_removals`.
+    """
+    # Any row the parser kept counts, whatever processing has since made
+    # of it: a restart after geocoding or matching sends it again.
+    if (record.get('status') != 'removed'
+            or record.get('removed_reason') != 'duplicate'
+            or item is None or item.status == FacilityListItem.DUPLICATE):
+        return False
+    kept = (items_by_row or {}).get(record.get('duplicate_of'))
+    return kept is not None and kept.status == FacilityListItem.DUPLICATE
+
+
+def _parser_dropped_suggestions(record, item, common, now, items_by_row,
+                                pointers):
+    """
+    The suggestions for a row the parser dropped at upload. A pipeline
+    told so sends its removal and nothing else. An older one judged the
+    row as live, so it may send corrections and flags for a row that is
+    not in the list (not kept: there is nothing on it to fix), and may
+    have removed it in favour of another dropped copy (the removal then
+    points at the copy the parser kept instead). A result that did not
+    remove it at all gets its removal from `_platform_removals`.
+    """
+    row_number = record.get('row')
+    if record.get('changes') or record.get('issues'):
+        log.warning(
+            f'[List Cleaning] Row {row_number}: the parser dropped it at '
+            'upload; its corrections and flags are not kept')
+    if record.get('status') != 'removed':
+        return []
+    kept = (items_by_row or {}).get(record.get('duplicate_of'))
+    if kept is not None and kept.status == FacilityListItem.DUPLICATE:
+        record = {**record, 'duplicate_of': (pointers or {}).get(row_number)}
+    return [_removal(record, item, common, now)]
+
+
+def _record_suggestions(record, item, common, now, dropped, repeated=None,
+                        items_by_row=None, pointers=None):
     """Every suggestion one pipeline record carries for its row."""
+    if item is not None and item.status == FacilityListItem.DUPLICATE:
+        return _parser_dropped_suggestions(record, item, common, now,
+                                           items_by_row, pointers)
     corrections = []
     for change in record.get('changes') or []:
         field = change.get('field', '')
@@ -404,7 +506,12 @@ def _record_suggestions(record, item, common, now, dropped, repeated=None):
     _attach_withdrawn(corrections, record.get('withdrawn'))
     out = corrections + [_issue(item, issue, common, repeated)
                          for issue in record.get('issues') or []]
-    if record.get('status') == 'removed':
+    if _names_a_dropped_copy(record, item, items_by_row):
+        log.warning(
+            f'[List Cleaning] Row {record.get("row")}: the pipeline would '
+            f'remove it as a repeat of row {record.get("duplicate_of")}, '
+            'which the parser already dropped; the row stays')
+    elif record.get('status') == 'removed':
         out.append(_removal(record, item, common, now))
     if record.get('model_error'):
         # The row's batch never came back from the model, so these are
@@ -412,6 +519,156 @@ def _record_suggestions(record, item, common, now, dropped, repeated=None):
         for s in out:
             s.extra['model_error'] = True
     return out
+
+
+def _platform_removals(run, items_by_row, suggestions, now, pointers):
+    """
+    A removal for every row the parser dropped that the result did not
+    account for, so the review shows it as an exact repeat removed at
+    upload and the fixed list tags it with the row it repeats. A pipeline
+    told which rows the parser dropped echoes them itself; a result from
+    an older one, from the stub, or from an imported file does not.
+    """
+    covered = {s.facility_list_item_id for s in suggestions
+               if s.kind == ListCleaningSuggestion.REMOVAL
+               and s.facility_list_item_id is not None}
+    out = []
+    for row_number, item in sorted(items_by_row.items()):
+        if (item.status != FacilityListItem.DUPLICATE
+                or item.id in covered):
+            continue
+        record = {'removed_reason': 'duplicate',
+                  'duplicate_of': pointers.get(row_number),
+                  'source': PLATFORM_SOURCE}
+        common = {'run': run, 'facility_list_item': item,
+                  'row_number': row_number}
+        out.append(_removal(record, item, common, now))
+    if out:
+        log.info(f'[List Cleaning] Run {run.id}: {len(out)} row(s) the '
+                 'parser dropped were not in the result; added')
+    return out
+
+
+def _settle_pointers(suggestions):
+    """
+    Every duplicate removal's pointer names a row that stays. The
+    parser's key gives a dropped row the copy the parser kept, but this
+    run may remove that copy itself, in favour of a fuller variant the
+    rules paired it with or as a blank row; a result from the pipeline
+    chains its own pointers past that, one from an import or an older
+    pipeline need not. The pointer follows the run's removals to the row
+    that stays. A live row whose chain ends nowhere keeps its row
+    instead: honouring the removal would lose every copy, which is what
+    this whole dance exists to prevent. Rows removed in favour of each
+    other keep the first copy, as the parser would, and the rest point
+    at it; a row removed in favour of a kept row the result removes with
+    no copy left stays. A row the parser dropped is gone already, so its
+    removal stands with no pointer.
+    """
+    S = ListCleaningSuggestion
+
+    def is_duplicate(s):
+        return s.kind == S.REMOVAL and s.code == 'duplicate'
+
+    def chain(s, removed_to):
+        # (the live row the chain ends at, or None; the rows of the
+        # cycle it ran into, if any)
+        target = (s.extra or {}).get('duplicate_of')
+        path = [s.row_number]
+        while target is not None and target in removed_to:
+            if target in path:
+                return None, path[path.index(target):]
+            path.append(target)
+            target = removed_to[target]
+        return target, []
+
+    def survivor(s, removed_to):
+        return chain(s, removed_to)[0]
+
+    def pointers(kept):
+        return {s.row_number: (s.extra or {}).get('duplicate_of')
+                for s in kept if s.kind == S.REMOVAL}
+
+    def directly_lost(s, kept, removed_to):
+        # Its own row is the first of the cycle, or the row it names is
+        # gone with no copy left. A row that only points into such a
+        # chain, or is a later copy in the cycle, is settled by a later
+        # round, once the row it points at stays.
+        if (not is_duplicate(s) or (s.extra or {}).get('parser_removed')
+                or (s.extra or {}).get('duplicate_of') is None):
+            return False
+        target, cycle = chain(s, removed_to)
+        if target is not None:
+            return False
+        if cycle:
+            return s.row_number == min(cycle)
+        named = next((r for r in kept if r.kind == S.REMOVAL
+                      and r.row_number == s.extra['duplicate_of']), None)
+        return named is not None and (
+            not is_duplicate(named)
+            or (named.extra or {}).get('duplicate_of') is None)
+
+    kept = list(suggestions)
+    # Dropping one removal can revive another's chain (a row pointing
+    # into a cycle), so settle who stays before settling the pointers,
+    # nearest the break first.
+    while True:
+        removed_to = pointers(kept)
+        lost = [s for s in kept if directly_lost(s, kept, removed_to)]
+        if not lost:
+            break
+        for s in lost:
+            log.warning(
+                f'[List Cleaning] Row {s.row_number}: the result removes '
+                f'it as a repeat of row {s.extra.get("duplicate_of")}, '
+                'which it removes as well with no copy left; the row stays')
+        lost_ids = {id(s) for s in lost}
+        kept = [s for s in kept if id(s) not in lost_ids]
+    removed_to = pointers(kept)
+    for s in kept:
+        if not is_duplicate(s):
+            continue
+        extra = s.extra or {}
+        target = survivor(s, removed_to)
+        if target == extra.get('duplicate_of'):
+            continue
+        if target is None:
+            log.warning(
+                f'[List Cleaning] Row {s.row_number}: the parser dropped '
+                f'it as a repeat of row {extra.get("duplicate_of")}, which '
+                'the result removes with no copy left; the removal stands '
+                'with no pointer')
+        s.extra = {**extra, 'duplicate_of': target}
+        s.note = _duplicate_note(target, extra.get('parser_removed'))
+    return kept
+
+
+def _tidy_pairs(file_pass, suggestions):
+    """
+    The run's exact-duplicate pairs as the stored removals say: a pair
+    whose removed row has no duplicate removal (the ingest guard refused
+    it) goes, a pair's kept row is the one the removal points at (the
+    result's may be a row the parser dropped, or one this run removed),
+    and a removal added for a row the result did not pair gets a pair.
+    """
+    S = ListCleaningSuggestion
+    removals = {s.row_number: s for s in suggestions
+                if s.kind == S.REMOVAL and s.code == 'duplicate'}
+    pairs = []
+    for pair in file_pass.get('exact_duplicates') or []:
+        removal = removals.get(pair.get('remove'))
+        keep = (removal.extra or {}).get('duplicate_of') if removal else None
+        if keep is not None:
+            pairs.append({**pair, 'keep': keep})
+    paired = {pair['remove'] for pair in pairs}
+    for row_number, removal in sorted(removals.items()):
+        extra = removal.extra or {}
+        if (row_number in paired or not extra.get('parser_removed')
+                or extra.get('duplicate_of') is None):
+            continue
+        pairs.append({'keep': extra['duplicate_of'], 'remove': row_number,
+                      'match': 'exact', 'source': PLATFORM_SOURCE})
+    file_pass['exact_duplicates'] = pairs
 
 
 def _header_note(issue):
@@ -491,6 +748,11 @@ def ingest_result(run, result):
             source=run.facility_list.source)
     }
     run.suggestions.all().delete()
+    # Which kept row each parser-dropped row repeats, by the parser's own
+    # key: the pointer for a removal the result did not make or made
+    # towards another dropped copy.
+    pointers = parser_duplicates(
+        [items_by_row[r] for r in sorted(items_by_row)])
 
     records = result.get('records') or []
     file_pass = _file_pass(result)
@@ -503,7 +765,12 @@ def ingest_result(run, result):
         common = {'run': run, 'facility_list_item': item,
                   'row_number': row_number}
         suggestions += _record_suggestions(
-            record, item, common, now, dropped, repeated)
+            record, item, common, now, dropped, repeated, items_by_row,
+            pointers)
+    suggestions += _platform_removals(run, items_by_row, suggestions, now,
+                                      pointers)
+    suggestions = _settle_pointers(suggestions)
+    _tidy_pairs(file_pass, suggestions)
     if dropped:
         log.warning(
             f'[List Cleaning] Run {run.id}: dropped {len(dropped)} '
