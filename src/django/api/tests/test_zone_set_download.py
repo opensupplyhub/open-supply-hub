@@ -33,6 +33,7 @@ from api.serializers.facility.zone_set_download_helper import (
 from api.services.masked_contributors import MaskedContributors
 from api.tests.test_zone_set_provider import (
     EAST,
+    OVERLAPPING_WEST,
     WEST,
     feature,
     make_facility,
@@ -160,6 +161,28 @@ class ZoneSetDownloadTest(TestCase):
             self._cells(serializer, self.inside_west)[
                 'probable_futures_warming.days_above_32c'
             ],
+            '236 | 246 | 260 | 274',
+        )
+
+    def test_overlapping_zones_resolve_to_the_first_feature(self):
+        """A location covered by two zones of the set gets the value
+        of the feature that comes first in the file, which is what the
+        location page serves (ZoneSet.resolve_zone)."""
+        self.zone_set.replace_zones(zone_pieces(
+            feature(WEST, {
+                'days_above_32c': '236 | 246 | 260 | 274',
+                'days_above_35c': '150 | 160 | 177 | 192',
+            }),
+            feature(OVERLAPPING_WEST, {
+                'days_above_32c': '999 | 999 | 999 | 999',
+                'days_above_35c': '999 | 999 | 999 | 999',
+            }),
+            schema=WARMING_SCHEMA,
+        ))
+        inside_both = self._index(76.95, 28.65)
+        cells = self._cells(self._serializer(), inside_both)
+        self.assertEqual(
+            cells['probable_futures_warming.days_above_32c'],
             '236 | 246 | 260 | 274',
         )
 
@@ -449,12 +472,19 @@ class ZoneSetDownloadTest(TestCase):
         )
 
 
+@override_switch(ZONE_SETS_SWITCH, active=True)
 class ZoneSetDownloadWithoutZoneSetsTest(TestCase):
-    """A download with no zone-set field behaves as before."""
+    """A download with no zone-set field behaves as before, even with
+    the switch on: the serializer may look the zone sets up once, but
+    no row makes a covering-zone query."""
 
     fixtures = ['facilities_index']
 
-    def test_no_zone_set_means_no_zone_query(self):
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+
+    def test_no_zone_set_means_no_covering_query(self):
         serializer = FacilityDownloadSerializer(
             masked_contributors=MaskedContributors()
         )
@@ -463,5 +493,5 @@ class ZoneSetDownloadWithoutZoneSetsTest(TestCase):
         with CaptureQueriesContext(connection) as queries:
             serializer.get_row(facility)
         self.assertEqual(
-            [q['sql'] for q in queries if 'api_zone' in q['sql']], []
+            [q['sql'] for q in queries if 'ST_Covers' in q['sql']], []
         )
