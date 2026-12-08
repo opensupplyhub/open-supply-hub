@@ -45,7 +45,7 @@ docker compose exec django python manage.py test
 
 ## Coaching
 
-- For a coaching session on one engineer's recently merged pull requests (their AI Prompt Logs and their code), use the [osdev-mentor](.agent/skills/osdev-mentor/SKILL.md) skill (`/osdev-mentor` in Claude Code). Anyone can run it, on their own work or someone else's. It looks at the last 14 days by default and returns the top 4 learnings, 4 strengths, 4 areas to improve, prompting tips, and suggested changes to the repository's skills and docs, in the chat.
+- For a coaching session on one engineer's recently merged pull requests (their AI Prompt Logs and their code), use the [osdev-mentor](.agent/skills/osdev-mentor/SKILL.md) skill (`/osdev-mentor` in Claude Code). Anyone can run it, on their own work or someone else's. It looks at the last 14 days by default and returns up to 4 top learnings, 4 strengths and 4 areas to improve, prompting tips, and suggested changes to the repository's skills and docs, in the chat.
 
 ## Data moderation
 

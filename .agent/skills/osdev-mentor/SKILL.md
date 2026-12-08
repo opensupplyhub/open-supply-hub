@@ -29,7 +29,9 @@ and don't compare them with anyone else.
     - Engineer: the GitHub login the user gives. If none, the person running
       the skill (`gh api user --jq .login`).
     - Window: PRs **merged** in the last 14 days, unless the user gives a
-      different window or a list of PRs. Only merged PRs; skip open and
+      different window or a list of PRs. GitHub's search uses UTC dates, so
+      compute the start date in UTC: `date -u -v-14d +%F` (macOS) or
+      `date -u -d '14 days ago' +%F` (GNU). Only merged PRs; skip open and
       closed-unmerged ones.
     - List them:
       `gh pr list --repo opensupplyhub/open-supply-hub --state merged --author <login> --search "merged:>=<YYYY-MM-DD>" --json number,title,url,mergedAt --limit 100`.
@@ -38,14 +40,25 @@ and don't compare them with anyone else.
 
 2. **Gather each PR in scope.** Cover every PR in the window, not a sample.
     - Description and diff: `gh pr view <n> --json title,body,url` and
-      `gh pr diff <n>`. Skip lockfiles, snapshots, fixtures, minified files
+      `gh pr diff <n>`. If the diff is too large for `gh pr diff` (HTTP 406),
+      use `gh api repos/opensupplyhub/open-supply-hub/pulls/<n>/files --paginate`
+      instead. Skip lockfiles, snapshots, fixtures, minified files
       and data files; read the hand-written code.
-    - Review comments from people, CodeRabbit and `oshub-code-review`:
-      `gh api repos/opensupplyhub/open-supply-hub/pulls/<n>/comments --paginate`
-      and `.../pulls/<n>/reviews`. Use them as evidence of what the code got
+    - Review comments from people, CodeRabbit and `oshub-code-review`, from
+      all three places GitHub keeps them, each with `--paginate`:
+      `gh api repos/opensupplyhub/open-supply-hub/pulls/<n>/comments` (inline),
+      `.../pulls/<n>/reviews` (review summaries) and `.../issues/<n>/comments`
+      (the PR's conversation). Use them as evidence of what the code got
       wrong or right. Don't assess how the engineer responded to them.
     - AI Prompt Log: the Confluence link in the PR's `## AI Prompt Log`
-      section. Read it with the Atlassian connector (`getConfluencePage`).
+      section. Read it with the Atlassian connector's `getConfluencePage`
+      (`cloudId` is `opensupplyhub.atlassian.net`), taking the page id from
+      the link's `/pages/<id>` path. For a short `/x/` link, find the page
+      with `searchConfluenceUsingCql` (`title ~ "PR #<n>"`, keeping only a
+      title that contains ` · PR #<n> · `).
+    - Security, privacy and SOC 2 findings held back from the public PR are
+      on the Prompt Log page ("Open review findings") or on the PR's Jira
+      ticket. Read the ticket's comments with `getJiraIssue` too.
       If the section says `No AI assistance used.`, has no link, or the
       connector isn't available, still review the code, and say in the
       output that prompting couldn't be assessed for that PR.
@@ -84,9 +97,17 @@ and don't compare them with anyone else.
    tooling should carry, name the file and the change, e.g. "add this
    pitfall to section 1 of `oshub-code-review`" or "add this prompt pattern
    to `plan-ticket`". The engineer owns these; offer to make the change for
-   them. If they accept, use a new branch and the normal PR flow. Follow
-   "Public repository hygiene" in `AGENTS.md`: the change must not name the
-   engineer or mention the coaching session.
+   them. If they accept, use a new branch and the normal PR flow.
+
+   These changes land in a **public** repository, but the Prompt Logs and
+   Jira tickets they draw on are team-only. Follow "Public repository
+   hygiene" in `AGENTS.md`, and also:
+    - Describe the pitfall in general terms, with no file, line, PR number
+      or quoted prompt from the session.
+    - Never use anything from a Prompt Log's "Open review findings" or from
+      a held-back finding on a Jira ticket: those may be unfixed security
+      issues. Keep such learnings in the chat.
+    - Don't name the engineer or mention the coaching session.
 
 7. **Return it in the chat.** Don't create a Confluence page or any file
    unless the user asks; if they do, ask where it should go. Don't save
