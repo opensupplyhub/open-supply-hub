@@ -86,6 +86,15 @@ class ZoneSetDownloadHelper:
         for start in range(0, len(ids), self.CHUNK_SIZE):
             self.__load(ids[start:start + self.CHUNK_SIZE], providers)
 
+    def reset(self) -> None:
+        '''
+        Drop every cached facility entry. The bulk export reuses one
+        serializer across every batch of the whole table and never
+        revisits a facility, so it clears the cache between batches
+        rather than carrying every row of the table in memory.
+        '''
+        self.__entries_by_facility.clear()
+
     def get_entries(self, facility: Any) -> ZoneEntries:
         '''
         The zone-set entries of one facility, by partner field name,
@@ -156,7 +165,7 @@ class ZoneSetDownloadHelper:
 
         zone_ids: Set[int] = {zone_id for _, zone_id in matches}
         zones = Zone.objects.filter(id__in=zone_ids).defer('geom').in_bulk()
-        field_name = provider._get_field_name()
+        field_name = provider.field_name
         for facility_id, zone_id in matches:
             zone = zones.get(zone_id)
             if zone is None:

@@ -311,6 +311,11 @@ class FacilityDownloadSerializer(FacilityDownloadSerializerBase):
         doesn't query per row."""
         self.__zone_set_helper.prefetch(facilities)
 
+    def reset_zone_values(self) -> None:
+        """Drop the cached zone-set values, so a long-lived serializer
+        (the bulk export command) holds at most one batch of them."""
+        self.__zone_set_helper.reset()
+
     def prefetch_data_center_provenance(
         self, facilities: Iterable[FacilityIndexNewManager]
     ) -> None:

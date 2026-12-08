@@ -108,7 +108,10 @@ def write_facilities(writer, facilities):
         None
     """
     # Zone-set partner field values are resolved per batch (one query
-    # per zone set per 500 facilities) rather than per row.
+    # per zone set per 500 facilities) rather than per row. The
+    # serializer lives for the whole export, so the previous batch's
+    # values are dropped first: the export never revisits a facility.
+    serializer.reset_zone_values()
     serializer.prefetch_zone_values(facilities)
     for facility in facilities:
         row = serializer.get_row(facility)

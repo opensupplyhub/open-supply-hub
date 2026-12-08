@@ -419,6 +419,34 @@ class ZoneSetDownloadTest(TestCase):
             1,
         )
 
+    def test_export_command_drops_the_previous_batch(self):
+        """The command reuses one serializer for every batch, so the
+        first batch's values must not be retained: a facility of the
+        first batch sent again in the second is resolved again (a
+        retained entry would be served from the cache, with no
+        query), and the rows are still right."""
+        from api.management.commands import export_csv
+
+        buffer = io.StringIO()
+        with patch.object(export_csv, 'serializer', self._serializer()):
+            writer = export_csv.create_csv_writer(buffer)
+            with CaptureQueriesContext(connection) as queries:
+                export_csv.write_facilities(
+                    writer, [self.inside_west, self.inside_east]
+                )
+                export_csv.write_facilities(writer, [self.inside_west])
+        self.assertEqual(
+            len([q for q in self._zone_queries(queries) if 'ST_Covers' in q]),
+            2,
+        )
+        rows = list(csv.reader(io.StringIO(buffer.getvalue(), newline='')))
+        column = rows[0].index('probable_futures_warming.days_above_32c')
+        self.assertEqual(
+            [row[column] for row in rows[1:]],
+            ['236 | 246 | 260 | 274', '10 | 12 | 15 | 19',
+             '236 | 246 | 260 | 274'],
+        )
+
 
 class ZoneSetDownloadWithoutZoneSetsTest(TestCase):
     """A download with no zone-set field behaves as before."""

@@ -103,6 +103,14 @@ class SystemPartnerFieldProvider(ABC):
         """
         return self.__get_contributor_info() is not None
 
+    @property
+    def field_name(self) -> str:
+        """
+        The partner field name this provider serves, for callers
+        outside the provider (the facility downloads).
+        """
+        return self._get_field_name()
+
     @abstractmethod
     def _get_field_name(self) -> str:
         """
