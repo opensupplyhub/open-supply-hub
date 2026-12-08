@@ -40,6 +40,9 @@ from api.serializers.facility.wage_indicator_download_helper import (
     WAGE_INDICATOR_DOWNLOAD_HEADERS,
     WageIndicatorDownloadHelper,
 )
+from api.serializers.facility.zone_set_download_helper import (
+    ZoneSetDownloadHelper,
+)
 from api.partner_fields.mit_living_wage_provider import MITLivingWageProvider
 from api.partner_fields.wage_indicator_provider import WageIndicatorProvider
 
@@ -47,13 +50,15 @@ from api.partner_fields.wage_indicator_provider import WageIndicatorProvider
 class FacilityDownloadListSerializer(ListSerializer):
     """Serializes one page of a full facility download.
 
-    Lets the child serializer load per-page data (data center provenance)
-    in one query before the rows are built one facility at a time.
+    Lets the child serializer load per-page data (data center provenance,
+    zone-set partner field values) in a few queries before the rows are
+    built one facility at a time.
     """
 
     def to_representation(self, data):
         facilities = data.all() if isinstance(data, BaseManager) else data
         self.child.prefetch_data_center_provenance(facilities)
+        self.child.prefetch_zone_values(facilities)
         return super().to_representation(facilities)
 
 
@@ -112,6 +117,12 @@ class FacilityDownloadSerializer(FacilityDownloadSerializerBase):
             for field in fields
             if getattr(field, "system_field", False)
         }
+        # Fills the columns of the fields above that a zone set feeds
+        # (OSDEV-4070); it looks the sets up on first use, so a
+        # header-only serializer makes no query.
+        self.__zone_set_helper = ZoneSetDownloadHelper(
+            self.__default_partner_fields
+        )
 
     def get_headers(self) -> List[str]:
         """Return the ordered CSV column headers for a full download."""
@@ -135,7 +146,7 @@ class FacilityDownloadSerializer(FacilityDownloadSerializerBase):
             *self.get_extended_fields(facility.extended_fields),
             *self.get_claimed_fields(facility),
             self.get_is_closed(facility),
-            *self.get_partner_fields_row(facility.extended_fields),
+            *self.get_partner_fields_row(facility.extended_fields, facility),
             *self.get_mit_living_wage_row(facility),
             *self.get_wage_indicator_row(facility),
             self.get_data_center_information(facility),
@@ -199,10 +210,21 @@ class FacilityDownloadSerializer(FacilityDownloadSerializerBase):
     def get_partner_fields_row(
         self,
         extended_fields: List[Dict[str, Any]],
+        facility: FacilityIndexNewManager | None = None,
     ) -> List[str]:
         """Return partner-field cells aligned with
-        ``get_partner_fields_headers``."""
+        ``get_partner_fields_headers``.
+
+        Contributed values come from ``extended_fields``. When ``facility``
+        is given, the values of the fields a zone set feeds are added from
+        the zone covering its location (see ``ZoneSetDownloadHelper``);
+        they take the same shape, so one path builds every cell.
+        """
         grouped = group_extended_fields_by_name(extended_fields)
+        if facility is not None:
+            zone_entries = self.__zone_set_helper.get_entries(facility)
+            for field_name, entries in zone_entries.items():
+                grouped.setdefault(field_name, []).extend(entries)
         separator = self.PARTNER_FIELD_VALUE_SEPARATOR
         row: List[str] = []
 
@@ -280,6 +302,19 @@ class FacilityDownloadSerializer(FacilityDownloadSerializerBase):
         if field_name not in self.__system_partner_fields:
             return []
         return self.__wage_indicator_helper.get_cells(facility)
+
+    def prefetch_zone_values(
+        self, facilities: Iterable[FacilityIndexNewManager]
+    ) -> None:
+        """Resolve the zone-set partner field values of a page of
+        facilities in one query per zone set, so ``get_partner_fields_row``
+        doesn't query per row."""
+        self.__zone_set_helper.prefetch(facilities)
+
+    def reset_zone_values(self) -> None:
+        """Drop the cached zone-set values, so a long-lived serializer
+        (the bulk export command) holds at most one batch of them."""
+        self.__zone_set_helper.reset()
 
     def prefetch_data_center_provenance(
         self, facilities: Iterable[FacilityIndexNewManager]
