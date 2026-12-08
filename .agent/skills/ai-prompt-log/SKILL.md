@@ -36,16 +36,18 @@ Use the Atlassian connector of the user running this skill (their own account, s
     - Developer name: the Atlassian display name from the connector's current-user tool (`atlassianUserInfo`).
     - Date: today, as `YYYY-MM-DD`.
 
-2. **Write the log** from this conversation, following the accuracy and redaction rules below and the page format at the end.
+2. **Check the code review.** Follow the "Before and after opening a pull request" section of the [oshub-code-review](../oshub-code-review/SKILL.md) skill: if that skill hasn't run in this chat since the last code change, tell the developer, run it, and show the findings in the chat. If findings are still open and the developer doesn't want to fix them now, post the non-sensitive ones to the PR as inline review comments (that skill says how, and skips ones already posted). Sensitive findings (security, privacy, SOC 2) go in the log page's "Open review findings" section, never on the PR.
 
-3. **Show the user the log and the page title, then wait for their go-ahead.** They may want to add prompts from other sessions or remove something.
+3. **Write the log** from this conversation, following the accuracy and redaction rules below and the page format at the end.
 
-4. **Find or create the pages** with the Confluence tools (`searchConfluenceUsingCql`, `createConfluencePage`, `updateConfluencePage`; `cloudId` is `opensupplyhub.atlassian.net`):
+4. **Show the user the log and the page title, then wait for their go-ahead.** They may want to add prompts from other sessions or remove something.
+
+5. **Find or create the pages** with the Confluence tools (`searchConfluenceUsingCql`, `createConfluencePage`, `updateConfluencePage`; `cloudId` is `opensupplyhub.atlassian.net`):
     1. Parent: `space = SD AND type = page AND title = "PR Prompt Logs"`. If it is missing, stop and tell the user. Do not create it.
     2. Developer page: `space = SD AND type = page AND title = "Prompt Logs — <developer name>"`. If it is missing, create it under the parent with the body: "AI Prompt Logs for <developer name>'s pull requests."
     3. Log page: find it by PR number among the developer's logs, not by exact title, because the Jira ticket or PR title in the title can change between runs. Search `parent = <developer page id> AND type = page AND title ~ "PR #<number>"`, then keep only a result whose title contains ` · PR #<number> · ` exactly (so PR #15 doesn't match PR #1513). If one is found (re-run on the same PR), read it first with `getConfluencePage` and keep what the engineer added since the last run: prompts from other sessions, notes, and the checkbox states in "For the engineer to complete" (a box they ticked stays ticked). Merge in the new prompts, then update both its title and its content to the current values. If their edits can't be merged safely (e.g., they rewrote or reordered prompts), show the user both versions and ask before replacing the page. Create a page under the developer page only when no log for that PR number exists. Create classic pages (no `subtype`), in Markdown.
 
-5. **Link it from the PR.** Replace the body of the PR's `## AI Prompt Log` section with a single line, keeping every other section as it is:
+6. **Link it from the PR.** Replace the body of the PR's `## AI Prompt Log` section with a single line, keeping every other section as it is:
 
     ```markdown
     [AI Prompt Log](<Confluence page URL>) (OS Hub team only)
@@ -53,9 +55,9 @@ Use the Atlassian connector of the user running this skill (their own account, s
 
     Use `gh pr view --json body` to read the body and `gh pr edit --body-file` to write it. If the section is missing, add it at the end.
 
-6. **Report** the page link and remind the user of the "For the engineer to complete" boxes on the page.
+7. **Report** the page link and remind the user of the "For the engineer to complete" boxes on the page.
 
-If the Atlassian connector isn't available, do steps 1–3 without it: ask the user for their developer name instead of calling `atlassianUserInfo`, and skip the `getJiraIssue` check (link the ticket id found in the branch or PR title as usual, or write `No Jira ticket` if there is none). Then give the user the page title and content so they can create it by hand under their developer page ("Prompt Logs — <their name>", creating it under PR Prompt Logs if it's missing), and ask them to put the link in the PR's `## AI Prompt Log` section. Never paste the log into the PR instead.
+If the Atlassian connector isn't available, do steps 1–4 without it: ask the user for their developer name instead of calling `atlassianUserInfo`, and skip the `getJiraIssue` check (link the ticket id found in the branch or PR title as usual, or write `No Jira ticket` if there is none). Then give the user the page title and content (including any open sensitive review findings) so they can create it by hand under their developer page ("Prompt Logs — <their name>", creating it under PR Prompt Logs if it's missing), and ask them to put the link in the PR's `## AI Prompt Log` section. Never paste the log into the PR instead.
 
 If the user did not use AI for this work, skip Confluence: the PR's section is `No AI assistance used.`
 
@@ -98,6 +100,12 @@ Start every page with the header line: links to the Jira ticket and the PR that 
 
 ## AI-generated content in this PR
 <Short bullet list of the files, functions, tests, or docs that were primarily AI-generated, as best you can tell from this conversation.>
+
+## Code review
+<Whether oshub-code-review ran in this chat on the final commit, and whether Claude Code's built-in /code-review ran with it. How many findings were fixed, how many were posted on the PR, and how many are below.>
+
+## Open review findings
+<Sensitive findings (security, privacy, SOC 2) that were still open when the PR was opened, each with file, line, scenario, and fix. SOC 2 ones keep the "may affect SOC 2: confirm with the SOC 2 owner" label. Write "None" if there are none.>
 
 ## Gaps
 <Anything you couldn't see or aren't sure of. Write "None" if the full session is visible to you.>

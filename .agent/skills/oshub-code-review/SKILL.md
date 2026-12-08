@@ -1,6 +1,6 @@
 ---
 name: oshub-code-review
-description: Review an OS Hub pull request or local diff against the pitfalls the team has actually hit — races, deploy-window breakage, big-table migrations, query cost, feature-flag gaps, leaky serializers, infra config. Use when reviewing a PR, self-reviewing before opening one, or when asked to "review this".
+description: Review an OS Hub pull request or local diff against the pitfalls the team has actually hit — races, deploy-window breakage, big-table migrations, query cost, feature-flag gaps, leaky serializers, infra config — and changes that may affect SOC 2 controls. Also run before opening a PR and when writing its AI Prompt Log. Use when reviewing a PR, self-reviewing before opening one, or when asked to "review this".
 ---
 
 # OS Hub code review
@@ -34,9 +34,77 @@ bug finds a new class of problem, add it here.
    - **the test that would have caught it**.
 
    No scenario, no finding.
-6. Label each finding **blocking** or **nit**, blocking first. Then say what
-   you checked and found sound, and whether the built-in `/code-review` ran,
-   so the author knows what was covered.
+6. Label each finding **blocking** or **nit**, blocking first. Mark a finding
+   **sensitive** if it comes from section 9 (security and privacy) or
+   section 14 (SOC 2), or if describing it would point at a way to attack or
+   misuse the system. Then say what you checked and found sound, and whether
+   the built-in `/code-review` ran, so the author knows what was covered, and note the `HEAD` commit you
+   reviewed.
+
+## Is the review current?
+
+The pull request steps below decide from **this chat**, not from any saved
+file: Claude can see whether it ran this skill earlier in the conversation and
+what has changed since.
+
+- **Missing**: this skill hasn't run on the current branch in this chat.
+- **Stale**: it ran, but code has changed since then. Check with
+  `git diff <HEAD at the time of that review>` (note `git rev-parse HEAD` when
+  you review, so you can compare later), or from the edits made in this chat
+  after the review.
+- **Current**: it ran in this chat and nothing has changed since.
+
+If the chat was summarized or compacted and you can't tell whether the
+review ran, treat it as missing.
+
+## Before and after opening a pull request
+
+The [pr-description](../pr-description/SKILL.md) and
+[ai-prompt-log](../ai-prompt-log/SKILL.md) skills call this part. Run it
+**before `gh pr create`** and again **when writing the AI Prompt Log**.
+
+1. Check whether the review is current (above). If it is missing or stale,
+   tell the developer plainly, e.g. "This branch hasn't been through
+   oshub-code-review since its last change." Then run the review on
+   `git diff origin/<base>...HEAD` plus any uncommitted changes, and show the
+   findings in the chat.
+2. If the review has findings, ask the developer whether to fix them first or
+   go ahead. Fixing is their choice; offer to make the fixes. After fixes,
+   review again.
+3. **If they go ahead with findings still open** (before the PR is opened,
+   or when the PR is already open), post them to the pull request as below
+   once it exists. A finding is open if the latest review still reports it.
+   Don't post findings that a later review no longer reports.
+
+### Posting findings to the pull request
+
+The repository is public, so anything posted on the PR is public.
+
+- **Non-sensitive findings** go on the PR as one review with inline comments,
+  from the developer's own GitHub account. Post with
+  `gh api repos/{owner}/{repo}/pulls/<number>/reviews --method POST --input <file>`,
+  where the JSON has `"event": "COMMENT"`, `"commit_id": "<head sha>"`, a
+  short `body`, and one entry in `comments` per finding:
+  `{"path": ..., "line": ..., "side": "RIGHT", "body": ...}`. Start each
+  comment body with `**oshub-code-review (blocking|nit):**` and end it with
+  `<!-- oshub-code-review:<id> -->`, where `<id>` is the file plus a short
+  name for the problem (e.g. `api/views/foo.py:check-then-act`), so the same
+  finding gets the same id on every run. A finding on a line outside the diff
+  can't be an inline comment: list it in the review `body` with its file and
+  line instead. Never use `REQUEST_CHANGES` or `APPROVE`.
+- **Before posting, skip duplicates**: read the PR's existing review comments
+  (`gh api repos/{owner}/{repo}/pulls/<number>/comments --paginate`) and drop
+  any finding whose `<!-- oshub-code-review:<id> -->` marker is already there.
+- **Sensitive findings never go on the PR.** They go on the PR's AI Prompt
+  Log page in Confluence (team only), under "Open review findings". The
+  public review body says only how many findings were held back for the
+  team, e.g. "2 findings are on the AI Prompt Log page (OS Hub team only)."
+  Don't name the file, line or kind of problem publicly. If the developer
+  prefers, add them as a comment on the PR's Jira ticket instead (the
+  connector's `addCommentToJiraIssue`), and say "on the Jira ticket" in the
+  public body. If the Atlassian connector isn't available, show the sensitive findings to the developer
+  and ask them to add them to the page or ticket by hand.
+- Show the developer what will be posted and to which PR before posting.
 
 ## 1. Concurrency and stale state (backend)
 
@@ -209,3 +277,43 @@ bug finds a new class of problem, add it here.
 Follow the [release-notes](../release-notes/SKILL.md) skill. Check that
 migration numbers match the files, and that a rebase didn't bring in conflict
 markers or drop other PRs' entries.
+
+## 14. SOC 2 compliance
+
+Flag any change that might weaken a control a SOC 2 audit relies on. You are
+not the auditor: label each one **"may affect SOC 2: confirm with the SOC 2
+owner"**, never "violates SOC 2". These findings are always **sensitive**.
+For these, the failure scenario is the control gap (what an auditor, or an
+incident, would no longer be able to show), and the "test" can be a check or
+piece of evidence rather than a unit test. Walk this section for every diff,
+not only the ones that touch the areas below, because a small change can
+switch a control off.
+
+- **Access control.** New or changed roles, permissions, `is_staff` /
+  `is_superuser` checks, permission classes, admin actions, API token scopes,
+  IAM policies, security groups, or anything that widens who can read or
+  change data. Removing an authentication or authorization check, even
+  "temporarily".
+- **Audit trail.** Removing or weakening logging of who changed what and
+  when: history tables, admin log entries, moderation and claim records,
+  login and token events. Logs must keep the actor, the action and the
+  object, and must not hold secrets or personal data beyond what's needed.
+- **Change management.** Changes that let code reach production without
+  review or passing checks: CI jobs made optional or skipped, `continue-on-error`,
+  branch protection or CODEOWNERS changes, deploy scripts that bypass the
+  pipeline, manual production steps without a record.
+- **Encryption and secrets.** Turning off TLS or certificate checks,
+  unencrypted storage or backups (S3, RDS, EBS), weaker ciphers or hashing,
+  secrets in code, logs, environment dumps or build output.
+- **Data handling.** New personal or confidential data collected, stored,
+  exported or sent to a new place; longer retention or skipped deletion;
+  data copied to lower environments without masking.
+- **Third parties.** A new external service, SaaS API, or data processor that
+  receives our data. These usually need a vendor review before use.
+- **Monitoring and availability.** Removed or muted alarms, health checks,
+  WAF rules or rate limits; changes to backups, retention of backups,
+  multi-AZ, or disaster-recovery setup in Terraform.
+
+Don't write internal control IDs, policy thresholds, or the names of the
+people who own them in the finding: they would end up in the public
+repository's history if anyone copies the finding into a commit or PR.
