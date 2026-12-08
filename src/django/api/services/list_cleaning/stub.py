@@ -183,7 +183,7 @@ def _check_country(check):
         code = get_country_code(country)
     except ValueError:
         check.issue('unknown_country', 'must_fix', 'country',
-                    f'We could not recognise "{country}" as a country. '
+                    f'We could not recognize "{country}" as a country. '
                     'Please use the country name or its two-letter code.')
         return
     check.change('country', code, 'country_code')

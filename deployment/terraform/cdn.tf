@@ -314,12 +314,8 @@ resource "aws_cloudfront_distribution" "cdn" {
   # Homepage proxy — serves Craft CMS at / when enable_homepage_proxy = true.
   # Path pattern "/" matches only the exact root path, not sub-paths.
   # TTL is 0 so CMS content changes are reflected immediately without a cache invalidation.
-  # Note: Lambda@Edge associations are per-behavior and are not inherited from
-  # default_cache_behavior. redirect_to_s3_origin deliberately does NOT run for
-  # requests matched by this ordered behavior. add_security_headers, by contrast,
-  # has to be attached here explicitly: without it the homepage is the one path
-  # served with no X-Frame-Options and no Content-Security-Policy while every
-  # other path has both (OSDEV-3930).
+  # Note: redirect_to_s3_origin Lambda@Edge runs on the default_cache_behavior only —
+  # it will NOT run for requests matched by this ordered behavior.
   dynamic "ordered_cache_behavior" {
     for_each = var.enable_homepage_proxy ? [1] : []
     content {
@@ -340,12 +336,6 @@ resource "aws_cloudfront_distribution" "cdn" {
       function_association {
         event_type   = "viewer-request"
         function_arn = aws_cloudfront_function.homepage_uri_rewrite[0].arn
-      }
-
-      lambda_function_association {
-        event_type   = "viewer-response"
-        lambda_arn   = aws_lambda_function.add_security_headers.qualified_arn
-        include_body = false
       }
 
       compress               = true

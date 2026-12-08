@@ -1,0 +1,26 @@
+# robots.txt for opensupplyhub.org (OSDEV-3614)
+#
+# Decisions behind this file (doc/ops/waf_rate_limit_runbook.md):
+# * Only crawlers that fetch this file follow it. API clients usually don't,
+#   so /api/ traffic is limited by the WAF rate rules and the IP denylist,
+#   not by this file.
+# * /api/ is allowed on purpose. Crawlers that render the site's pages fetch
+#   /api/ to build them, and those fetches follow this file too, so
+#   disallowing /api/ could make production location pages harder to index.
+# * Crawl-delay is a non-standard request: Google ignores it, and whether the
+#   two crawlers below honor it hasn't been verified yet. The quarterly WAF
+#   review checks it in the CloudFront logs.
+
+# ShapBot (Parallel Web Systems) indexes public pages for Parallel's AI search
+# APIs. Its rendered page loads came in bursts over the WAF API rate limit.
+# https://docs.parallel.ai/resources/crawler
+User-agent: ShapBot
+Crawl-delay: 10
+
+# Intellens-Sites (Intellens) went over the WAF API rate limit in short
+# bursts. It isn't known yet whether it reads this file.
+User-agent: Intellens-Sites
+Crawl-delay: 10
+
+User-agent: *
+Allow: /

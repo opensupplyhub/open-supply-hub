@@ -91,6 +91,26 @@ class SystemPartnerFieldProvider(ABC):
             return None
         return raw_values
 
+    def has_contributor(self) -> bool:
+        """
+        Whether a contributor holds this provider's partner field.
+
+        The same rule `fetch_data` applies before serving a location
+        page or the v1 endpoint: a field nobody holds is not shown.
+        Exposed so the facility downloads (which build their cells
+        without `fetch_data`) can hide a zone-set field by the same
+        rule, using the same once-per-instance lookup.
+        """
+        return self.__get_contributor_info() is not None
+
+    @property
+    def field_name(self) -> str:
+        """
+        The partner field name this provider serves, for callers
+        outside the provider (the facility downloads).
+        """
+        return self._get_field_name()
+
     @abstractmethod
     def _get_field_name(self) -> str:
         """
