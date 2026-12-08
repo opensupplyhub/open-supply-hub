@@ -33,6 +33,7 @@ FIXED_REPORTS = [
     'contributor_first_appearance',
     'contributor_source_count',
     'contributor_type_by_percent',
+    'contributor_type_by_percent_with_unions',
     'contributors_with_active_facilities',
     'country_first_appearance',
     'do_not_open_average_affiliations',

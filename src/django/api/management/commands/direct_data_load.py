@@ -281,14 +281,15 @@ class Command(BaseCommand):
         partner_field_columns = [
             col for col in columns if col not in CORE_COLUMNS
         ]
-        # Ordered by name descending, as the sheet upload orders them:
-        # one column can match two fields (a string field 'audit_score'
-        # and property 'score' of an object field 'audit'), and the
-        # first match wins. Without an order the database picks, and
-        # the two routes could map the same column to different fields.
+        # Active fields first, then name descending, as the sheet upload
+        # orders them: one column can match two fields (a string field
+        # 'audit_score' and property 'score' of an object field 'audit'),
+        # and the first match wins. Without an order the database picks,
+        # and the two routes could map the same column to different
+        # fields. Keep this order identical to the sheet upload's.
         contributor_partner_fields = list(
             contributor.all_partner_fields_including_inactive
-            .order_by("-name")
+            .order_by("-active", "-name")
         )
 
         if partner_field_columns:
