@@ -55,6 +55,8 @@ docker compose exec django python manage.py test
 - To write a PR's AI Prompt Log (a Confluence page, linked from the PR), use the [ai-prompt-log](.agent/skills/ai-prompt-log/SKILL.md) skill.
 - To update the GitHub engineering release notes, use the [release-notes](.agent/skills/release-notes/SKILL.md) skill.
 - To create Confluence release notes and a Slack post draft, use the [confluence-release-notes](.agent/skills/confluence-release-notes/SKILL.md) skill.
+- To add a release's Fix Version in Jira to every ticket listed under that release in the release notes, use the [release-fix-versions](.agent/skills/release-fix-versions/SKILL.md) skill.
+- To create the QAlity Test (change-list test case) for every ticket listed under a release in the release notes, use the [release-qality-tests](.agent/skills/release-qality-tests/SKILL.md) skill.
 
 ### Pull request template
 
