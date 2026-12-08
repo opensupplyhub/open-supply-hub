@@ -202,14 +202,24 @@ ORDER BY greatest(o.blocked_by_all_rule, o.blocked_by_anon_rule) DESC;
 -- ---------------------------------------------------------------------
 -- 3. DENYLIST CANDIDATES: heavy, persistent clients, whether or not they
 --    go over the rate limits (steady scrapers stay just under them).
---    Starting criteria (tune as needed):
---      * at least 10,000 /api/ requests in the period, AND
---      * active on at least 5 days, AND
---      * either >= 50% of its requests already rejected with 429 (Django
---        or WAF; see the header)
---        or an average of >= 1,000 requests per active day
+--    An IP is listed when it has:
+--      * at least min_requests /api/ requests in the period, AND
+--      * activity on at least min_active_days days, AND
+--      * either at least min_share_429 of its requests rejected with 429
+--        (Django or WAF; see the header), or an average of at least
+--        min_per_active_day requests per active day.
+--    The values are internal and kept out of this public repository: copy
+--    them into params below from "Denylist candidate criteria" in the
+--    OSDEV-3614 runbook comment in Jira. The query doesn't run until the
+--    placeholders are replaced.
 --    These still need a human decision before going on the denylist.
 -- ---------------------------------------------------------------------
+WITH params AS (
+    SELECT <min_requests>       AS min_requests,
+           <min_active_days>    AS min_active_days,
+           <min_share_429>      AS min_share_429,       -- a fraction, e.g. 0.25
+           <min_per_active_day> AS min_per_active_day
+)
 SELECT request_ip,
        count(*)                                                AS total_requests,
        count(DISTINCT date(ts))                                AS active_days,
@@ -221,11 +231,12 @@ SELECT request_ip,
        approx_most_frequent(3, regexp_extract(uri, '^/api/(v1/)?[^/]+'), 1000)
                                                                AS top_endpoints
 FROM osh_prd_api_requests_waf_review
-GROUP BY 1
-HAVING count(*) >= 10000
-   AND count(DISTINCT date(ts)) >= 5
-   AND (count_if(status = 429) >= 0.5 * count(*)
-        OR count(*) >= 1000 * count(DISTINCT date(ts)))
+CROSS JOIN params p
+GROUP BY request_ip, p.min_requests, p.min_active_days, p.min_share_429, p.min_per_active_day
+HAVING count(*) >= p.min_requests
+   AND count(DISTINCT date(ts)) >= p.min_active_days
+   AND (count_if(status = 429) >= p.min_share_429 * count(*)
+        OR count(*) >= p.min_per_active_day * count(DISTINCT date(ts)))
 ORDER BY total_requests DESC
 LIMIT 100;
 

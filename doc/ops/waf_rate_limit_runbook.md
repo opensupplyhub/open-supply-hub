@@ -61,6 +61,8 @@ After the deploy, check the IPs are in the IP set: AWS WAF → **IP sets** (regi
 
 **Emergency block** (takes effect in seconds, no deploy): add the IP in the console to the same IP set. **Also add it to the secret**, or the next Terraform apply removes it.
 
+**IPv6 exception:** `production-denylist-ipv6-ipset` and its `BlockDenylistedIPv6` rule only exist once the secret has an IPv6 entry and Terraform has applied it. Until then there is no IPv6 IP set to add to in the console, so the first IPv6 block can't be an emergency block: add the entry to the secret and re-run the Production infrastructure deploy. While waiting, the rate rules still limit the address. After that first deploy, IPv6 emergency blocks work like IPv4 ones.
+
 ## Exempt an IP from the rate rules
 
 Exempt IPs skip both rate rules, but not the denylist. Use this for a customer or partner that is being blocked (Step 6). If a whole group of users is being blocked, use the rollback at the end of this page instead.
@@ -155,7 +157,7 @@ fields @timestamp, terminatingRuleId, httpRequest.uri, httpRequest.headers
 
 The WAF logs only contain blocked requests, so clients that stay just under the limits only show up in the CloudFront logs. In Athena (eu-west-1, database `default`), run `doc/ops/waf_rate_limit/athena_waf_review.sql`:
 1. **Step 0:** copies the last 90 days of `/api/` traffic into a small Parquet table. Each full scan of the CloudFront logs costs a few cents.
-2. **Query 3:** lists the **denylist candidates**: at least 10,000 requests over at least 5 days, and either mostly 429s or 1,000+ requests a day. A 429 here can come from Django or from the WAF rule. For an IP that the rate rules also blocked, subtract its WAF blocks from step 2 to see how much Django rejected.
+2. **Query 3:** lists the **denylist candidates**: heavy clients active on several days that are either mostly rejected with 429s or send a high daily volume. The exact thresholds are internal: fill the query's `params` from "Denylist candidate criteria" in the OSDEV-3614 runbook comment in Jira; the query fails until you do. A 429 here can come from Django or from the WAF rule. For an IP that the rate rules also blocked, subtract its WAF blocks from step 2 to see how much Django rejected.
 3. **Status codes per IP** (below), to tell an API customer apart from a scraper. Mostly 200s with no website referrer means an API-token client.
 4. **Optional, queries 1 and 2:** replay both rules over the same days. Use them to check how a new limit would behave before changing it. The anonymous replay is an approximation: CloudFront logs have no `Authorization` header, so it counts website-referrer requests and misses anonymous clients without one. It can undercount; the WAF logs (step 2) are the record of who was actually blocked.
 5. **Finish with** `DROP TABLE osh_prd_api_requests_waf_review;`.
@@ -257,5 +259,7 @@ Then:
 There is no alarm on `BlockedRequests` yet ([OSDEV-3904](https://opensupplyhub.atlassian.net/browse/OSDEV-3904)), so blocked users show up as support requests. Check `BlockedRequests` per rule daily for the first week after a change (Step 1).
 
 If one customer is blocked, use the emergency un-block above. If real users get blocked more widely:
-1. In the WAF console, set the rate rule's action to **Count**. This takes effect immediately.
-2. Set `waf_rate_limit_action = "count"` in the environment's tfvars, so the next Terraform apply doesn't switch it back to Block. In Count mode the WAF logs also keep counted requests, so you can see who the rule would have blocked.
+1. In the WAF console, set the affected rate rule's action to **Count**. This takes effect immediately, for that rule only.
+2. Set `waf_rate_limit_action = "count"` in the environment's tfvars and deploy, so the next Terraform apply doesn't switch it back to Block. **This setting applies to both rate rules**: the deploy puts `ApiRateLimitPerIp` and `ApiRateLimitAnonPerIp` in Count, even if only one of them was the problem.
+
+Until step 2 is deployed, the WAF logs don't show what the rule counts: the logging filter keeps counted requests only when `waf_rate_limit_action` is `count`, and a console change doesn't update it. The rule's `CountedRequests` metric (Step 1) still shows the numbers in the meantime. After the deploy, the logs keep counted requests too, so you can see who the rule would have blocked.
