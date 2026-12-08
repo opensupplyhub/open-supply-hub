@@ -185,6 +185,42 @@ resource "aws_cloudfront_function" "homepage_uri_rewrite" {
   comment = "Routes / to Craft CMS homepage, or redirects to /map if query params are present"
 }
 
+# Framing protection for the homepage proxy behavior. That behavior cannot
+# carry the add_security_headers Lambda@Edge: CloudFront refuses a behavior
+# that pairs a CloudFront function with a Lambda@Edge function on viewer
+# events, and the homepage already needs homepage_uri_rewrite on
+# viewer-request. A response headers policy sets the same two headers as
+# configuration rather than code, so it composes with that function.
+#
+# The Lambda skips both headers when the query string carries embed=1, so an
+# embedded map can be framed. That carve-out is unreachable here:
+# homepage_uri_rewrite counts embed among the React map parameters and answers
+# any request carrying one with a 302 to /map, which the default behavior
+# serves with the Lambda still attached. The only response this behavior
+# returns from its origin is the Craft homepage, which by definition carries
+# no map parameter at all.
+#
+# Created unconditionally, like identity_record_allowlist above, because
+# CloudFront refuses to delete a policy still attached to a distribution and
+# terraform does not order the detach first. Only the association is
+# conditional; a policy attached to nothing is inert.
+resource "aws_cloudfront_response_headers_policy" "homepage_security_headers" {
+  name    = "policy${local.short}HomepageSecurityHeaders"
+  comment = "Framing protection for the Craft-served homepage"
+
+  security_headers_config {
+    frame_options {
+      frame_option = "DENY"
+      override     = true
+    }
+
+    content_security_policy {
+      content_security_policy = "frame-ancestors 'none'"
+      override                = true
+    }
+  }
+}
+
 #
 # Identity record registration is a write that goes live immediately and
 # has no moderation step behind it, unlike a production location
@@ -314,12 +350,15 @@ resource "aws_cloudfront_distribution" "cdn" {
   # Homepage proxy — serves Craft CMS at / when enable_homepage_proxy = true.
   # Path pattern "/" matches only the exact root path, not sub-paths.
   # TTL is 0 so CMS content changes are reflected immediately without a cache invalidation.
-  # Note: Lambda@Edge associations are per-behavior and are not inherited from
+  # Note: per-viewer-event handlers are per-behavior and are not inherited from
   # default_cache_behavior. redirect_to_s3_origin deliberately does NOT run for
-  # requests matched by this ordered behavior. add_security_headers, by contrast,
-  # has to be attached here explicitly: without it the homepage is the one path
-  # served with no X-Frame-Options and no Content-Security-Policy while every
-  # other path has both (OSDEV-3930).
+  # requests matched by this ordered behavior. The security headers, by
+  # contrast, have to be set here explicitly: without them the homepage is the
+  # one path served with no X-Frame-Options and no Content-Security-Policy
+  # while every other path has both (OSDEV-3930). They come from a response
+  # headers policy rather than the add_security_headers Lambda, because this
+  # behavior already runs a CloudFront function on viewer-request and
+  # CloudFront refuses to pair the two; see homepage_security_headers above.
   dynamic "ordered_cache_behavior" {
     for_each = var.enable_homepage_proxy ? [1] : []
     content {
@@ -342,17 +381,12 @@ resource "aws_cloudfront_distribution" "cdn" {
         function_arn = aws_cloudfront_function.homepage_uri_rewrite[0].arn
       }
 
-      lambda_function_association {
-        event_type   = "viewer-response"
-        lambda_arn   = aws_lambda_function.add_security_headers.qualified_arn
-        include_body = false
-      }
-
-      compress               = true
-      viewer_protocol_policy = "redirect-to-https"
-      min_ttl                = 0
-      default_ttl            = 0
-      max_ttl                = 0
+      compress                   = true
+      viewer_protocol_policy     = "redirect-to-https"
+      response_headers_policy_id = aws_cloudfront_response_headers_policy.homepage_security_headers.id
+      min_ttl                    = 0
+      default_ttl                = 0
+      max_ttl                    = 0
     }
   }
 
