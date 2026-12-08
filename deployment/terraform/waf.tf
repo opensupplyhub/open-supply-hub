@@ -64,6 +64,9 @@ locals {
   # rate-based rules (20-21) -> whitelist allows (30-31) -> default action.
   # Requests from rate-limit-exempt IPs get this label (count action, so
   # evaluation continues) and the rate-based rules below skip them.
+  # The exempt IP sets and these rules exist whenever rate limiting is on,
+  # even with an empty exemption list, so a blocked customer's IP can be
+  # added to the IP set in the console in an emergency (OSDEV-3614).
   rate_limit_exempt_label = "osh:rate-limit:exempt"
   rate_limit_exempt_rules = {
     "LabelRateLimitExemptIPv4" = {
@@ -160,7 +163,7 @@ resource "aws_wafv2_ip_set" "ipv6_denylist" {
 }
 
 resource "aws_wafv2_ip_set" "ipv4_rate_limit_exempt" {
-  count              = length(local.ipv4_rate_limit_exempt) > 0 ? 1 : 0
+  count              = var.waf_enabled && var.waf_rate_limit_enabled ? 1 : 0
   provider           = aws.us-east-1
   name               = "${lower(var.environment)}-rate-limit-exempt-ipv4-ipset"
   description        = "IPv4 addresses exempt from the API rate-based rules"
@@ -173,7 +176,7 @@ resource "aws_wafv2_ip_set" "ipv4_rate_limit_exempt" {
 }
 
 resource "aws_wafv2_ip_set" "ipv6_rate_limit_exempt" {
-  count              = length(local.ipv6_rate_limit_exempt) > 0 ? 1 : 0
+  count              = var.waf_enabled && var.waf_rate_limit_enabled ? 1 : 0
   provider           = aws.us-east-1
   name               = "${lower(var.environment)}-rate-limit-exempt-ipv6-ipset"
   description        = "IPv6 addresses exempt from the API rate-based rules"

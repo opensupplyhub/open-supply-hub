@@ -9,6 +9,8 @@ The CloudFront web ACL (`deployment/terraform/waf.tf`) has two rate-based rules 
 
 A blocked request gets `429` with `{"detail": "Request was throttled."}`. The action (`count` or `block`) is set per environment with `waf_rate_limit_action`.
 
+**Known risk: logged-in website users count as anonymous.** The website calls the API without a token, and WAF can't verify a Django session (a `sessionid` cookie check could be faked to skip the rule). So a heavy logged-in user can hit the 500-request limit and get 429s for a few minutes. In the three-week Count review this would have hit two users, for 1–3 minutes each. It was accepted in OSDEV-3614. If it starts happening often, see "Real users being blocked" in Step 6.
+
 There are two IP lists, both kept in Secrets Manager as JSON lists of CIDRs:
 - **Denylist:** IPs that are always blocked.
 - **Exemption list:** IPs the rate rules skip.
@@ -19,11 +21,12 @@ Background and decisions: [OSDEV-2138](https://opensupplyhub.atlassian.net/brows
 
 | What | Where |
 |---|---|
-| WAF rules and IP sets, CloudWatch WAF metrics, WAF logs | **us-east-1** (CloudFront scope). Log group: `aws-waf-logs-opensupplyhub-production` (365-day retention; only counted or blocked requests are logged) |
+| WAF rules and IP sets, CloudWatch WAF metrics, WAF logs | **us-east-1** (CloudFront scope). Log group: `aws-waf-logs-opensupplyhub-production` (365-day retention; only blocked requests are logged, plus counted ones while `waf_rate_limit_action` is `count`) |
 | CloudFront access logs (Athena table `osh_prd_cdn_logs`), Secrets Manager | **eu-west-1** |
 | Per-customer API usage | Django table `api_requestlog`, via the SSM tunnel to the production database (`deployment/ssm/ssm_tunnel.sh`) |
 | Denylist secret | `oshub/production/ip-denylist` |
-| Exemption secret | name set in `waf_rate_limit_exempt_ips_secret_name` (not set until the first exemption is needed) |
+| Exemption secret | name set in `waf_rate_limit_exempt_ips_secret_name`. Not set until the first exemption is needed: the secret has to be created first (see "Exempt an IP from the rate rules") |
+| Exemption IP sets | `production-rate-limit-exempt-ipv4-ipset` and `-ipv6-ipset`. They always exist while rate limiting is on, empty until the first exemption |
 | Tools | `scripts/waf_count_review_cli.sh`, `doc/ops/waf_rate_limit/athena_waf_review.sql`, `doc/ops/waf_rate_limit/requestlog_rate_analysis.sql`, `scripts/waf_rate_limit_test/waf_rate_limit_test.py` |
 
 ## Update the IP denylist
@@ -59,7 +62,26 @@ After the deploy, check the IPs are in the IP set: AWS WAF → **IP sets** (regi
 
 **Emergency block** (takes effect in seconds, no deploy): add the IP in the console to the same IP set. **Also add it to the secret**, or the next Terraform apply removes it.
 
-The exemption list works the same way with its own secret. Exempt IPs skip both rate rules but not the denylist.
+## Exempt an IP from the rate rules
+
+Exempt IPs skip both rate rules, but not the denylist. Use this for a customer or partner that is being blocked (Step 6).
+
+**Emergency un-block** (takes effect in seconds, no deploy): AWS WAF → **IP sets** (region **Global (CloudFront)**) → `production-rate-limit-exempt-ipv4-ipset` (or `-ipv6-ipset`) → add the IP. **Then make it permanent** as below, or the next Terraform apply removes it. If a whole group of users is being blocked, use the rollback at the end of this page instead.
+
+**Permanent exemption.** The exemption list lives in its own secret, which works like the denylist secret, with one difference: **it doesn't exist until the first exemption.** Terraform reads the secret named in `waf_rate_limit_exempt_ips_secret_name` when it plans. If that names a secret that doesn't exist, the plan fails, and so does the whole environment's deploy, not just WAF. So the first time:
+
+1. **Create the secret** (eu-west-1), with the IPs as a JSON list of CIDRs:
+
+   ```bash
+   aws secretsmanager create-secret --region eu-west-1 \
+     --name oshub/production/waf-rate-limit-exempt-ips \
+     --description "IPs exempt from the WAF API rate-based rules (OSDEV-3614)" \
+     --secret-string '["203.0.113.10/32"]'
+   ```
+
+2. **Then** set `waf_rate_limit_exempt_ips_secret_name = "oshub/production/waf-rate-limit-exempt-ips"` in `terraform-production.tfvars`, and deploy.
+
+After that, change the list with the same commands as the denylist (download, `jq`, check, upload, deploy), using this secret's name.
 
 ## Quarterly review (every 3 months)
 
@@ -95,6 +117,8 @@ fields httpRequest.clientIp as ip, terminatingRuleId as rule
 | limit 100
 ```
 
+Since the rate rules block, a WAF block also appears as a `429` in the CloudFront logs, just like Django's throttle. These logs are what tell the two apart: use them for the WAF share of an IP's 429s in step 3.
+
 **Blocked requests that carried an API token**, i.e. possible customers. Any result here needs a closer look. The token value is redacted in the logs, but the header name is kept.
 
 ```
@@ -118,9 +142,9 @@ fields @timestamp, terminatingRuleId, httpRequest.uri, httpRequest.headers
 
 The WAF logs only contain blocked requests, so clients that stay just under the limits only show up in the CloudFront logs. In Athena (eu-west-1, database `default`), run `doc/ops/waf_rate_limit/athena_waf_review.sql`:
 1. **Step 0:** copies the last 90 days of `/api/` traffic into a small Parquet table. Each full scan of the CloudFront logs costs a few cents.
-2. **Query 3:** lists the **denylist candidates**: at least 10,000 requests over at least 5 days, and either mostly Django 429s or 1,000+ requests a day.
+2. **Query 3:** lists the **denylist candidates**: at least 10,000 requests over at least 5 days, and either mostly 429s or 1,000+ requests a day. A 429 here can come from Django or from the WAF rule. For an IP that the rate rules also blocked, subtract its WAF blocks from step 2 to see how much Django rejected.
 3. **Status codes per IP** (below), to tell an API customer apart from a scraper. Mostly 200s with no website referrer means an API-token client.
-4. **Optional, queries 1 and 2:** replay both rules over the same days. Use them to check how a new limit would behave before changing it.
+4. **Optional, queries 1 and 2:** replay both rules over the same days. Use them to check how a new limit would behave before changing it. The anonymous replay is an approximation: CloudFront logs have no `Authorization` header, so it counts website-referrer requests and misses anonymous clients without one. It can undercount; the WAF logs (step 2) are the record of who was actually blocked.
 5. **Finish with** `DROP TABLE osh_prd_api_requests_waf_review;`.
 
 ```sql
@@ -187,7 +211,7 @@ Then decide, entry by entry:
 
 ### Step 5: Customer check (production database, read-only)
 
-Run query 1 of `doc/ops/waf_rate_limit/requestlog_rate_analysis.sql` (last 90 days). It gives each token customer's peak requests per 5 minutes next to their Django limits. If a customer comes near `waf_api_rate_limit_per_ip`, find its IPs and add them to the exemption secret before it gets blocked.
+Run query 1 of `doc/ops/waf_rate_limit/requestlog_rate_analysis.sql` (last 90 days). It gives each token customer's peak requests per 5 minutes next to their Django limits. If a customer comes near `waf_api_rate_limit_per_ip`, find its IPs and exempt them before it gets blocked (see "Exempt an IP from the rate rules").
 
 ### Step 6: Classify, decide, apply
 
@@ -195,11 +219,11 @@ Look up who owns each IP with `whois <ip>` (for RIPE addresses: `whois -h whois.
 
 | Pattern | Action |
 |---|---|
-| Automation that keeps coming back or stays under the limits: cloud/hosting IP, scripted or headless user agent, many user agents, high % Django 429s | **Denylist** |
+| Automation that keeps coming back or stays under the limits: cloud/hosting IP, scripted or headless user agent, many user agents, high % 429s | **Denylist** |
 | One-off bursts | Leave to the rate rules |
 | Declared crawler that follows robots.txt (e.g. `ShapBot`) | `Crawl-delay` or `Disallow` in `src/react/public/robots.txt` |
-| Customer or partner being blocked | **Exemption secret**, or raise the limit |
-| Real users being blocked | Revisit the rule conditions in `waf.tf` |
+| Customer or partner being blocked | **Exemption** (see "Exempt an IP from the rate rules"), or raise the limit |
+| Real users being blocked (e.g. logged-in website users, see "Known risk" above) | Revisit the rule conditions in `waf.tf`, or raise `waf_api_anon_rate_limit_per_ip` |
 
 Then:
 1. Apply the secret changes and re-run the Production infrastructure deploy.
@@ -211,10 +235,12 @@ Then:
 
 ## Testing a rule
 
-`scripts/waf_rate_limit_test/waf_rate_limit_test.py` sends a chosen number of requests to one URL and separates WAF 429s from Django 429s. Use a non-production environment, ideally Development with a temporarily low limit.
+`scripts/waf_rate_limit_test/waf_rate_limit_test.py` sends a chosen number of requests to one URL and separates WAF 429s from Django 429s. Use a non-production environment, ideally Development with a temporarily low limit. Production, Staging and Rba need `--allow-protected-host`; `--yes` only skips the confirmation prompt. On Staging the rules block, so your IP gets 429s for a few minutes after the test.
 
 ## Rollback
 
-If real users get blocked:
+There is no alarm on `BlockedRequests` yet ([OSDEV-3904](https://opensupplyhub.atlassian.net/browse/OSDEV-3904)), so blocked users show up as support requests. Check `BlockedRequests` per rule daily for the first week after a change (Step 1).
+
+If one customer is blocked, use the emergency un-block above. If real users get blocked more widely:
 1. In the WAF console, set the rate rule's action to **Count**. This takes effect immediately.
-2. Set `waf_rate_limit_action = "count"` in the environment's tfvars, so the next Terraform apply doesn't switch it back to Block.
+2. Set `waf_rate_limit_action = "count"` in the environment's tfvars, so the next Terraform apply doesn't switch it back to Block. In Count mode the WAF logs also keep counted requests, so you can see who the rule would have blocked.

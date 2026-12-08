@@ -1,10 +1,14 @@
 #
 # OSDEV-3614: AWS WAF logging for the web ACL in waf.tf.
 #
-# Only requests that a rule COUNTED or BLOCKED are kept (logging_filter below),
-# so the volume stays small: today that is the API rate-based rules while they
-# run in Count mode, plus denylist blocks. Once the rate rules move to Block,
-# their blocks are logged too, which answers "why was this client blocked?".
+# Only requests that a rule BLOCKED are kept (logging_filter below): the
+# denylist and the API rate-based rules in Block mode. That answers "why was
+# this client blocked?" and keeps the volume small.
+# Requests a rule COUNTED are kept only while waf_rate_limit_action is
+# "count", to see what the rate rules would block. The condition can't tell
+# rules apart, so it also keeps every request from a rate-limit-exempt IP
+# (the exempt label rules use the count action on all paths); that's why it
+# is off in Block mode.
 #
 # Constraints:
 #   * A CloudFront-scoped web ACL can only log to a CloudWatch Logs log group
@@ -118,9 +122,12 @@ resource "aws_wafv2_web_acl_logging_configuration" "web_acl" {
       behavior    = "KEEP"
       requirement = "MEETS_ANY"
 
-      condition {
-        action_condition {
-          action = "COUNT"
+      dynamic "condition" {
+        for_each = var.waf_rate_limit_action == "count" ? [1] : []
+        content {
+          action_condition {
+            action = "COUNT"
+          }
         }
       }
 

@@ -11,9 +11,18 @@
 --   ApiRateLimitAnonPerIp  /api/ requests without token  limit   500 / 5 min
 --
 -- CloudFront logs don't include the Authorization header, so the anonymous
--- rule is approximated with requests that carry the website referrer.
--- Query 1 compares the replay with CloudWatch Blocked/CountedRequests
--- per day, so we know how close it is.
+-- rule is approximated with requests that carry the website referrer. That
+-- misses anonymous clients that send no website referrer (e.g. scripts
+-- calling the API directly), so the anonymous replay can undercount. For
+-- who was actually blocked, use the WAF logs (runbook, Step 2); the replay
+-- is for trying out a limit before changing it.
+--
+-- 429s: since the rate rules block (OSDEV-3614), a 429 in the CloudFront
+-- logs is either Django's throttle or a WAF block. No field here is
+-- confirmed to tell them apart (result_type might; check it against the
+-- WAF logs before relying on it), so the *_429 columns count both. The WAF
+-- logs give the WAF-blocked count per IP (runbook, Step 2); subtract it to
+-- get Django's share.
 --
 -- Table: osh_prd_cdn_logs (osh_<env>_cdn_logs for other environments).
 -- Each full scan of the CDN logs costs a few cents; step 0 runs it once.
@@ -60,7 +69,9 @@ WHERE "date" >= current_date - INTERVAL '90' DAY
 -- 1. Daily requests each rule would have blocked (replay).
 --    Compare with CloudWatch BlockedRequests (CountedRequests in Count
 --    mode) per rule per day (scripts/waf_count_review_cli.sh).
---    Close numbers = the replay is trustworthy for the per-IP list below.
+--    For the all-requests rule they should be close. The anonymous replay
+--    can be lower than WAF (see the header), so a close match only means
+--    the approximation held for that period.
 -- ---------------------------------------------------------------------
 WITH params AS (
     SELECT 2000 AS all_limit, 500 AS anon_limit
@@ -104,7 +115,8 @@ ORDER BY 1, 2;
 --    How to read it:
 --      pct_web_app ~100      browser / website path (or a script faking it)
 --      pct_web_app ~0        API client (token or scripted)
---      pct_django_429 high   Django was already rejecting it
+--      pct_429 high          Django (or, since OSDEV-3614, the WAF rule)
+--                            was already rejecting it; see the header
 --      many sample UAs, bare "Mozilla/5.0", curl, python, Headless...
 --                            automation
 --    Look up the owner of unclear IPs (whois / ASN): cloud provider
@@ -157,7 +169,7 @@ profile AS (
            round(100.0 * count_if(is_web_app) / count(*), 1)       AS pct_web_app,
            round(100.0 * count_if(result_type IN ('Hit', 'RefreshHit')) / count(*), 1)
                                                                    AS pct_cache_hit,
-           round(100.0 * count_if(status = 429) / count(*), 1)     AS pct_django_429,
+           round(100.0 * count_if(status = 429) / count(*), 1)     AS pct_429,
            count(DISTINCT user_agent)                              AS distinct_user_agents,
            arbitrary(coalesce(try(url_decode(user_agent)), user_agent)) AS sample_user_agent,
            approx_most_frequent(3, regexp_extract(uri, '^/api/(v1/)?[^/]+'), 1000)
@@ -178,7 +190,7 @@ SELECT o.request_ip,
        p.active_days,
        p.pct_web_app,
        p.pct_cache_hit,
-       p.pct_django_429,
+       p.pct_429,
        p.distinct_user_agents,
        p.sample_user_agent,
        p.top_endpoints
@@ -193,7 +205,8 @@ ORDER BY greatest(o.blocked_by_all_rule, o.blocked_by_anon_rule) DESC;
 --    Starting criteria (tune as needed):
 --      * at least 10,000 /api/ requests in the period, AND
 --      * active on at least 5 days, AND
---      * either >= 50% of its requests already rejected by Django (429)
+--      * either >= 50% of its requests already rejected with 429 (Django
+--        or WAF; see the header)
 --        or an average of >= 1,000 requests per active day
 --    These still need a human decision before going on the denylist.
 -- ---------------------------------------------------------------------
@@ -201,7 +214,7 @@ SELECT request_ip,
        count(*)                                                AS total_requests,
        count(DISTINCT date(ts))                                AS active_days,
        round(1.0 * count(*) / count(DISTINCT date(ts)))        AS avg_per_active_day,
-       round(100.0 * count_if(status = 429) / count(*), 1)     AS pct_django_429,
+       round(100.0 * count_if(status = 429) / count(*), 1)     AS pct_429,
        round(100.0 * count_if(is_web_app) / count(*), 1)       AS pct_web_app,
        count(DISTINCT user_agent)                              AS distinct_user_agents,
        arbitrary(coalesce(try(url_decode(user_agent)), user_agent))                       AS sample_user_agent,
@@ -224,7 +237,7 @@ LIMIT 100;
 -- 4a. Requests per minute, busiest first
 SELECT date_trunc('minute', ts) AS minute_utc,
        count(*)                 AS requests,
-       count_if(status = 429)   AS django_429s,
+       count_if(status = 429)   AS status_429,
        count_if(is_web_app)     AS web_app_requests
 FROM osh_prd_api_requests_waf_review
 WHERE request_ip = '203.0.113.10'
@@ -238,7 +251,7 @@ SELECT method,
            regexp_replace(uri, '/[A-Z]{2}[0-9]{7}[A-Z0-9]{6}(/|$)', '/{os_id}$1'),
            '/[0-9]+(/|$)', '/{id}$1')                                  AS endpoint,
        count(*)                                                       AS requests,
-       count_if(status = 429)                                         AS django_429s
+       count_if(status = 429)                                         AS status_429
 FROM osh_prd_api_requests_waf_review
 WHERE request_ip = '203.0.113.10'
 GROUP BY 1, 2

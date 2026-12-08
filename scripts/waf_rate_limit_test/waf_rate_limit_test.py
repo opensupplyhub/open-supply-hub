@@ -10,12 +10,16 @@ staging.opensupplyhub.org, rba.opensupplyhub.org, opensupplyhub.org (production)
 
 Examples
 --------
-  # 700 anonymous requests to staging, 10 at a time (anon rule, limit 500/5 min)
-  python scripts/waf_rate_limit_test/waf_rate_limit_test.py --url https://staging.opensupplyhub.org/api/countries/ --count 700
+  # 700 anonymous requests to staging, 10 at a time (anon rule, limit 500/5 min).
+  # Staging is a protected host: the rules block there, so this IP gets 429s
+  # for a few minutes afterwards.
+  python scripts/waf_rate_limit_test/waf_rate_limit_test.py \
+      --url https://staging.opensupplyhub.org/api/countries/ --count 700 --allow-protected-host
 
   # Same, but as an API token user (only the 2,000/5 min rule applies)
   OSH_API_TOKEN=xxxx python scripts/waf_rate_limit_test/waf_rate_limit_test.py \
-      --url https://staging.opensupplyhub.org/api/countries/ --count 2500 --token-env OSH_API_TOKEN
+      --url https://staging.opensupplyhub.org/api/countries/ --count 2500 \
+      --token-env OSH_API_TOKEN --allow-protected-host
 
   # Limit the request rate to 20 per second
   python scripts/waf_rate_limit_test/waf_rate_limit_test.py --url https://test.os-hub.net/api/countries/ --count 600 --rps 20
@@ -49,8 +53,15 @@ from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 WAF_BODY = {"detail": "Request was throttled."}
-# Environments real users and partners depend on; require --yes for these.
-PRODUCTION_HOSTS = {"opensupplyhub.org", "www.opensupplyhub.org", "rba.opensupplyhub.org"}
+# Environments real users or partners depend on, or where the rate rules
+# block (Production and Staging). These need --allow-protected-host, and
+# --yes doesn't skip that check.
+PROTECTED_HOSTS = {
+    "opensupplyhub.org",
+    "www.opensupplyhub.org",
+    "rba.opensupplyhub.org",
+    "staging.opensupplyhub.org",
+}
 
 
 def parse_args():
@@ -78,8 +89,11 @@ def parse_args():
         "--report-every", type=float, default=5, help="Seconds between progress lines"
     )
     p.add_argument(
-        "--yes", action="store_true", help="Don't ask for confirmation (needed for production)"
+        "--allow-protected-host",
+        action="store_true",
+        help="Required to target a protected host (Production, Staging, Rba)",
     )
+    p.add_argument("--yes", action="store_true", help="Don't ask for confirmation")
     return p.parse_args()
 
 
@@ -150,8 +164,11 @@ def confirm(args):
     print(f"Target: {args.method} {args.url}")
     print(f"Requests: {args.count}, concurrency: {args.concurrency}, "
           f"rps limit: {args.rps or 'none'}")
-    if host in PRODUCTION_HOSTS and not args.yes:
-        sys.exit(f"{host} is a production environment. Re-run with --yes if you really mean it.")
+    if host in PROTECTED_HOSTS and not args.allow_protected_host:
+        sys.exit(
+            f"{host} is a protected environment (real users or partners, or the rate "
+            "rules block there). Re-run with --allow-protected-host if you really mean it."
+        )
     if not args.yes:
         if input("Continue? [y/N] ").strip().lower() != "y":
             sys.exit("Cancelled.")

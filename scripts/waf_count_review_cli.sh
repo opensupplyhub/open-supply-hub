@@ -39,6 +39,10 @@ aws wafv2 get-web-acl --scope CLOUDFRONT --region "$REGION" \
   --query 'WebACL.Rules[].[Priority, Name, keys(Action || OverrideAction)[0]]' \
   --output table
 
+# Rule names in the web ACL, to skip per-rule calls for rules that don't exist.
+ACL_RULE_NAMES="$(aws wafv2 get-web-acl --scope CLOUDFRONT --region "$REGION" \
+  --name "$ACL_NAME" --id "$ACL_ID" --query 'WebACL.Rules[].Name' --output text | tr '\t' '\n')"
+
 # CloudWatch's WebACL dimension is the web ACL's metric name
 # (VisibilityConfig.MetricName, "<Environment>-web-acl-metrics" in waf.tf),
 # not its name; the Rule dimension is each rule's metric name, which waf.tf
@@ -87,9 +91,15 @@ for rule in "${RULES[@]}"; do
   done
 
   echo "== ${rule}: IPs over the limit right now"
-  aws wafv2 get-rate-based-statement-managed-keys --scope CLOUDFRONT --region "$REGION" \
-    --web-acl-name "$ACL_NAME" --web-acl-id "$ACL_ID" --rule-name "$rule" \
-    --query '[ManagedKeysIPV4.Addresses, ManagedKeysIPV6.Addresses]' --output json
+  # The rate rules don't exist where rate limiting is off (e.g. Rba), and
+  # this call fails for a missing rule, so check first instead of aborting.
+  if printf '%s\n' "$ACL_RULE_NAMES" | grep -qxF "$rule"; then
+    aws wafv2 get-rate-based-statement-managed-keys --scope CLOUDFRONT --region "$REGION" \
+      --web-acl-name "$ACL_NAME" --web-acl-id "$ACL_ID" --rule-name "$rule" \
+      --query '[ManagedKeysIPV4.Addresses, ManagedKeysIPV6.Addresses]' --output json
+  else
+    echo "   ${rule} is not in ${ACL_NAME} (rate limiting off in this environment?)"
+  fi
 done
 
 for rule in "${DENYLIST_RULES[@]}"; do
