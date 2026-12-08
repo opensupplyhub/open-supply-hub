@@ -101,9 +101,9 @@ export const CODE_LABELS = Object.freeze({
     filler_text: 'placeholder text removed',
     encoding: 'encoding fixed',
     country_code: 'country converted to its two-letter code',
-    separators: 'separators standardised',
+    separators: 'separators standardized',
     workers_format: 'worker count formatted as a number',
-    casing: 'capitalisation fixed',
+    casing: 'capitalization fixed',
     country_in_address: 'country name removed from the end',
     name_in_address: 'facility name removed from the address',
     business_name_in_address: 'other business name removed from the address',
@@ -111,7 +111,7 @@ export const CODE_LABELS = Object.freeze({
     empty: 'blank row',
     pii: 'contains personal information',
     missing_country: 'country is missing',
-    unknown_country: 'country not recognised',
+    unknown_country: 'country not recognized',
     missing_name: 'facility name is missing',
     missing_address: 'address is missing',
     too_long: 'value is too long',
@@ -227,7 +227,7 @@ const GUIDE = {
         why:
             "We place every facility on the map from its street address. A PO Box points to a post office, not the facility, so it can't be mapped or matched with other records of the same facility.",
         fix: [
-            'Replace the PO Box with the street address of the facility: street number (or cross streets, neighbourhood or industrial zone), town or city, state or province, and postal code if there is one.',
+            'Replace the PO Box with the street address of the facility: street number (or cross streets, neighborhood or industrial zone), town or city, state or province, and postal code if there is one.',
             'If you only have a PO Box, remove the row rather than publish a location that cannot be mapped.',
         ],
     },
@@ -237,7 +237,7 @@ const GUIDE = {
             'The address field contains too few details to locate the facility.',
         why: GEOCODE_WHY,
         fix: [
-            'Make sure the address has a street number (or cross streets, neighbourhood or industrial zone) if available, town or city, state or province, and postal code where applicable.',
+            'Make sure the address has a street number (or cross streets, neighborhood or industrial zone) if available, town or city, state or province, and postal code where applicable.',
         ],
     },
     address_too_many: {
@@ -278,7 +278,7 @@ const GUIDE = {
         ],
     },
     unknown_country: {
-        title: 'Country not recognised',
+        title: 'Country not recognized',
         problem: 'We could not match this value to a country.',
         why:
             'The country decides which map region the facility is searched and matched in, so every row needs one we can read.',
@@ -423,7 +423,7 @@ const GUIDE = {
         ],
     },
     separators: {
-        title: 'Separators standardised',
+        title: 'Separators standardized',
         problem:
             'Several values in one cell were separated by something other than a vertical bar or a comma.',
         why:
@@ -484,10 +484,10 @@ const GUIDE = {
         fix: ['Nothing to do; the spaces have been trimmed for you.'],
     },
     casing: {
-        title: 'Capitalisation fixed',
+        title: 'Capitalization fixed',
         problem: 'The name was in all capitals.',
         why:
-            'Names in all capitals are harder to read. Consistent capitalisation makes facility profiles easier to read and search for everyone using OS Hub.',
+            'Names in all capitals are harder to read. Consistent capitalization makes facility profiles easier to read and search for everyone using OS Hub.',
         fix: [
             'Nothing to do; the name has been recased for you. Keep the original if the company writes it in capitals.',
         ],
@@ -1799,7 +1799,7 @@ const CHIP_LABELS = Object.freeze({
     address_po_box: () => 'Address is a PO Box',
     pii: field => `Personal information in ${fieldLabel(field).toLowerCase()}`,
     whitespace: field => `Extra spaces in ${fieldLabel(field).toLowerCase()}`,
-    casing: field => `${fieldLabel(field)} capitalisation`,
+    casing: field => `${fieldLabel(field)} capitalization`,
     country_in_address: () => 'Country repeated in address',
 });
 

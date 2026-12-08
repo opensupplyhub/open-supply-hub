@@ -4,7 +4,7 @@
  * client-side organization-name consistency check.
  *
  * Below-threshold is ALWAYS advisory amber, never red — "needs your
- * judgement", not "mismatch". The organization row never renders as a
+ * judgment", not "mismatch". The organization row never renders as a
  * mismatch on string logic alone.
  */
 
@@ -85,7 +85,7 @@ export const orgNamesConsistent = (profileName, statedName) => {
 /*
  * The organization row combines the affiliation score with the name
  * check: either passing reads "Looks consistent"; neither passing
- * degrades to "needs your judgement" with the provenance caveat.
+ * degrades to "needs your judgment" with the provenance caveat.
  */
 export const organizationRowStatus = (review, profileName, statedName) => {
     const affiliation = scoreChip(review, 'affiliation');
@@ -102,7 +102,7 @@ export const organizationRowStatus = (review, profileName, statedName) => {
     }
     return {
         status: CHIP_STATUS.CHECK,
-        text: '⚠ Needs your judgement',
+        text: '⚠ Needs your judgment',
         reasoning:
             'The stated organization name does not contain (or appear ' +
             'in) the profile name — rebrands and parent companies look ' +
