@@ -39,6 +39,10 @@ docker compose exec react yarn test --watchAll=false
 docker compose exec django python manage.py test
 ```
 
+## Code review
+
+- To review a pull request or your own diff before opening one, use the [oshub-code-review](.agent/skills/oshub-code-review/SKILL.md) skill (`/oshub-review` in Claude Code). It checks the diff against the pitfalls the team has actually hit in reviews and bug tickets and against SOC 2 controls, also runs Claude Code's built-in `/code-review` and merges its findings, and flags pull requests over 2,000 hand-written lines. When a review or a bug turns up a new class of problem, add it to that skill.
+
 ## Data moderation
 
 - To get a first pass at tagging a ContriBot ~PROCESSED sheet, use the [list-review](.agent/skills/list-review/SKILL.md) skill. It proposes taxonomy tags against the team's moderation bar and produces the tagged rows, the summary and the draft email in one go. Every tag is a **suggestion the moderator reviews and can overrule**; it never sends email and never changes list state.
@@ -73,6 +77,8 @@ Do not invent, drop, or reorder sections. Leave a section as `N/A` only when it 
 `pull_request_template.md` is the single source of truth: if it changes, follow the file rather than the summary above.
 
 IMPORTANT: Before creating a PR, always check whether `doc/release/RELEASE-NOTES.md` has been updated on the current branch. If it has not been updated, prompt the user to update it before opening the PR.
+
+IMPORTANT: Before creating a PR, check whether the [oshub-code-review](.agent/skills/oshub-code-review/SKILL.md) skill has run in this chat since the last code change. If it hasn't, tell the user, run it, show the findings in the chat, and ask whether to fix them first. If they open the PR with findings still open, post them to the PR as inline review comments right after `gh pr create`, except security and SOC 2 findings, which go only on the PR's AI Prompt Log page in Confluence. The skill's "Before and after opening a pull request" section has the steps.
 
 IMPORTANT: When the user asks to add, update, or write a release notes entry, always use the [release-notes](.agent/skills/release-notes/SKILL.md) skill.
 
