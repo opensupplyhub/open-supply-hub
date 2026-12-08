@@ -200,7 +200,7 @@ resource "aws_cloudfront_function" "homepage_uri_rewrite" {
 # returns from its origin is the Craft homepage, which by definition carries
 # no map parameter at all.
 #
-# Created unconditionally, like identity_record_allowlist above, because
+# Created unconditionally, like identity_record_allowlist below, because
 # CloudFront refuses to delete a policy still attached to a distribution and
 # terraform does not order the detach first. Only the association is
 # conditional; a policy attached to nothing is inert.
