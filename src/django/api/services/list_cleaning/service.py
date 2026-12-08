@@ -977,7 +977,7 @@ def _check_decision(suggestion, decision, value):
             get_country_code(value)
         except ValueError:
             raise DecisionError(
-                f'{value!r} is not a country we recognise; type the ISO '
+                f'{value!r} is not a country we recognize; type the ISO '
                 'country name or its two-letter code.')
 
 
