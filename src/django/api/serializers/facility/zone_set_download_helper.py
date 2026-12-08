@@ -23,13 +23,13 @@ location page always agree.
 
 Cost: one query per zone set per page (a correlated `ST_Covers`
 subquery over the page's rows, answered from the zones' spatial
-index) plus one to load the matched zones, instead of one per row per
-set. Measured on a production-sized database at about 1.5 ms per row
+index, returning each covering zone's value), instead of one per row
+per set. Measured on a production-sized database at about 1.5 ms per row
 for the two production sets together. `get_entries` falls back to
 loading a single facility so a caller that skips `prefetch` (one row
 at a time) is still correct, just slower.
 '''
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Set
+from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from django.db.models import OuterRef, Subquery
 
@@ -92,6 +92,12 @@ class ZoneSetDownloadHelper:
         serializer across every batch of the whole table and never
         revisits a facility, so it clears the cache between batches
         rather than carrying every row of the table in memory.
+
+        The providers (which sets are active, their filters, who holds
+        the field) are kept on purpose: an export's header row is fixed
+        when it starts, and one file should reflect one configuration
+        rather than switch halfway through if a set is changed while
+        the export runs.
         '''
         self.__entries_by_facility.clear()
 
@@ -135,42 +141,34 @@ class ZoneSetDownloadHelper:
         provider: ZoneSetProvider,
     ) -> None:
         '''
-        Resolve one zone set for the facilities: the covering zone of
-        each row (lowest `feature_index`, as `ZoneSet.resolve_zone`),
-        restricted by the set's location filters, then one load of
-        the matched zones without their geometry.
+        Resolve one zone set for the facilities in one statement: the
+        value of the covering zone of each row (lowest `feature_index`,
+        as `ZoneSet.resolve_zone`), restricted by the set's location
+        filters. Selecting the value rather than the zone id keeps the
+        lookup and the value in one read, so a zone-set re-upload
+        committing in between cannot leave a row with a zone that no
+        longer exists.
         '''
         zone_set = provider.zone_set
-        covering_zone_id = Subquery(
+        covering_zone_value = Subquery(
             Zone.objects.filter(
                 zone_set_id=zone_set.id,
                 geom__covers=OuterRef('location'),
             )
             .order_by('feature_index', 'piece_index')
-            .values('id')[:1]
+            .values('value')[:1]
         )
         queryset = FacilityIndex.objects.filter(id__in=facility_ids)
         filters_q = zone_set.filters_condition()
         if filters_q is not None:
             queryset = queryset.filter(filters_q)
-        matches = [
-            (facility_id, zone_id)
-            for facility_id, zone_id in queryset.annotate(
-                covering_zone_id=covering_zone_id,
-            ).values_list('id', 'covering_zone_id')
-            if zone_id is not None
-        ]
-        if not matches:
-            return
-
-        zone_ids: Set[int] = {zone_id for _, zone_id in matches}
-        zones = Zone.objects.filter(id__in=zone_ids).defer('geom').in_bulk()
         field_name = provider.field_name
-        for facility_id, zone_id in matches:
-            zone = zones.get(zone_id)
-            if zone is None:
+        for facility_id, zone_value in queryset.annotate(
+            covering_zone_value=covering_zone_value,
+        ).values_list('id', 'covering_zone_value'):
+            if zone_value is None:
                 continue
-            value = provider.zone_value(zone)
+            value = provider.zone_value(Zone(value=zone_value))
             # A zone whose feature carried no usable value serves
             # nothing on the page; served here, the schema defaults
             # (a maps link, a footnote) would fill a row with no data.

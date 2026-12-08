@@ -315,17 +315,18 @@ class ZoneSetDownloadTest(TestCase):
     def _zone_queries(self, queries):
         return [q['sql'] for q in queries if 'api_zone' in q['sql']]
 
-    def test_a_page_resolves_each_zone_set_in_two_queries(self):
-        """Prefetched, a page costs one covering-zone query and one
-        zone load per set, however many rows it has; the rows then
-        make no zone query at all."""
+    def test_a_page_resolves_each_zone_set_in_one_query(self):
+        """Prefetched, a page costs the zone-set lookup plus one
+        covering-zone query per set (which returns the values too),
+        however many rows it has; the rows then make no zone query at
+        all."""
         serializer = self._serializer()
         page = [self.inside_west, self.inside_east, self.outside]
 
         with CaptureQueriesContext(connection) as queries:
             serializer.prefetch_zone_values(page)
         zone_queries = self._zone_queries(queries)
-        self.assertEqual(len(zone_queries), 3, zone_queries)
+        self.assertEqual(len(zone_queries), 2, zone_queries)
         self.assertEqual(
             len([q for q in zone_queries if 'ST_Covers' in q]), 1,
             zone_queries,
