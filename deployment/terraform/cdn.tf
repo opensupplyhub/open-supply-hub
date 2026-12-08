@@ -185,6 +185,26 @@ resource "aws_cloudfront_function" "homepage_uri_rewrite" {
   comment = "Routes / to Craft CMS homepage, or redirects to /map if query params are present"
 }
 
+# Framing protection for the homepage proxy behavior. That behavior cannot
+# carry the add_security_headers Lambda@Edge: CloudFront allows one edge
+# function per event type per cache behavior and refuses a behavior that
+# pairs a CloudFront function with a Lambda@Edge function on viewer events,
+# and the homepage already needs homepage_uri_rewrite on viewer-request
+# (OSDEV-3930). Two CloudFront functions on different event types are
+# allowed, so the same two headers are set by a function here.
+#
+# Counted the same way as homepage_uri_rewrite, its sibling on this
+# behavior, so the two share a lifecycle: both exist exactly when the
+# behavior that references them does.
+resource "aws_cloudfront_function" "homepage_security_headers" {
+  count   = var.enable_homepage_proxy ? 1 : 0
+  name    = "func${local.short}HomepageSecurityHeaders"
+  code    = file("${path.module}/cloudfront-functions/homepage_security_headers.js")
+  runtime = "cloudfront-js-1.0"
+  publish = true
+  comment = "Sets X-Frame-Options and Content-Security-Policy on the Craft-served homepage"
+}
+
 #
 # Identity record registration is a write that goes live immediately and
 # has no moderation step behind it, unlike a production location
@@ -314,12 +334,16 @@ resource "aws_cloudfront_distribution" "cdn" {
   # Homepage proxy — serves Craft CMS at / when enable_homepage_proxy = true.
   # Path pattern "/" matches only the exact root path, not sub-paths.
   # TTL is 0 so CMS content changes are reflected immediately without a cache invalidation.
-  # Note: Lambda@Edge associations are per-behavior and are not inherited from
-  # default_cache_behavior. redirect_to_s3_origin deliberately does NOT run for
-  # requests matched by this ordered behavior. add_security_headers, by contrast,
-  # has to be attached here explicitly: without it the homepage is the one path
-  # served with no X-Frame-Options and no Content-Security-Policy while every
-  # other path has both (OSDEV-3930).
+  # Note: edge function associations are per-behavior and are not inherited
+  # from default_cache_behavior. redirect_to_s3_origin deliberately does NOT
+  # run for requests matched by this ordered behavior. The security headers,
+  # by contrast, have to be set here explicitly: without them the homepage is
+  # the one path served with no X-Frame-Options and no Content-Security-Policy
+  # while every other path has both (OSDEV-3930). They come from a CloudFront
+  # function rather than the add_security_headers Lambda, because this
+  # behavior already runs a CloudFront function on viewer-request and
+  # CloudFront refuses to pair a function with a Lambda@Edge on viewer events;
+  # see homepage_security_headers above.
   dynamic "ordered_cache_behavior" {
     for_each = var.enable_homepage_proxy ? [1] : []
     content {
@@ -342,10 +366,9 @@ resource "aws_cloudfront_distribution" "cdn" {
         function_arn = aws_cloudfront_function.homepage_uri_rewrite[0].arn
       }
 
-      lambda_function_association {
+      function_association {
         event_type   = "viewer-response"
-        lambda_arn   = aws_lambda_function.add_security_headers.qualified_arn
-        include_body = false
+        function_arn = aws_cloudfront_function.homepage_security_headers[0].arn
       }
 
       compress               = true
