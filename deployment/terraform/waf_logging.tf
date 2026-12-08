@@ -7,8 +7,13 @@
 # Requests a rule COUNTED are kept only while waf_rate_limit_action is
 # "count", to see what the rate rules would block. The condition can't tell
 # rules apart, so it also keeps every request from a rate-limit-exempt IP
-# (the exempt label rules use the count action on all paths); that's why it
-# is off in Block mode.
+# (the exempt label rules use the count action on all paths) and every /api/
+# request with a session cookie (LabelSessionCookie); that's why it is off in
+# Block mode.
+#
+# Blocked records carry the labels the request picked up, so
+# "osh:session:present" in a rate-rule block means the request looked like
+# a logged-in website user, even though the Cookie value is redacted.
 #
 # Constraints:
 #   * A CloudFront-scoped web ACL can only log to a CloudWatch Logs log group

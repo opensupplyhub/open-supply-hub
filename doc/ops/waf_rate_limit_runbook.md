@@ -9,11 +9,11 @@ The CloudFront web ACL (`deployment/terraform/waf.tf`) has two rate-based rules 
 
 A blocked request gets `429` with `{"detail": "Request was throttled."}`. The action (`count` or `block`) is set per environment with `waf_rate_limit_action`.
 
-**Known risk: logged-in website users count as anonymous.** The website calls the API without a token, and WAF can't verify a Django session (a `sessionid` cookie check could be faked to skip the rule). So a heavy logged-in user can hit the 500-request limit and get 429s for a few minutes. In the three-week Count review this would have hit two users, for 1–3 minutes each. It was accepted in OSDEV-3614. If it starts happening often, see "Real users being blocked" in Step 6.
+**Known risk: logged-in website users count as anonymous.** The website calls the API without a token, and WAF can't verify a Django session (a `sessionid` cookie check could be faked to skip the rule). So a heavy logged-in user can hit the 500-request limit and get 429s for a few minutes. In the three-week Count review this would have hit two users, for 1–3 minutes each. It was accepted in OSDEV-3614. To see how often it happens, the `LabelSessionCookie` rule labels `/api/` requests whose cookie contains `sessionid=` with `osh:session:present`. The label only shows up in the logs; it never changes what gets blocked, so faking it gains nothing. Step 2 has the query. If it starts happening often, see "Real users being blocked" in Step 6.
 
-There are two IP lists, both kept in Secrets Manager as JSON lists of CIDRs:
-- **Denylist:** IPs that are always blocked.
-- **Exemption list:** IPs the rate rules skip.
+There are two IP lists, managed differently:
+- **Denylist:** IPs that are always blocked. Kept in a Secrets Manager secret (JSON list of CIDRs); Terraform builds the WAF IP set from it.
+- **Exemption list:** IPs the rate rules skip. Kept directly in the WAF IP sets, edited in the console or with the AWS CLI. Terraform creates them empty and never changes their addresses afterwards.
 
 Background and decisions: [OSDEV-2138](https://opensupplyhub.atlassian.net/browse/OSDEV-2138) (rules) and [OSDEV-3614](https://opensupplyhub.atlassian.net/browse/OSDEV-3614) (Count-mode review, switch to Block).
 
@@ -25,8 +25,7 @@ Background and decisions: [OSDEV-2138](https://opensupplyhub.atlassian.net/brows
 | CloudFront access logs (Athena table `osh_prd_cdn_logs`), Secrets Manager | **eu-west-1** |
 | Per-customer API usage | Django table `api_requestlog`, via the SSM tunnel to the production database (`deployment/ssm/ssm_tunnel.sh`) |
 | Denylist secret | `oshub/production/ip-denylist` |
-| Exemption secret | name set in `waf_rate_limit_exempt_ips_secret_name`. Not set until the first exemption is needed: the secret has to be created first (see "Exempt an IP from the rate rules") |
-| Exemption IP sets | `production-rate-limit-exempt-ipv4-ipset` and `-ipv6-ipset`. They always exist while rate limiting is on, empty until the first exemption |
+| Exemption list | WAF IP sets `production-rate-limit-exempt-ipv4-ipset` and `-ipv6-ipset` (us-east-1, **Global (CloudFront)**). They exist while rate limiting is on; Terraform ignores their addresses. Why each IP is there: the Jira ticket that added it |
 | Tools | `scripts/waf_count_review_cli.sh`, `doc/ops/waf_rate_limit/athena_waf_review.sql`, `doc/ops/waf_rate_limit/requestlog_rate_analysis.sql`, `scripts/waf_rate_limit_test/waf_rate_limit_test.py` |
 
 ## Update the IP denylist
@@ -64,24 +63,30 @@ After the deploy, check the IPs are in the IP set: AWS WAF → **IP sets** (regi
 
 ## Exempt an IP from the rate rules
 
-Exempt IPs skip both rate rules, but not the denylist. Use this for a customer or partner that is being blocked (Step 6).
+Exempt IPs skip both rate rules, but not the denylist. Use this for a customer or partner that is being blocked (Step 6). If a whole group of users is being blocked, use the rollback at the end of this page instead.
 
-**Emergency un-block** (takes effect in seconds, no deploy): AWS WAF → **IP sets** (region **Global (CloudFront)**) → `production-rate-limit-exempt-ipv4-ipset` (or `-ipv6-ipset`) → add the IP. **Then make it permanent** as below, or the next Terraform apply removes it. If a whole group of users is being blocked, use the rollback at the end of this page instead.
+The exemption list is the WAF IP set itself. Terraform created it empty and ignores its addresses (`lifecycle { ignore_changes = [addresses] }` in `waf.tf`), so a change takes effect in seconds, needs no deploy, and **no later `terraform apply` removes it**. The same steps serve for an emergency and for a permanent exemption.
 
-**Permanent exemption.** The exemption list lives in its own secret, which works like the denylist secret, with one difference: **it doesn't exist until the first exemption.** Terraform reads the secret named in `waf_rate_limit_exempt_ips_secret_name` when it plans. If that names a secret that doesn't exist, the plan fails, and so does the whole environment's deploy, not just WAF. So the first time:
+**Console:** AWS WAF → **IP sets** (region **Global (CloudFront)**) → `production-rate-limit-exempt-ipv4-ipset` (or `-ipv6-ipset`) → **Edit** → add or remove the IP (single IPv4 = `/32`).
 
-1. **Create the secret** (eu-west-1), with the IPs as a JSON list of CIDRs:
+**AWS CLI** (`update-ip-set` replaces the whole list, so read it first):
 
-   ```bash
-   aws secretsmanager create-secret --region eu-west-1 \
-     --name oshub/production/waf-rate-limit-exempt-ips \
-     --description "IPs exempt from the WAF API rate-based rules (OSDEV-3614)" \
-     --secret-string '["203.0.113.10/32"]'
-   ```
+```bash
+N=production-rate-limit-exempt-ipv4-ipset   # or production-rate-limit-exempt-ipv6-ipset
+R=us-east-1
+ID=$(aws wafv2 list-ip-sets --scope CLOUDFRONT --region "$R" \
+  --query "IPSets[?Name=='$N'].Id | [0]" --output text)
+aws wafv2 get-ip-set --scope CLOUDFRONT --region "$R" --name "$N" --id "$ID" > ipset.json
+jq -r '.IPSet.Addresses[]' ipset.json   # current exemptions
 
-2. **Then** set `waf_rate_limit_exempt_ips_secret_name = "oshub/production/waf-rate-limit-exempt-ips"` in `terraform-production.tfvars`, and deploy.
+# Add an entry (to remove one: '.IPSet.Addresses - ["203.0.113.10/32"]')
+NEW=$(jq -c '.IPSet.Addresses + ["203.0.113.10/32"] | unique' ipset.json)
+aws wafv2 update-ip-set --scope CLOUDFRONT --region "$R" --name "$N" --id "$ID" \
+  --lock-token "$(jq -r .LockToken ipset.json)" --addresses "$NEW"
+rm ipset.json
+```
 
-After that, change the list with the same commands as the denylist (download, `jq`, check, upload, deploy), using this secret's name.
+**Record every change in Jira** (IP, customer, reason, date, who): the IP set has no history of its own besides CloudTrail, and the ticket is how the list gets rebuilt if the IP set is ever recreated (renamed, rate limiting switched off and on, environment rebuilt). Terraform plans never show these changes.
 
 ## Quarterly review (every 3 months)
 
@@ -127,6 +132,14 @@ fields httpRequest.clientIp as ip
 | filter @message like /(?i)"name":"authorization"/
 | stats count(*) as blocked by ip
 | sort blocked desc
+```
+
+**Blocked requests that looked like a logged-in website user**, per day. Use this for the daily checks after a release and in every review. `with_session_cookie` counts blocked requests that carried a `sessionid=` cookie, tagged by the `LabelSessionCookie` rule; the cookie value itself is redacted. A scraper can fake the cookie, so check the IPs before deciding they are real users.
+
+```
+fields strcontains(@message, "osh:session:present") as has_session
+| filter terminatingRuleId like /ApiRateLimit/
+| stats count(*) as blocked, sum(has_session) as with_session_cookie by bin(1d), terminatingRuleId
 ```
 
 **Profile one IP** (paths, user agent in the headers):
@@ -211,6 +224,8 @@ Then decide, entry by entry:
 
 ### Step 5: Customer check (production database, read-only)
 
+List the current exemptions (console, or `get-ip-set` above) and check each one against its Jira ticket: is it still needed? Remove the ones that aren't.
+
 Run query 1 of `doc/ops/waf_rate_limit/requestlog_rate_analysis.sql` (last 90 days). It gives each token customer's peak requests per 5 minutes next to their Django limits. If a customer comes near `waf_api_rate_limit_per_ip`, find its IPs and exempt them before it gets blocked (see "Exempt an IP from the rate rules").
 
 ### Step 6: Classify, decide, apply
@@ -221,12 +236,12 @@ Look up who owns each IP with `whois <ip>` (for RIPE addresses: `whois -h whois.
 |---|---|
 | Automation that keeps coming back or stays under the limits: cloud/hosting IP, scripted or headless user agent, many user agents, high % 429s | **Denylist** |
 | One-off bursts | Leave to the rate rules |
-| Declared crawler that follows robots.txt (e.g. `ShapBot`) | `Crawl-delay` or `Disallow` in `src/react/public/robots.txt` |
+| Declared crawler that fetches `/robots.txt` (e.g. `ShapBot`) | `Crawl-delay` or `Disallow` in `src/react/public/robots.txt`. Only works if the crawler reads the file: check in the CloudFront logs that it fetched `/robots.txt` and slowed down. If it didn't, treat it as automation |
 | Customer or partner being blocked | **Exemption** (see "Exempt an IP from the rate rules"), or raise the limit |
-| Real users being blocked (e.g. logged-in website users, see "Known risk" above) | Revisit the rule conditions in `waf.tf`, or raise `waf_api_anon_rate_limit_per_ip` |
+| Real users being blocked (e.g. logged-in website users: blocked requests with `osh:session:present` from residential or office IPs with browser user agents; see "Known risk" above) | Revisit the rule conditions in `waf.tf`, or raise `waf_api_anon_rate_limit_per_ip` |
 
 Then:
-1. Apply the secret changes and re-run the Production infrastructure deploy.
+1. Apply the denylist secret changes and re-run the Production infrastructure deploy. Exemptions take effect as soon as they're edited in the IP set.
 2. Record in the review ticket:
    - totals per rule,
    - IPs added to or removed from the denylist and why,

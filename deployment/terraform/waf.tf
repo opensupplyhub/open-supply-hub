@@ -22,14 +22,6 @@ locals {
     for ip in local.ip_denylist :
     ip if can(cidrhost(ip, 0)) && length(split(".", split("/", ip)[0])) != 4
   ]
-  ipv4_rate_limit_exempt = [
-    for ip in local.waf_rate_limit_exempt_ips :
-    ip if can(regex(local.ipv4_cidr_pattern, ip)) && can(cidrhost(ip, 0))
-  ]
-  ipv6_rate_limit_exempt = [
-    for ip in local.waf_rate_limit_exempt_ips :
-    ip if can(cidrhost(ip, 0)) && length(split(".", split("/", ip)[0])) != 4
-  ]
   is_whitelist_enabled = length(local.ipv4_whitelist) > 0 || length(local.ipv6_whitelist) > 0
   is_denylist_enabled  = length(local.ipv4_denylist) > 0 || length(local.ipv6_denylist) > 0
   ip_list_conflict     = local.is_whitelist_enabled && local.is_denylist_enabled
@@ -61,12 +53,16 @@ locals {
 
   # OSDEV-2138: infrastructure-level rate limiting for the API.
   # Rule order: denylist blocks (0-1) -> exempt labels (10-11) ->
-  # rate-based rules (20-21) -> whitelist allows (30-31) -> default action.
+  # session-cookie label (12) -> rate-based rules (20-21) ->
+  # whitelist allows (30-31) -> default action.
   # Requests from rate-limit-exempt IPs get this label (count action, so
   # evaluation continues) and the rate-based rules below skip them.
-  # The exempt IP sets and these rules exist whenever rate limiting is on,
-  # even with an empty exemption list, so a blocked customer's IP can be
-  # added to the IP set in the console in an emergency (OSDEV-3614).
+  # The exempt IP sets and these rules exist whenever rate limiting is on.
+  # Terraform creates the IP sets empty and then leaves their addresses
+  # alone (ignore_changes below): the IP set itself is the exemption list,
+  # edited in the WAF console or with the AWS CLI, so an exemption takes
+  # effect in seconds and no later apply removes it. Each exemption is
+  # recorded in Jira (doc/ops/waf_rate_limit_runbook.md) (OSDEV-3614).
   rate_limit_exempt_label = "osh:rate-limit:exempt"
   rate_limit_exempt_rules = {
     "LabelRateLimitExemptIPv4" = {
@@ -76,6 +72,17 @@ locals {
     "LabelRateLimitExemptIPv6" = {
       ip_set   = aws_wafv2_ip_set.ipv6_rate_limit_exempt
       priority = 11
+    }
+  }
+  # Requests to /api/ whose Cookie header contains "sessionid=" get this
+  # label (count action, so evaluation continues). It is only a signal for
+  # the WAF logs, where the Cookie value is redacted: it shows how many
+  # blocked requests looked like a logged-in website user. No rule uses it
+  # in a scope-down, so a faked cookie changes nothing (OSDEV-3614).
+  session_cookie_label = "osh:session:present"
+  session_cookie_rules = {
+    "LabelSessionCookie" = {
+      priority = 12
     }
   }
   # Both rules count every request whose path starts with /api/ per
@@ -169,9 +176,14 @@ resource "aws_wafv2_ip_set" "ipv4_rate_limit_exempt" {
   description        = "IPv4 addresses exempt from the API rate-based rules"
   scope              = "CLOUDFRONT"
   ip_address_version = "IPV4"
-  addresses          = local.ipv4_rate_limit_exempt
+  addresses          = []
   tags = {
     Environment = var.environment
+  }
+
+  # Managed outside Terraform: see the comment on rate_limit_exempt_rules.
+  lifecycle {
+    ignore_changes = [addresses]
   }
 }
 
@@ -182,9 +194,14 @@ resource "aws_wafv2_ip_set" "ipv6_rate_limit_exempt" {
   description        = "IPv6 addresses exempt from the API rate-based rules"
   scope              = "CLOUDFRONT"
   ip_address_version = "IPV6"
-  addresses          = local.ipv6_rate_limit_exempt
+  addresses          = []
   tags = {
     Environment = var.environment
+  }
+
+  # Managed outside Terraform: see the comment on rate_limit_exempt_rules.
+  lifecycle {
+    ignore_changes = [addresses]
   }
 }
 
@@ -251,6 +268,68 @@ resource "aws_wafv2_web_acl" "web_acl" {
       statement {
         ip_set_reference_statement {
           arn = rule.value.ip_set[0].arn
+        }
+      }
+
+      visibility_config {
+        cloudwatch_metrics_enabled = true
+        metric_name                = rule.key
+        sampled_requests_enabled   = true
+      }
+    }
+  }
+
+  dynamic "rule" {
+    for_each = var.waf_rate_limit_enabled ? local.session_cookie_rules : {}
+    content {
+      name     = rule.key
+      priority = rule.value.priority
+
+      action {
+        count {}
+      }
+
+      rule_label {
+        name = local.session_cookie_label
+      }
+
+      statement {
+        and_statement {
+          # Path starts with /api/
+          statement {
+            byte_match_statement {
+              search_string         = "/api/"
+              positional_constraint = "STARTS_WITH"
+              field_to_match {
+                uri_path {}
+              }
+              text_transformation {
+                priority = 0
+                type     = "URL_DECODE"
+              }
+              text_transformation {
+                priority = 1
+                type     = "LOWERCASE"
+              }
+            }
+          }
+
+          # Cookie header contains a Django session cookie
+          statement {
+            byte_match_statement {
+              search_string         = "sessionid="
+              positional_constraint = "CONTAINS"
+              field_to_match {
+                single_header {
+                  name = "cookie"
+                }
+              }
+              text_transformation {
+                priority = 0
+                type     = "NONE"
+              }
+            }
+          }
         }
       }
 

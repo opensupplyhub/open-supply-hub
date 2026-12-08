@@ -1191,13 +1191,6 @@ variable "waf_log_retention_days" {
   }
 }
 
-variable "waf_rate_limit_exempt_ips" {
-  type        = list(string)
-  default     = []
-  description = "CIDR blocks (IPv4 or IPv6) exempt from the API rate-based rules"
-  sensitive   = true
-}
-
 variable "enable_legacy_info_site_redirect" {
   type    = bool
   default = false
@@ -1648,12 +1641,6 @@ variable "ip_denylist_secret_name" {
 variable "ip_whitelist_secret_name" {
   type    = string
   default = ""
-}
-
-variable "waf_rate_limit_exempt_ips_secret_name" {
-  type        = string
-  default     = ""
-  description = "Secrets Manager secret holding a JSON list of CIDR blocks exempt from the API rate-based rules"
 }
 
 variable "anonymized_database_name_secret_name" {
