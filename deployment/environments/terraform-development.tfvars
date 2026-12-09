@@ -73,6 +73,8 @@ ec_memcached_identifier       = "opensupplyhub-dev"
 rds_final_snapshot_identifier = "opensupplyhub-rds-dev"
 topic_dedup_basic_name        = "basic-name"
 dedupe_hub_live               = true
+similarity_scoring_enabled    = false
+similarity_decision_enabled   = false
 dedupe_hub_name               = "deduplicate"
 dedupe_hub_version            = 1
 
