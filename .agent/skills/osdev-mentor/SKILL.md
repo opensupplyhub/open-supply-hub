@@ -3,7 +3,7 @@ name: osdev-mentor
 description: >-
     Coaching session on one engineer's recently merged pull requests: how they
     directed AI tools (from their AI Prompt Logs) and the code they shipped.
-    Returns the top 4 learnings, 4 strengths, 4 areas to improve, prompting
+    Returns up to 4 top learnings, 4 strengths and 4 areas to improve, prompting
     tips with rewritten prompts, and suggested changes to the repository's
     skills and docs. Use for a one-on-one, or when an engineer wants feedback
     on their own recent work.
@@ -30,8 +30,8 @@ and don't compare them with anyone else.
       the skill (`gh api user --jq .login`).
     - Window: PRs **merged** in the last 14 days, unless the user gives a
       different window or a list of PRs. GitHub's search uses UTC dates, so
-      compute the start date in UTC: `date -u -v-14d +%F` (macOS) or
-      `date -u -d '14 days ago' +%F` (GNU). Only merged PRs; skip open and
+      work in UTC: the end date is today in UTC, and the start date is
+      `date -u -v-14d +%F` (macOS) or `date -u -d '14 days ago' +%F` (GNU). Only merged PRs; skip open and
       closed-unmerged ones.
     - List them:
       `gh pr list --repo opensupplyhub/open-supply-hub --state merged --author <login> --search "merged:>=<YYYY-MM-DD>" --json number,title,url,mergedAt --limit 100`.
@@ -39,11 +39,15 @@ and don't compare them with anyone else.
       PRs are in scope before going further.
 
 2. **Gather each PR in scope.** Cover every PR in the window, not a sample.
-    - Description and diff: `gh pr view <n> --json title,body,url` and
-      `gh pr diff <n>`. If the diff is too large for `gh pr diff` (HTTP 406),
-      use `gh api repos/opensupplyhub/open-supply-hub/pulls/<n>/files --paginate`
-      instead. Skip lockfiles, snapshots, fixtures, minified files
-      and data files; read the hand-written code.
+    - Description and diff: `gh pr view <n> --json title,body,url,headRefName`
+      and `gh pr diff <n>`. Skip lockfiles, snapshots, fixtures, minified
+      files and data files; read the hand-written code. If the diff is too
+      large for `gh pr diff` (HTTP 406), use
+      `gh api repos/opensupplyhub/open-supply-hub/pulls/<n>/files --paginate`.
+      That API leaves out the `patch` for large files: read those from the
+      merge commit locally (`git fetch origin` then
+      `git show <merge sha> -- <path>`), and say in the output if any file
+      could not be read.
     - Review comments from people, CodeRabbit and `oshub-code-review`, from
       all three places GitHub keeps them, each with `--paginate`:
       `gh api repos/opensupplyhub/open-supply-hub/pulls/<n>/comments` (inline),
@@ -52,16 +56,19 @@ and don't compare them with anyone else.
       wrong or right. Don't assess how the engineer responded to them.
     - AI Prompt Log: the Confluence link in the PR's `## AI Prompt Log`
       section. Read it with the Atlassian connector's `getConfluencePage`
-      (`cloudId` is `opensupplyhub.atlassian.net`), taking the page id from
-      the link's `/pages/<id>` path. For a short `/x/` link, find the page
-      with `searchConfluenceUsingCql` (`title ~ "PR #<n>"`, keeping only a
-      title that contains ` · PR #<n> · `).
-    - Security, privacy and SOC 2 findings held back from the public PR are
-      on the Prompt Log page ("Open review findings") or on the PR's Jira
-      ticket. Read the ticket's comments with `getJiraIssue` too.
+      (`cloudId` is `opensupplyhub.atlassian.net`). Its `pageId` is the
+      number in a `/pages/<id>` link, or the code in a short `/x/<code>` link.
       If the section says `No AI assistance used.`, has no link, or the
       connector isn't available, still review the code, and say in the
       output that prompting couldn't be assessed for that PR.
+    - Held-back findings: security, privacy and SOC 2 findings kept off the
+      public PR are on the Prompt Log page ("Open review findings") or on
+      the PR's Jira ticket. Take the ticket id (`OSDEV-<number>`) from
+      `headRefName`, falling back to the PR title or the Prompt Log header;
+      skip this if there is none. Read the ticket with `getJiraIssue`,
+      asking for the `comment` field, and read every page of comments. If
+      the connector isn't available, say in the output that held-back
+      findings could not be checked.
 
 3. **Look at how they prompted.** From the Prompt Logs:
     - Context given: the Jira ticket, the failing case or error, constraints,
@@ -83,7 +90,7 @@ and don't compare them with anyone else.
     - PR shape: size, and whether the description explains the why.
 
 5. **Choose what to say.**
-    - **Top 4 learnings**: the four things most worth talking about, from
+    - **Top learnings** (up to 4): the things most worth talking about, from
       the code or the prompting. These lead the session.
     - **4 strengths** and **4 areas to improve**.
     - Every item cites evidence: a PR number with a file and line, or a
@@ -123,12 +130,12 @@ version. Praise is as specific as criticism.
 ## Output format
 
 ```markdown
-# OS Dev Mentor: <login>, PRs merged <start date> to <end date>
+# OS Dev Mentor: <login>, PRs merged <start date> to <end date> (UTC)
 
 **In scope:** #<n> <title>, #<n> <title>, ...
 **Prompting not assessed for:** #<n> (no Prompt Log), ... — or "None"
 
-## Top 4 learnings
+## Top learnings
 1. **<one-line learning>**
    <what happened, with evidence: PR, file:line or quoted prompt>
    **Next time:** <the concrete habit or fix>
