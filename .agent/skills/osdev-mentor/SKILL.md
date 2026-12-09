@@ -33,8 +33,11 @@ and don't compare them with anyone else.
       work in UTC: the end date is today in UTC, and the start date is
       `date -u -v-14d +%F` (macOS) or `date -u -d '14 days ago' +%F` (GNU).
       Only merged PRs; skip open and closed-unmerged ones.
-    - List them:
-      `gh pr list --repo opensupplyhub/open-supply-hub --state merged --author <login> --search "merged:>=<YYYY-MM-DD>" --json number,title,url,mergedAt --limit 100`.
+    - List them, with both ends of the window in the search:
+      `gh pr list --repo opensupplyhub/open-supply-hub --state merged --author <login> --search "merged:<start>..<end>" --json number,title,url,mergedAt --limit 1000`.
+      If the result has as many PRs as the limit, the list may be cut off:
+      run it again with a higher limit, or tell the user the scope is
+      incomplete and suggest a narrower window.
     - If there are none, say so and offer a wider window. Tell the user which
       PRs are in scope before going further.
 
