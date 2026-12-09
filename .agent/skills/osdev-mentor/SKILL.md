@@ -31,23 +31,26 @@ and don't compare them with anyone else.
     - Window: PRs **merged** in the last 14 days, unless the user gives a
       different window or a list of PRs. GitHub's search uses UTC dates, so
       work in UTC: the end date is today in UTC, and the start date is
-      `date -u -v-14d +%F` (macOS) or `date -u -d '14 days ago' +%F` (GNU). Only merged PRs; skip open and
-      closed-unmerged ones.
+      `date -u -v-14d +%F` (macOS) or `date -u -d '14 days ago' +%F` (GNU).
+      Only merged PRs; skip open and closed-unmerged ones.
     - List them:
       `gh pr list --repo opensupplyhub/open-supply-hub --state merged --author <login> --search "merged:>=<YYYY-MM-DD>" --json number,title,url,mergedAt --limit 100`.
     - If there are none, say so and offer a wider window. Tell the user which
       PRs are in scope before going further.
 
 2. **Gather each PR in scope.** Cover every PR in the window, not a sample.
-    - Description and diff: `gh pr view <n> --json title,body,url,headRefName`
+    - Description and diff:
+      `gh pr view <n> --json title,body,url,headRefName,changedFiles,mergeCommit`
       and `gh pr diff <n>`. Skip lockfiles, snapshots, fixtures, minified
       files and data files; read the hand-written code. If the diff is too
       large for `gh pr diff` (HTTP 406), use
       `gh api repos/opensupplyhub/open-supply-hub/pulls/<n>/files --paginate`.
-      That API leaves out the `patch` for large files: read those from the
-      merge commit locally (`git fetch origin` then
-      `git show <merge sha> -- <path>`), and say in the output if any file
-      could not be read.
+      That API leaves out the `patch` for large files and returns at most
+      3,000 files. If it returns fewer files than `changedFiles`, or a file
+      has no `patch`, use a local diff of the merge commit instead
+      (`git fetch origin` then `git diff <merge sha>^1 <merge sha> -- <path>`
+      for a merge commit, or `git show <merge sha> -- <path>` for a squash
+      merge). Say in the output if any file still could not be read.
     - Review comments from people, CodeRabbit and `oshub-code-review`, from
       all three places GitHub keeps them, each with `--paginate`:
       `gh api repos/opensupplyhub/open-supply-hub/pulls/<n>/comments` (inline),
@@ -63,9 +66,10 @@ and don't compare them with anyone else.
       output that prompting couldn't be assessed for that PR.
     - Held-back findings: security, privacy and SOC 2 findings kept off the
       public PR are on the Prompt Log page ("Open review findings") or on
-      the PR's Jira ticket. Take the ticket id (`OSDEV-<number>`) from
-      `headRefName`, falling back to the PR title or the Prompt Log header;
-      skip this if there is none. Read the ticket with `getJiraIssue`,
+      the PR's Jira ticket. Take the ticket id (`OSDEV-<number>`) from the
+      PR body's `## Jira Ticket` section, then `headRefName`, then the PR
+      title, then the Prompt Log header; skip this only if none of them has
+      one. Read the ticket with `getJiraIssue`,
       asking for the `comment` field, and read every page of comments. If
       the connector isn't available, say in the output that held-back
       findings could not be checked.
