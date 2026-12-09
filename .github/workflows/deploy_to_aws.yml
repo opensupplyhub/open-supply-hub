@@ -342,7 +342,11 @@ jobs:
           # stop being served immediately, as it did before.
           aws s3 sync src/react/build/assets/ "s3://$FRONTEND_BUCKET-$AWS_DEFAULT_REGION/assets/" \
             --cache-control "public, max-age=31536000, immutable"
-          aws s3 sync src/react/build/ "s3://$FRONTEND_BUCKET-$AWS_DEFAULT_REGION/" --delete --exclude "assets/*" \
+          # Pass 2 keeps --delete, but must skip both assets/ and the build
+          # manifests under _manifests/: neither exists in the local build
+          # directory, so --delete would otherwise remove them.
+          aws s3 sync src/react/build/ "s3://$FRONTEND_BUCKET-$AWS_DEFAULT_REGION/" --delete \
+            --exclude "assets/*" --exclude "_manifests/*" \
             --cache-control "no-cache"
           # Only the HTML entry needs invalidating: hashed assets are immutable,
           # the other no-cache files revalidate on their own, and the
@@ -350,22 +354,70 @@ jobs:
           # the cache lookup. Invalidating /* also wiped the long-lived tile/*
           # and api/* caches on every deploy (OSDEV-3896).
           aws cloudfront create-invalidation --distribution-id "$CLOUDFRONT_DISTRIBUTION_ID" --paths "/index.html" "/"
-          # Prune retired hashed assets: an assets/ object qualifies only when
-          # it is NOT part of the build just uploaded (membership — the live
-          # site's files can never be deleted, however long since the last
-          # deploy) AND it has been retired for 14+ days (grace for open
-          # tabs, independent of deploy cadence). Log-only for now: review
-          # these lines in the Actions output for a few deploys, then swap
-          # the echo for `aws s3 rm` to enable deletion. OSDEV-3895.
-          CUTOFF=$(date -u -d '14 days ago' +%Y-%m-%dT%H:%M:%S)
-          aws s3api list-objects-v2 --bucket "$FRONTEND_BUCKET-$AWS_DEFAULT_REGION" --prefix assets/ \
+          # Record which assets this build uses. An asset is retained while it
+          # appears in any of the last RETAIN_BUILDS manifests OR while it is
+          # newer than RETAIN_DAYS, whichever keeps it longer.
+          #
+          # Membership has to be measured in builds, not time. An object's
+          # LastModified is the last deploy that UPLOADED it, not the deploy
+          # that retired it, because sync re-uploads every file still in the
+          # build. On a slow release cadence (production runs ~3 weeks) an
+          # asset is already older than any sane grace window at the moment it
+          # is retired, so a time-only rule would delete the previous
+          # release's chunks in the very deploy that retired them — the exact
+          # ChunkLoadError this ticket set out to fix. Measured on Test in
+          # OSDEV-3922. Manifests anchor the window to builds instead, and
+          # RETAIN_DAYS is then only a floor for bursts of releases.
+          RETAIN_BUILDS=5
+          RETAIN_DAYS=180
+          MANIFEST_KEEP=50
+          BUCKET="$FRONTEND_BUCKET-$AWS_DEFAULT_REGION"
+          BUILD_ID="$(date -u +%Y%m%dT%H%M%SZ)-${GITHUB_SHA:0:7}"
+          export LC_ALL=C
+          ( cd src/react/build && find assets -type f ) | sort > /tmp/build-manifest.txt
+          aws s3 cp /tmp/build-manifest.txt "s3://$BUCKET/_manifests/$BUILD_ID.txt" \
+            --cache-control "no-cache"
+
+          # Manifest keys sort chronologically because BUILD_ID starts with a
+          # UTC timestamp. Seed the keep set from the local build directory as
+          # well, so the live site stays safe even if the upload above failed.
+          aws s3api list-objects-v2 --bucket "$BUCKET" --prefix _manifests/ \
+            --query 'Contents' --output json |
+            jq -r '(. // [])[] | .Key' | sort > /tmp/manifests-all.txt
+          cp /tmp/build-manifest.txt /tmp/keep-keys.txt
+          tail -n "$RETAIN_BUILDS" /tmp/manifests-all.txt |
+            while read -r manifest; do
+              aws s3 cp "s3://$BUCKET/$manifest" - >> /tmp/keep-keys.txt
+            done
+          sort -u /tmp/keep-keys.txt -o /tmp/keep-keys.txt
+
+          CUTOFF=$(date -u -d "$RETAIN_DAYS days ago" +%Y-%m-%dT%H:%M:%S)
+          aws s3api list-objects-v2 --bucket "$BUCKET" --prefix assets/ \
             --query 'Contents' --output json |
             jq -r --arg cutoff "$CUTOFF" '(. // [])[] | select(.LastModified < $cutoff) | .Key' |
+            sort > /tmp/prune-candidates.txt
+          # comm is a sorted-set join, so the retention window can grow without
+          # the prune slowing down; a grep per candidate would be quadratic.
+          comm -23 /tmp/prune-candidates.txt /tmp/keep-keys.txt > /tmp/prune-list.txt
+          # Log-only for now: review these lines in the Actions output for a few
+          # deploys, then swap the echo for `aws s3 rm`. OSDEV-3922.
+          if [ -s /tmp/prune-list.txt ]; then
             while read -r key; do
-              if [ ! -f "src/react/build/$key" ]; then
-                echo "prune (log-only): would delete s3://$FRONTEND_BUCKET-$AWS_DEFAULT_REGION/$key"
-              fi
-            done
+              echo "prune (log-only): would delete s3://$BUCKET/$key"
+            done < /tmp/prune-list.txt
+          else
+            echo "prune (log-only): nothing is outside the last $RETAIN_BUILDS builds and older than $RETAIN_DAYS days"
+          fi
+
+          # Only the last RETAIN_BUILDS manifests are ever read. Keep a wide
+          # margin and drop the rest so the prefix cannot grow without bound.
+          manifest_total=$(wc -l < /tmp/manifests-all.txt)
+          if [ "$manifest_total" -gt "$MANIFEST_KEEP" ]; then
+            head -n "$(( manifest_total - MANIFEST_KEEP ))" /tmp/manifests-all.txt |
+              while read -r manifest; do
+                aws s3 rm "s3://$BUCKET/$manifest"
+              done
+          fi
 
   build_and_push_docker_image:
     needs: apply
