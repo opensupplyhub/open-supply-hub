@@ -44,7 +44,14 @@ Each kind has its own concerns. Identify which one(s) apply, then check the rele
 1. **Sequential numbering.** Migration number = previous + 1. List the directory to verify. Also check open PRs (`gh pr list --state open --json files`) for number conflicts.
 2. **Dependencies reference the immediately preceding migration.**
 3. **`RunPython` has a forward AND a reverse.** `RunPython.noop` is acceptable IFF a comment or docstring explains *why* reversing would be wrong.
-4. **Big-table awareness.** `Facility`, `FacilityIndex`, `FacilityListItem`, `FacilityListItemTemp` are millions of rows. Any `ALTER TABLE`, index creation, or schema change on these needs a rollout plan.
+4. **Big-table awareness.** `Facility`, `FacilityIndex`, `FacilityListItem`, `FacilityListItemTemp` and their history tables are millions of rows. Any `ALTER TABLE`, index creation, or schema change on these needs a rollout plan.
+5. **Bound every lock wait.** Any `ALTER TABLE` on a big table needs a local `lock_timeout`, even a catalog-only change such as widening a varchar. It still takes ACCESS EXCLUSIVE; if a long-running query holds the table, the ALTER queues and every later read and write queues behind it. Pattern: non-atomic migration, `SET lock_timeout = '5s'` around the DDL, release the lock before any data step, and make every step repeatable so the recovery after a timeout is rerunning `migrate`. Template: `0288_add_claim_status_detail_fields.py` (and `0265` for the non-atomic shape).
+6. **The deploy window.** Migrations run in `post_deploy`, after the new code is already live. New code that reads a new table or column fails until `migrate` finishes. Put that code behind a waffle switch created **inactive** in the same migration, and say in the release notes when to turn it on.
+7. **Index declarations that do nothing.** `db_index=True` on an `ArrayField` declares the index on the inner field, which Django ignores, so no index is created. Use a GIN index (`CREATE INDEX CONCURRENTLY`, non-atomic). Template: `0285_index_facility_name_search.py`, `0286_index_sector_search.py`.
+8. **Every index needs a query.** Don't add an index per new column. Name the query each index serves; an index costs disk and slows every write to the table. Dropping unused ones is fine with evidence (`pg_stat_user_indexes`), as in `0291_drop_dead_facilityindex_indexes.py`.
+9. **Expression indexes match the query exactly, and functions are schema-qualified.** Postgres only uses an expression index when the expression matches the ORM's predicate. Any function in an index, trigger or default must be schema-qualified (`public.immutable_unaccent(...)`), or `pg_restore` with an empty `search_path` fails.
+10. **Data steps race with live edits.** A backfill that reads rows and writes them later can overwrite an edit committed in between. Guard the write (`WHERE column = <value read>`) or lock. Touch `updated_at` when the change must reach `FacilityIndex` and OpenSearch.
+11. **What CI checks.** `check-migration-drift` fails when models and migrations disagree beyond a recorded baseline (`main` has known drift, so plain `makemigrations --check` can't be used); run `scripts/check_migration_drift` locally. If `makemigrations` produces operations you didn't intend (for example a `DROP TABLE` for an unregistered model), stop and report it. `run-platform-dependency-check` fails on a migration that writes an indexed table without recreating its trigger, a full-table `UPDATE ... SET`, or a `NOT NULL` column added with no default.
 
 ## WRITE mode
 
@@ -89,7 +96,7 @@ MIGRATIONS REVIEWED:
 
 FINDINGS:
 [CRITICAL] file:line — only for genuinely catastrophic concerns (data deletion without backup, schema change that would break the matching pipeline, migration number collision with another open PR)
-[WARNING] file:line — real concerns the engineer reviewer should verify (no-op reverse without justification; big-table lock risk; missing default on new NOT NULL; rename without deploy-order plan)
+[WARNING] file:line — real concerns the engineer reviewer should verify (no-op reverse without justification; big-table ALTER without lock_timeout; new code that needs the migration but is not behind an inactive switch; ArrayField db_index; unqualified function; missing default on new NOT NULL; rename without deploy-order plan)
 [INFO] file:line — observations worth noting but not blocking
 
 PATTERN OBSERVATIONS:
@@ -97,6 +104,8 @@ PATTERN OBSERVATIONS:
 - Dependencies: OK / wrong predecessor (<actual predecessor>)
 - Reverse: forward+reverse / noop with justification / noop without justification
 - SQL execution: MigrationHelper (file list) / RunSQL inline with comment / RunSQL inline without comment (concern)
+- Locking: no big table touched / lock_timeout set / big-table DDL without lock_timeout (concern)
+- Deploy window: no new code depends on it / gated by inactive switch / ungated (concern)
 
 RECOMMENDATIONS FOR THE ENGINEER REVIEWER:
 - Specific items to verify

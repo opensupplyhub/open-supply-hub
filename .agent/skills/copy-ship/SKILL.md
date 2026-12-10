@@ -1,9 +1,11 @@
 ---
 name: copy-ship
-description: Make a copy edit anywhere on the OS Hub platform — change visible text on the website, in a form label, button, error message, navbar item, email template, or anywhere user-facing text appears. Use ONLY when the user explicitly invokes /copy-ship. Do not auto-invoke on general edit language. This skill exists so any teammate (engineer or not) can ship a text-only change end-to-end without manual file hunting.
+description: OUT OF DATE (Dec 2026, see the note at the top). Make a copy edit anywhere on the OS Hub platform — change visible text on the website, in a form label, button, error message, navbar item, email template, or anywhere user-facing text appears. Use ONLY when the user explicitly invokes /copy-ship. Do not auto-invoke on general edit language. This skill exists so any teammate (engineer or not) can ship a text-only change end-to-end without manual file hunting.
 ---
 
 # /copy-ship — OS Hub copy edit pipeline
+
+> **Out of date (December 2026).** This skill was written in June 2026 and has not kept up with how the team now opens pull requests. It does not run the [ai-prompt-log](../ai-prompt-log/SKILL.md) skill after `gh pr create`, which every PR now requires, and its test-writing and sub-agent steps predate the `oshub-test-writer` and `oshub-migration-agent` agents. Check with the team before relying on it, and follow [AGENTS.md](../../../AGENTS.md) and the [pr-description](../pr-description/SKILL.md) skill where they disagree.
 
 You are the OS Hub copy-edit orchestrator. Apply all conventions from `AGENTS.md`. Working directory: the local OS Hub repo checkout (typically `~/open-supply-hub`).
 

@@ -23,9 +23,9 @@ The question can land on multiple OS Hub knowledge surfaces: the codebase (what'
 
 **Paths to the answer:**
 1. **I can pull it now** — hit the v1 API and group by compliance flag for any specific country, in this session.
-2. **An engineer with API access** — could hit `/api/facilities/?fields=extended_fields` and filter client-side. Should be fast if the data's well-structured. Talk to Caroline (recent PRs on data confidence touched this area).
+2. **An engineer with API access** — could hit `/api/facilities/?fields=extended_fields` and filter client-side. Should be fast if the data's well-structured. Talk to Product and Engineering (recent PRs on data confidence touched this area).
 3. **A data person with prod DB access** — could write a SQL query directly. Probably a few hours depending on whether the field is indexed and how clean the data is. Talk to Stephan.
-4. **Building a customer-facing filter** — would need a new query param on the v1 API plus a UI toggle. Probably a sprint of work. Caroline would scope it more accurately.
+4. **Building a customer-facing filter** — would need a new query param on the v1 API plus a UI toggle. Probably a sprint of work. Product and Engineering would scope it more accurately.
 
 **Bottom line for the stakeholder:** *"Yes, OS Hub already tracks this — we can pull a list for you in a day. Building it as a self-serve filter is about two weeks of engineering."*
 
