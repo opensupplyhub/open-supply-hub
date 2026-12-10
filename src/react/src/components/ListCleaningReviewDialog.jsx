@@ -223,7 +223,7 @@ const styles = Object.freeze({
         padding: '12px 0',
         marginTop: '16px',
     }),
-    // The Closed screen's buttons sit inside the centred column, so
+    // The Closed screen's buttons sit inside the centered column, so
     // they take no footer rule or sticky bottom of their own.
     closedActions: Object.freeze({
         display: 'flex',

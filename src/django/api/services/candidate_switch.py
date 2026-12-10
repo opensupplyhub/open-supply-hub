@@ -15,7 +15,7 @@ environment without a deploy. While it is inactive:
 What the switch does **not** touch, on purpose: every candidate
 exclusion (default manager, index trigger, logstash, downloads, reports,
 admin) and the contributor guard (OSDEV-3248). Those are safety
-behaviours that cost nothing when no candidates exist and must hold
+behaviors that cost nothing when no candidates exist and must hold
 whenever they do.
 
 The React app reads the same switch from ``/api-feature-flags/``.

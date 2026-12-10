@@ -107,7 +107,7 @@ class FacilitiesDownloadService:
         """
         Validates an embed-mode request and returns the embed contributor id.
 
-        Embed mode skips download limits, so it is only honoured when the
+        Embed mode skips download limits, so it is only honored when the
         request targets exactly one contributor that has an embedded map
         enabled. The caller must also restrict the queryset to that
         contributor (see restrict_to_contributor) so embed downloads can

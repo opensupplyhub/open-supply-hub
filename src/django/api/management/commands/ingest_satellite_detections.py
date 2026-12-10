@@ -85,7 +85,7 @@ FACILITY_TYPE_SECTORS = {
 
 MATCH_TYPE = 'satellite_detection_candidate'
 
-# Earth Index exports can carry the project area and labelled points next
+# Earth Index exports can carry the project area and labeled points next
 # to the detections; only these feature types are detections.
 DETECTION_FEATURE_TYPES = {'deep_search_result'}
 # Returned by a parser for a well-formed feature that is not a detection
@@ -281,7 +281,7 @@ def _from_feature(feature, position):
     """
     GeoJSON Feature -> Detection. ``None`` when the geometry is null;
     ``NOT_A_DETECTION`` for an Earth Index feature of another type (the
-    project area, labelled points).
+    project area, labeled points).
     """
     if not isinstance(feature, dict) or feature.get('type') != 'Feature':
         raise DetectionError(f'feature #{position}: not a GeoJSON Feature')

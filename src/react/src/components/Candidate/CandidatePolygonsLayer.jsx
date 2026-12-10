@@ -36,7 +36,7 @@ export const buildCandidatesRequestURL = map => {
 /**
  * Satellite-detected candidate footprints for the current viewport
  * (OSDEV-3247). Fetches GET /api/v1/production-locations/candidates/?bbox=
- * on load and after each (debounced) moveend, cancelling any in-flight
+ * on load and after each (debounced) moveend, canceling any in-flight
  * request, and renders polygons/points styled by validation state:
  * unverified dashed, disputed dotted purple, confirmed solid green,
  * retirement_pending as disputed plus a label. Interim visuals, OSDEV-3192.

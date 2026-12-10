@@ -53,7 +53,7 @@ def build_zone_sets_covered_q(zone_sets):
     spotlight, mirroring `build_covered_locations_q` for the India
     Labour Line, so the two surfaces cannot drift apart.
 
-    The condition reads the materialised `zone_set_ids` column with an
+    The condition reads the materialized `zone_set_ids` column with an
     array overlap (`&&`), answered from the GIN index on it, so the
     whole-result count and map extent of a zone-set search cost what
     any broad search costs (OSDEV-3743). The column holds the sets
@@ -62,7 +62,7 @@ def build_zone_sets_covered_q(zone_sets):
     `index_facilities_by` on every facility save and by the
     `zone_set_ids` backfill after a set's zones are replaced (see
     `api.facility_index_backfill.zone_set_ids_recompute`). It lists
-    inactive sets too: the switch-off and inactive-set behaviour comes
+    inactive sets too: the switch-off and inactive-set behavior comes
     from which ids the caller passes, not from the column.
 
     A set with `filters` (sector, country, product type and so on)

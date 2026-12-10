@@ -31,7 +31,7 @@ INBOX_PREFIX = 'inbox/'
 
 # Several OS Hub environments share one state machine, and Step Functions
 # refuses a repeated execution name on a state machine for 90 days. Test
-# is an anonymised copy of production, so list and run ids repeat across
+# is an anonymized copy of production, so list and run ids repeat across
 # environments: every execution name and inbox key carries the
 # environment (DJANGO_ENV) so the environments cannot collide. The
 # results prefix follows the execution name.

@@ -66,7 +66,7 @@ const hoverChip = () => {
 };
 
 // A touch event carrying one finger at (x, y); jsdom's constructor
-// does not take `touches`. Returns false when a handler cancelled it.
+// does not take `touches`. Returns false when a handler canceled it.
 const touch = (type, element, x, y) => {
     const event = createEvent[type](element);
     const point = [{ clientX: x, clientY: y }];
@@ -367,7 +367,7 @@ describe('BetaChipWithWhyBetaTooltip component (OSDEV-3940)', () => {
         expect(tooltip()).toBeInTheDocument();
     });
 
-    test('a cancelled touch inside the tooltip no longer holds it open', () => {
+    test('a canceled touch inside the tooltip no longer holds it open', () => {
         renderWithProviders(<BetaChipWithWhyBetaTooltip />);
 
         chip().focus();
@@ -411,7 +411,7 @@ describe('BetaChipWithWhyBetaTooltip component (OSDEV-3940)', () => {
         );
 
         // A tap is handled from its touch events, since iOS Safari does
-        // not promise a click on a span. The touchend is cancelled so the
+        // not promise a click on a span. The touchend is canceled so the
         // click the browser would synthesise does not toggle it again or
         // land on the link.
         touch('touchStart', chip(), 100, 100);

@@ -249,7 +249,7 @@ class ZoneSetFormTest(TestCase):
 
     def test_object_field_with_schema_is_accepted(self):
         """No value property is needed: each zone is read one feature
-        property per schema key, labelled by the first required one."""
+        property per schema key, labeled by the first required one."""
         form = self._object_form(
             object_field(),
             feature(LEFT, {'bws_label': 'High', 'bwd_label': 'Low'}),
@@ -1252,7 +1252,7 @@ class ZoneSetAddModeTest(TestCase):
         )
 
     def test_replace_after_several_adds_discards_them_all(self):
-        """AC #5: replace mode is today's behaviour whatever the set
+        """AC #5: replace mode is today's behavior whatever the set
         was built from."""
         zone_set = self._string_set(feature(LEFT, {'bws_label': 'High'}))
         self._save(

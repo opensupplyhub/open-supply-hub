@@ -84,7 +84,7 @@ class TileDispatchTest(APITestCase):
     def test_an_unknown_layer_builds_nothing(self):
         # The dict this replaced raised KeyError on an unknown layer. A
         # bare `else` would instead have served a grid tile for it, so
-        # this pins that an unrecognised layer still fails rather than
+        # this pins that an unrecognized layer still fails rather than
         # silently returning the wrong one.
         with patch(f'{TILER}.get_facilities_vector_tile') as facilities, \
              patch(f'{TILER}.get_facility_grid_vector_tile') as grid:

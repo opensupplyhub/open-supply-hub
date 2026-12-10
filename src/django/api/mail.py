@@ -453,7 +453,7 @@ def claim_change_label(change):
 def describe_pending_claim_changes(claim, field_names):
     '''
     The lines of the Claims team notice for a claimant's pending-claim
-    edit, labelled like the contributor update notice. A visibility flag
+    edit, labeled like the contributor update notice. A visibility flag
     (FacilityClaim.VISIBILITY_FLAGS) also shows its direction, since it
     decides whether a value goes public: a changed boolean can only have
     flipped, so the previous value is the opposite of the current one.

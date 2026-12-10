@@ -70,7 +70,7 @@ describe('FacilityDetailsItem component', () => {
         });
     });
 
-    describe('TitledDrawer (default behaviour, customDrawer=false)', () => {
+    describe('TitledDrawer (default behavior, customDrawer=false)', () => {
         test('does not open TitledDrawer before button click', () => {
             renderItem({
                 additionalContent: [{ primary: 'Second Value' }],

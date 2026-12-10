@@ -16,7 +16,7 @@ def boolean_argument(value):
 
     argparse applies the `type` callable to the raw string, and
     `bool('false')` is True, so `type=bool` granted staff and superuser to
-    every command line that tried to decline it. Anything unrecognised is
+    every command line that tried to decline it. Anything unrecognized is
     rejected rather than defaulting either way (OSDEV-3961).
     """
     normalized = value.strip().lower()

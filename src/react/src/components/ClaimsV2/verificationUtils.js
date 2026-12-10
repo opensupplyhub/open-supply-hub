@@ -28,7 +28,7 @@ export const scoreChip = (review, key) => {
     // Thresholds come only from the review's own snapshot — the
     // pipeline's policy values are not hardcoded client-side (public
     // repository hygiene). Without one, the score renders without a
-    // pass/fail judgement.
+    // pass/fail judgment.
     const threshold = review?.thresholds?.[key];
     if (typeof threshold !== 'number') {
         return {

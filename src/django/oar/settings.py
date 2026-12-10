@@ -92,7 +92,7 @@ CLAIMS_LIVE_REVIEW_REGION = os.getenv(
 )
 # Local development only: fake the live check's answer (`pass`,
 # `timeout`, `not_pass:<fix>,<fix>` or `late_not_pass:<fix>,<fix>`).
-# Honoured only when DEBUG is on, see claim_live_check_service.
+# Honored only when DEBUG is on, see claim_live_check_service.
 CLAIMS_LIVE_REVIEW_DEV_STUB = os.getenv('CLAIMS_LIVE_REVIEW_DEV_STUB', '')
 
 VALID_ENVIRONMENTS = ('Production', 'Staging', 'Development', 'Test',

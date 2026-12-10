@@ -94,7 +94,7 @@ jobs:
               -e DATABASE_PASSWORD="$DB_PASS" \
               dump_image
       - name: Close the database tunnel
-        # Also runs when the workflow is cancelled or a step fails, so the
+        # Also runs when the workflow is canceled or a step fails, so the
         # container stops and the SSM session is terminated in AWS.
         if: always()
         env:

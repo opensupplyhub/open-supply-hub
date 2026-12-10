@@ -66,7 +66,7 @@ class MaskedContributorsTest(TestCase):
 
 
 # The masked set is cached in ``view_cache``, which is a DummyCache in the
-# test settings. Override it with a real local cache so the caching behaviour
+# test settings. Override it with a real local cache so the caching behavior
 # can be exercised.
 @override_settings(CACHES={
     'default': {
