@@ -3,6 +3,7 @@ import json
 from api.constants import FeatureGroups
 from api.models import (
     Contributor,
+    Facility,
     FacilityListItem,
     FacilityMatch,
     Source,
@@ -210,6 +211,86 @@ class FacilitySearchContributorTest(FacilityAPITestCaseBase):
         self.source.is_active = False
         self.source.save()
         self.assertEqual(0, get_facility_count())
+
+    def search_by_contributor(self):
+        url = "{}?contributors={}".format(self.url, self.contributor.id)
+        response = self.client.get(url)
+        self.assertEqual(200, response.status_code)
+        return json.loads(response.content)
+
+    def add_contribution(self, is_anonymized, facility=None):
+        """
+        Add a contribution by self.contributor through its own source,
+        matched to `facility`, or to a new location when none is given.
+        """
+        point = facility.location if facility else Point(1, 1)
+        source = Source.objects.create(
+            source_type=Source.SINGLE,
+            is_active=True,
+            is_public=True,
+            is_anonymized=is_anonymized,
+            contributor=self.contributor,
+        )
+        list_item = FacilityListItem.objects.create(
+            name="Second Item",
+            address="Second Address",
+            country_code="US",
+            sector=["Apparel"],
+            row_index=0,
+            geocoded_point=point,
+            status=FacilityListItem.CONFIRMED_MATCH,
+            source=source,
+        )
+        if facility is None:
+            facility = Facility.objects.create(
+                name="Second Name",
+                address="Second Address",
+                country_code="US",
+                location=point,
+                created_from=list_item,
+            )
+        FacilityMatch.objects.create(
+            status=FacilityMatch.AUTOMATIC,
+            facility=facility,
+            facility_list_item=list_item,
+            confidence=0.85,
+            results="",
+        )
+        list_item.facility = facility
+        list_item.save()
+        return facility
+
+    def test_anonymized_contributor_omitted(self):
+        self.assertEqual(1, self.search_by_contributor()["count"])
+
+        self.source.is_anonymized = True
+        self.source.save()
+        self.assertEqual(0, self.search_by_contributor()["count"])
+
+    def test_only_non_anonymized_locations_returned(self):
+        # OSDEV-4082: a contributor with both kinds of contribution is
+        # found only through the locations it is publicly attributed to.
+        plain_facility = self.add_contribution(is_anonymized=False)
+        self.source.is_anonymized = True
+        self.source.save()
+
+        data = self.search_by_contributor()
+        self.assertEqual(1, data["count"])
+        self.assertEqual(plain_facility.id, data["features"][0]["id"])
+
+    def test_claimant_contribution_makes_location_searchable(self):
+        # OSDEV-4082: approving the contributor's claim on a location they
+        # submitted anonymously adds a CLAIM contribution through a source
+        # that is not anonymized, so the location is found by contributor.
+        self.source.is_anonymized = True
+        self.source.save()
+        self.assertEqual(0, self.search_by_contributor()["count"])
+
+        self.add_contribution(is_anonymized=False, facility=self.facility)
+
+        data = self.search_by_contributor()
+        self.assertEqual(1, data["count"])
+        self.assertEqual(self.facility.id, data["features"][0]["id"])
 
     def test_public_contributor_has_count_and_contributor_type(self):
         self.contributor.contrib_type = "Brand / Retailer"
