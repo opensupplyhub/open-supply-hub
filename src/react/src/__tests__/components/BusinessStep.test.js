@@ -457,6 +457,71 @@ describe('BusinessStep component', () => {
             unmount();
         });
     });
+
+    describe('switching the address verification method', () => {
+        const UTILITY_BILL = 'Utility bill showing company name and address';
+        const TAX_LICENSE = 'Tax document or business license';
+        const WEBSITE =
+            'Company website showing the production location address (e.g., Contact Us, Locations page)';
+
+        const formDataWith = method => ({
+            locationAddressVerificationMethod: method,
+            businessWebsite: 'https://company.com',
+            facilityWebsitePubliclyVisible: true,
+            businessLinkedinProfile: '',
+            companyAddressVerificationDocuments: [],
+        });
+
+        const switchMethod = (from, to) => {
+            const { rerender } = renderComponent({ formData: formDataWith(from) });
+            rerender(
+                <MemoryRouter>
+                    <BusinessStep {...defaultProps} formData={formDataWith(to)} />
+                </MemoryRouter>,
+            );
+        };
+
+        test('keeps the profile company website and its visibility between document methods', () => {
+            switchMethod(UTILITY_BILL, TAX_LICENSE);
+
+            expect(mockUpdateFieldWithoutTouch).toHaveBeenCalledWith(
+                'companyAddressVerificationDocuments',
+                [],
+            );
+            expect(mockUpdateFieldWithoutTouch).not.toHaveBeenCalledWith(
+                'businessWebsite',
+                expect.anything(),
+            );
+            expect(mockUpdateFieldWithoutTouch).not.toHaveBeenCalledWith(
+                'facilityWebsitePubliclyVisible',
+                expect.anything(),
+            );
+        });
+
+        test('keeps the profile company website when switching to the website method', () => {
+            switchMethod(UTILITY_BILL, WEBSITE);
+
+            expect(mockUpdateFieldWithoutTouch).not.toHaveBeenCalledWith(
+                'businessWebsite',
+                expect.anything(),
+            );
+            expect(mockUpdateFieldWithoutTouch).not.toHaveBeenCalledWith(
+                'facilityWebsitePubliclyVisible',
+                expect.anything(),
+            );
+        });
+
+        test('clears the website and its visibility when it stops being the evidence', () => {
+            switchMethod(WEBSITE, UTILITY_BILL);
+
+            expect(mockUpdateFieldWithoutTouch).toHaveBeenCalledWith('businessWebsite', '');
+            expect(mockUpdateFieldWithoutTouch).toHaveBeenCalledWith(
+                'facilityWebsitePubliclyVisible',
+                false,
+            );
+        });
+    });
+
     describe('editable company name and address (enable_claim_name_address_edit)', () => {
         const SLC_NOTE_TEXT = /will be shown on the production location page once your claim is approved/;
         const stateWithFlag = active => ({
