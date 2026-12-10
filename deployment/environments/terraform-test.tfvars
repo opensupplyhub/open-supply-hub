@@ -177,3 +177,12 @@ list_cleaning_results_bucket_owner = "343975343274"
 earth_genome_contributor_id_secret_name = "oshub/test/earth-genome-contributor-id"
 earth_index_api_key_secret_name         = "oshub/test/earth-index-api-key"
 earth_index_project_id_secret_name      = "oshub/test/earth-index-project-id"
+
+# OSDEV-3999 / OSDEV-3805 QA: the test copy of the claims automation
+# pipeline's review function (auto-claims stack, this account), which the
+# live claim check (OSDEV-3804) invokes from test. The copy reads its own
+# secret (test/api/data) and refuses a production API URL, so a call from
+# here never touches production claims. The auto-claims stack's
+# LiveCheckTestCallerRoleArn parameter must name this environment's app
+# task role. The feature itself stays behind the claim_live_check switch.
+claims_live_review_function = "arn:aws:lambda:us-east-1:343975343274:function:auto-claims-moderate-claim-test"
