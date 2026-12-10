@@ -321,3 +321,75 @@ class ContributorsListAPIEndpointTest(TestCase):
         contributor_names = list(zip(*response.json()))[1]
         self.assertIn(self.contrib_one_name, contributor_names)
         self.assertIn(self.contrib_six_name, contributor_names)
+
+
+class AnonymizedContributorsListTest(TestCase):
+    """
+    A contributor whose sources are all anonymized has no locations
+    attributed to it in search, so it must not be offered in the contributor
+    filter drop-down or counted as active (OSDEV-4082).
+    """
+
+    def setUp(self):
+        self.anonymized_only = self._make_contributor(
+            "anonymized@example.com", "contributor with only anonymized SLC"
+        )
+        self._add_contribution(self.anonymized_only, is_anonymized=True)
+        self._add_contribution(self.anonymized_only, is_anonymized=True)
+
+        self.mixed = self._make_contributor(
+            "mixed@example.com", "contributor with anonymized and plain"
+        )
+        self._add_contribution(self.mixed, is_anonymized=True)
+        self._add_contribution(self.mixed, is_anonymized=False)
+
+    @staticmethod
+    def _make_contributor(email, name):
+        return Contributor.objects.create(
+            admin=User.objects.create(email=email),
+            name=name,
+            contrib_type="Brand / Retailer",
+        )
+
+    @staticmethod
+    def _add_contribution(contributor, is_anonymized):
+        source = Source.objects.create(
+            source_type=Source.SINGLE,
+            contributor=contributor,
+            is_anonymized=is_anonymized,
+        )
+        FacilityListItem.objects.create(
+            row_index=0,
+            source=source,
+            sector=[],
+            status=FacilityListItem.MATCHED,
+        )
+
+    def _listed_ids(self):
+        # A fresh cache per request keeps entries from other tests out.
+        with patched_caches(FakeCache()):
+            response = self.client.get("/api/contributors/")
+        self.assertEqual(200, response.status_code)
+        return [row[0] for row in response.json()]
+
+    def test_contributor_with_only_anonymized_sources_is_hidden(self):
+        self.assertNotIn(self.anonymized_only.id, self._listed_ids())
+
+    def test_contributor_with_a_non_anonymized_source_is_listed(self):
+        self.assertIn(self.mixed.id, self._listed_ids())
+
+    def test_active_count_excludes_anonymized_only_contributor(self):
+        response = self.client.get("/api/contributors/active_count/")
+
+        self.assertEqual(200, response.status_code)
+        self.assertEqual({"count": 1}, response.json())
+
+    def test_claimant_contribution_lists_hidden_contributor(self):
+        self.assertNotIn(self.anonymized_only.id, self._listed_ids())
+
+        # Approving the contributor's claim records a CLAIM contribution
+        # through a non-anonymized source (EventApprovalTemplate only
+        # anonymizes SLC events), which is what this stands in for.
+        self._add_contribution(self.anonymized_only, is_anonymized=False)
+
+        self.assertIn(self.anonymized_only.id, self._listed_ids())
