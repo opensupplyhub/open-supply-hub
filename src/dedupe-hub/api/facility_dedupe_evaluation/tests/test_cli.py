@@ -48,8 +48,11 @@ class TestCli(unittest.TestCase):
                 self.assertIn('overall', slices)
                 self.assertIn('merge_rows', slices)
                 self.assertTrue(any(k.startswith('region:') for k in slices))
-                self.assertEqual(slices['merge_rows']['n'], 0)
+                self.assertEqual(slices['merge_rows']['pairs']['n'], 0)
+                self.assertEqual(slices['merge_rows']['items']['n'], 0)
         self.assertTrue(report['dataset']['facility_key_source']
+                        .startswith('derived'))
+        self.assertTrue(report['dataset']['item_key_source']
                         .startswith('derived'))
         with open(os.path.join(self.out, 'report.md')) as f:
             md = f.read()

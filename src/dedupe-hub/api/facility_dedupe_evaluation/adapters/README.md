@@ -35,7 +35,7 @@ Put the column mapping in the adapter's docstring, as `pairs_geo.py` does.
 | `is_merge` | yes | True when the pair records two facilities that were merged. |
 | `facility_id` | see below | The canonical side: `api_facility.id` (an OS ID). |
 | `merged_facility_id` | merge rows | The facility merged into `facility_id`. |
-| `facility_list_item_id` | no | The candidate side: `api_facilitylistitem.id`. |
+| `facility_list_item_id` | no | The candidate side: `api_facilitylistitem.id`. Groups an item's candidate pairs; see below. |
 | `item_name`, `item_address` | yes | The candidate's raw values. Do not clean them: matchers clean the way they need to. |
 | `item_country` | yes | Upper-case ISO-2 code. Region slices use it. |
 | `fac_name`, `fac_address` | yes | The facility's raw values. |
@@ -59,6 +59,19 @@ it trained on. Give every pair a `facility_id` whenever the source has one.
 - **Merge rows** need real IDs for both facilities (`facility_id` and
   `merged_facility_id`); the loader fails without them.
 
+## Item IDs
+
+Outcomes are judged per item, on all of its candidate pairs together, and the
+splits keep an item's pairs in one partition. Nothing new is required of an
+adapter for this: the loader sets each pair's `item_key` (an adapter never
+does).
+
+- **All pairs have a `facility_list_item_id`**: used as is.
+- **None has one**: the loader derives a key from the item's name, address
+  and country (case and spacing ignored), so pairs with identical item values
+  are one item. The report says the key was derived.
+- **Some have one**: the loader fails. Fill them all or none.
+
 ## Worked example: `pairs_geo.py`
 
 The `pairs_geo` export has one row per moderated match: `match_id`, `status`
@@ -68,5 +81,6 @@ address, country and coordinates. It has no facility IDs and no merge rows.
 The adapter maps `match_id` to `pair_id`, `status` to `label`, and the item
 and facility columns to their canonical fields, using the raw name and
 address. It ignores the export's pre-cleaned columns and its `confidence`
-(the score production gave the pair, which the harness cannot reproduce). It leaves `facility_id` empty, so the loader derives the key. An
+(the score production gave the pair, which the harness cannot reproduce). It leaves `facility_id` and `facility_list_item_id` empty, so the loader
+derives both keys. An
 unknown status fails the load.

@@ -38,6 +38,12 @@ A `PairSet` iterates `Pair`s (see `harness/schema.py`: item and facility
 name, address, country and coordinates) and has `labels` as a numpy array.
 Clean text inside the matcher; adapters pass raw values through.
 
+A matcher scores pairs only. Grouping pairs into items, grading each pair
+and deciding each item's outcome (including "multiple above threshold" when
+two or more of an item's candidates reach `auto`) all happen in the harness,
+from your scores and your `thresholds()`. A matcher needs nothing extra for
+them and can ignore `PairSet.item_keys`.
+
 ### Rules
 
 - **Derive thresholds from `val`**, not fixed numbers, unless the matcher

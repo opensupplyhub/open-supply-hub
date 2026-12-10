@@ -1,13 +1,15 @@
 """
 Writes report.html, report.md, report.json and config.json from the runner's
-results.
+results. report.html and report.md are the same document, built once
+(`build_document`) and rendered twice.
 
-report.html and report.md read in moderation terms (correct and incorrect
-matches, pairs sent to review, correctly new pairs, duplicates) rather than
-precision and recall; METRIC_TEXT gives each metric's label, and a metric
-without one (mcc) stays out of them. The code and report.json keep every
-metric under its standard name. report.html and report.md
-are the same document, built once (`build_document`) and rendered twice.
+Every slice has two sections:
+- Pair predictions: each pair graded Automated Success, Human Moderated or
+  Automated Mistake, plus the pair-level precision/recall measures.
+- Item outcomes: one moderation outcome per item and the item-level shares.
+  This section is worded in moderation terms only (ITEM_METRIC_TEXT,
+  OUTCOME_TEXT). report.json and the code keep every metric under its
+  standard name at both levels; MCC stays out of report.html and report.md.
 
 Reports carry aggregate numbers only. This module receives the results dict
 from runner.evaluate, which holds counts, rates and matcher metadata, never
@@ -22,10 +24,16 @@ import math
 import os
 import re
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from facility_dedupe_evaluation.harness.metrics import (
+    AUTOMATED_MISTAKE,
+    AUTOMATED_SUCCESS,
+    GRADES,
+    HUMAN_MODERATED,
+    ITEM_METRICS,
     METRICS,
+    MULTIPLE,
     NEEDS_REVIEW,
     OUTCOMES,
 )
@@ -41,38 +49,81 @@ TITLE = 'Facility dedupe evaluation report'
 # in the HTML region comparison.
 MAIN_REGIONS = 3
 
-# (label, how it is computed) for each metric the reports show, in order.
-METRIC_TEXT = {
-    'auto_precision': (
-        'Correct share of auto-matches',
-        'correct matches ÷ (correct + incorrect matches)'),
-    'auto_recall': (
-        'True matches auto-matched',
-        'correct matches ÷ all true matches (CONFIRMED pairs)'),
-    'candidate_recall': (
-        'True matches caught',
-        '(correct matches + true matches sent to review) ÷ all true '
-        'matches; every true match not caught becomes a duplicate'),
-    'pr_auc': (
-        'Score ranking quality',
-        'how well the scores put true matches ahead of non-matches, '
-        'whatever the thresholds: for each true match, the correct share '
-        'among pairs scored at least as high, averaged (1 is perfect; n/a '
-        'for matchers that supply only decisions)'),
+GRADE_TEXT = {
+    AUTOMATED_SUCCESS: (
+        'Automated Success',
+        'the score was right without a moderator: a true match (CONFIRMED) '
+        'auto-matched, or a non-match (REJECTED) scored at or below the '
+        'review threshold'),
+    HUMAN_MODERATED: (
+        'Human Moderated',
+        'scored between the thresholds, so a moderator decides, whatever '
+        'the label'),
+    AUTOMATED_MISTAKE: (
+        'Automated Mistake',
+        'the score was the opposite of the label: a true match scored at or '
+        'below the review threshold (missed), or a non-match auto-matched'),
 }
 
-# The metrics report.html and report.md show; report.json has all of METRICS.
-REPORT_METRICS = tuple(m for m in METRICS if m in METRIC_TEXT)
+# (label, how it is computed) for each pair measure the reports show; mcc has
+# no entry, so it stays in report.json only.
+PAIR_METRIC_TEXT = {
+    'auto_precision': (
+        'Auto-match precision',
+        'CONFIRMED pairs auto-matched ÷ all pairs auto-matched'),
+    'auto_recall': (
+        'Auto-match recall',
+        'CONFIRMED pairs auto-matched ÷ all CONFIRMED pairs'),
+    'candidate_recall': (
+        'Candidate recall',
+        'CONFIRMED pairs auto-matched or sent to review ÷ all CONFIRMED '
+        'pairs'),
+    'pr_auc': (
+        'PR-AUC',
+        'area under the precision-recall curve (average precision): how '
+        'well the scores rank CONFIRMED pairs ahead of REJECTED ones, '
+        'whatever the thresholds (1 is perfect; n/a for matchers that '
+        'supply only decisions)'),
+}
+PAIR_REPORT_METRICS = tuple(m for m in METRICS if m in PAIR_METRIC_TEXT)
+
+# Item measures, in moderation terms only.
+ITEM_METRIC_TEXT = {
+    'auto_precision': (
+        'Correct share of auto-matched items',
+        'correct matches ÷ (correct + incorrect matches)'),
+    'auto_recall': (
+        'Items with a true match auto-matched',
+        'correct matches ÷ items with a true match'),
+    'candidate_recall': (
+        'Items with a true match caught',
+        'items with a true match that were correctly matched, sent to '
+        'review or had several candidates at or above the auto-match '
+        'threshold ÷ items with a true match; every one not caught becomes '
+        'a duplicate'),
+}
 
 OUTCOME_TEXT = {
-    'correct_match': ('Correct match', 'a true match, auto-matched'),
-    'incorrect_match': ('Incorrect match', 'a non-match, auto-matched'),
-    'needs_review': ('Needs review', 'sent to a moderator'),
-    'correctly_new': ('Correctly new',
-                      'a non-match, neither matched nor sent to review'),
-    'duplicate': ('Duplicate',
-                  'a true match, neither matched nor sent to review, so a '
-                  'duplicate facility would be created'),
+    'correct_match': (
+        'Correct match',
+        'exactly one candidate auto-matched, and it is a true match'),
+    'incorrect_match': (
+        'Incorrect match',
+        'exactly one candidate auto-matched, and it is a non-match'),
+    MULTIPLE: (
+        'Multiple above threshold',
+        'two or more candidates at or above the auto-match threshold, so a '
+        'moderator has to choose'),
+    NEEDS_REVIEW: (
+        'Needs review',
+        'no candidate auto-matched, at least one sent to a moderator'),
+    'correctly_new': (
+        'Correctly new',
+        'no candidate matched or sent to review, and none is a true match'),
+    'duplicate': (
+        'Duplicate',
+        'no candidate matched or sent to review, but one is a true match, '
+        'so a duplicate facility would be created'),
 }
 
 # ---------------------------------------------------------------- numbers
@@ -92,7 +143,9 @@ def mean_spread(values: List[Optional[float]]) -> Dict[str, Optional[float]]:
 
 
 def summarize(results: Dict[str, Any]) -> Dict[str, Any]:
-    """{role: {slice: {'metrics': {m: mean_spread}, 'outcomes': {...}}}}"""
+    """{role: {slice: {'pairs': {'metrics', 'grades'},
+                       'items': {'metrics', 'outcomes'}}}}, each value a
+    mean_spread across seeds."""
     seeds = results['seeds']
     per_seed = results['per_seed']
     slice_names = list(per_seed[seeds[0]]['candidate']['slices'])
@@ -101,11 +154,25 @@ def summarize(results: Dict[str, Any]) -> Dict[str, Any]:
         summary[role] = {}
         for name in slice_names:
             rows = [per_seed[s][role]['slices'][name] for s in seeds]
+            pairs = [r['pairs'] for r in rows]
+            items = [r['items'] for r in rows]
             summary[role][name] = {
-                'metrics': {m: mean_spread([r['metrics'][m] for r in rows])
-                            for m in METRICS},
-                'outcomes': {o: mean_spread([r['outcomes'][o] for r in rows])
-                             for o in OUTCOMES},
+                'pairs': {
+                    'metrics': {m: mean_spread([p['metrics'][m]
+                                                for p in pairs])
+                                for m in METRICS},
+                    'grades': {g: mean_spread([p['grades'][g]
+                                               for p in pairs])
+                               for g in GRADES},
+                },
+                'items': {
+                    'metrics': {m: mean_spread([i['metrics'][m]
+                                                for i in items])
+                                for m in ITEM_METRICS},
+                    'outcomes': {o: mean_spread([i['outcomes'][o]
+                                                 for i in items])
+                                 for o in OUTCOMES},
+                },
             }
     return summary
 
@@ -144,6 +211,7 @@ def slice_label(name: str) -> str:
 #
 # A document is a list of blocks:
 #   ('h1' | 'h2' | 'h3', text)
+#   ('sub', text)                        a heading inside a slice
 #   ('p', text)
 #   ('ul', [text, ...])
 #   ('table', header, rows, first_numeric_column)
@@ -180,19 +248,23 @@ def _table(header: Sequence[str], rows: List[List[str]],
 
 def _seeds_note(n_seeds: int) -> str:
     return (f'Each value is the mean ± sample standard deviation across the '
-            f'{n_seeds} seeds. Open "Per seed" below a table to see every '
+            f'{n_seeds} seeds. Open "Per seed" below a section to see every '
             'seed.')
+
+
+def _meaning_table(head: str, text: Dict[str, Tuple[str, str]]) -> Block:
+    return _table([head, 'meaning'],
+                  [[label, meaning] for label, meaning in text.values()], 99)
 
 
 def build_document(results: Dict[str, Any],
                    generated_at: str) -> List[Block]:
     """The report, aggregated across seeds, with every seed's values in a
-    collapsed "Per seed" block under each aggregate."""
+    collapsed "Per seed" block under each section."""
     seeds = results['seeds']
     roles = results['roles']
     per_seed = results['per_seed']
     data = results['dataset']
-    summary = summarize(results)
     seed_cols = [f'seed {s}' for s in seeds]
     doc: List[Block] = [('h1', TITLE), ('p', f'Generated {generated_at}.')]
 
@@ -201,21 +273,25 @@ def build_document(results: Dict[str, Any],
         f'Pairs: {data["pairs"]} ({data["confirmed"]} true matches '
         f'(CONFIRMED), {data["rejected"]} non-matches (REJECTED); merge '
         f'rows: {data["merge_rows"]})',
+        f'Items: {data["items"]} (each item is one record with all of its '
+        'candidate facilities)',
         f'Facility key: {data["facility_key_source"]}',
+        f'Item key: {data["item_key_source"]}',
         'Split ratios (train/val/test): '
         + '/'.join(str(r) for r in results['ratios'])
-        + f', on {len(seeds)} seeds: ' + ', '.join(str(s) for s in seeds),
+        + f', on {len(seeds)} seeds: ' + ', '.join(str(s) for s in seeds)
+        + '. An item\'s pairs always stay in the same partition.',
         f'Regions: {len(results["regions"])} countries, each reported on '
         'its own',
-        f'True-match share: {share:.1%}. The correct share of auto-matches '
-        'and the outcome rates depend on it; if the sample was drawn to '
-        'balance labels, they are not production rates.',
+        f'True-match share of pairs: {share:.1%}. The rates depend on it; '
+        'if the sample was drawn to balance labels, they are not production '
+        'rates.',
     ]
     sizes = [[str(s)] + [str(per_seed[s]['partition_sizes'][part])
                          for part in ('train', 'val', 'test')]
              for s in seeds]
     doc += [('h2', 'Dataset'), ('ul', items),
-            ('details', 'Per seed: partition sizes',
+            ('details', 'Per seed: partition sizes (pairs)',
              [_table(['seed', 'train', 'val', 'test'], sizes, 1)])]
 
     rows = []
@@ -244,34 +320,37 @@ def build_document(results: Dict[str, Any],
     doc += [('h2', 'Thresholds'),
             ('p', 'Each matcher derives its thresholds on its seed\'s '
                   'validation partition, or uses fixed production ones. A '
-                  'score at '
-                  'or above the auto-match threshold is matched without '
-                  'review; a score above the review threshold goes to a '
-                  'moderator; anything else, including no score, becomes a '
-                  'new facility.'),
+                  'score at or above the auto-match threshold is matched '
+                  'without review; a score above the review threshold goes '
+                  'to a moderator; anything else, including no score, '
+                  'becomes a new facility.'),
             _table(['role', 'auto-match at or above', 'review above'],
                    aggregate, 1),
             ('details', 'Per seed: thresholds',
              [_table(['role'] + seed_cols, detail, 99)])]
 
     doc += [('h2', 'How to read the results'),
-            _table(['measure', 'meaning'],
-                   [[label, meaning]
-                    for label, meaning in METRIC_TEXT.values()], 99),
-            ('p', 'Each pair gets exactly one outcome, and the counts add up '
-                  'to the slice size:'),
-            _table(['outcome', 'meaning'],
-                   [[label, meaning]
-                    for label, meaning in OUTCOME_TEXT.values()], 99)]
+            ('p', 'Every slice has two sections. Pair predictions grade '
+                  'each pair the model scored, on its own:'),
+            _meaning_table('grade', GRADE_TEXT),
+            _meaning_table('pair measure', PAIR_METRIC_TEXT),
+            ('p', 'Item outcomes judge each item once, on all of its '
+                  'candidates together, the way moderation does. Every item '
+                  'gets exactly one outcome, and the counts add up to the '
+                  'items in the slice. An item has a true match when any of '
+                  'its candidates is CONFIRMED.'),
+            _meaning_table('outcome', OUTCOME_TEXT),
+            _meaning_table('item measure', ITEM_METRIC_TEXT)]
 
     doc += [('h2', 'Results by slice'),
-            ('p', 'Measured on each seed\'s test partition. '
-             + _seeds_note(len(seeds)))]
+            ('p', 'Measured on each seed\'s test partition. An item is in a '
+                  'region by its country and in merge rows when any of its '
+                  'pairs is a merge row. ' + _seeds_note(len(seeds)))]
     names = list(per_seed[seeds[0]]['candidate']['slices'])
     regions = [n for n in names if n.startswith(REGION_PREFIX)]
     for name in names:
         if name not in regions:
-            doc += _slice_blocks(name, results, summary)
+            doc += _slice_blocks(name, results)
     if regions:
         doc += [
             ('h3', 'Regions'),
@@ -281,86 +360,139 @@ def build_document(results: Dict[str, Any],
             ('compare', 'Choose regions', [
                 (name[len(REGION_PREFIX):], slice_label(name),
                  i < MAIN_REGIONS,
-                 _slice_blocks(name, results, summary, heading=False))
+                 _slice_blocks(name, results, heading=False))
                 for i, name in enumerate(regions)])]
     return doc
 
 
+# A column of a results table: (header, kind, value from one seed's result).
+# kind 'count': (count, rate); 'split': (a, b); 'value': a number or None.
+Column = Tuple[str, str, Callable[[Dict[str, Any]], Any]]
+
+
+def _count(key: str, counts: str, rates: str) -> Callable:
+    return lambda r: (r[counts][key], r[rates][key])
+
+
+def _split(field: str, key: str, a: str, b: str) -> Callable:
+    return lambda r: (r[field][key][a], r[field][key][b])
+
+
+def _value(field: str, key: str) -> Callable:
+    return lambda r: r[field][key]
+
+
+def _aggregate_cell(kind: str, values: List[Any]) -> Any:
+    if kind == 'count':
+        return Stack(_fmt_spread(mean_spread([float(c) for c, _ in values]),
+                                 0),
+                     _fmt(mean_spread([r for _, r in values])['mean']))
+    if kind == 'split':
+        return ' / '.join(
+            _fmt(mean_spread([float(v[i]) for v in values])['mean'], 0)
+            for i in (0, 1))
+    return _fmt_spread(mean_spread(values))
+
+
+def _seed_cell(kind: str, value: Any) -> Any:
+    if kind == 'count':
+        return Stack(str(value[0]), _fmt(value[1]))
+    if kind == 'split':
+        return f'{value[0]} / {value[1]}'
+    return _fmt(value)
+
+
+def _results_tables(columns: List[Column], roles, seeds,
+                    get: Callable[[int, str], Dict[str, Any]]):
+    """(aggregate table, per-seed table): one row per matcher (per seed),
+    one column per measure."""
+    header = [c[0] for c in columns]
+    aggregate = [[role] + [_aggregate_cell(kind, [fn(get(s, role))
+                                                  for s in seeds])
+                           for _, kind, fn in columns]
+                 for role in roles]
+    detail = [[role, str(s)] + [_seed_cell(kind, fn(get(s, role)))
+                                for _, kind, fn in columns]
+              for role in roles for s in seeds]
+    return (_table(['matcher'] + header, aggregate, 1),
+            _table(['matcher', 'seed'] + header, detail, 2))
+
+
+def _grade_columns() -> List[Column]:
+    columns: List[Column] = []
+    for grade in GRADES:
+        label = GRADE_TEXT[grade][0]
+        columns.append((label, 'count', _count(grade, 'grades',
+                                               'grade_rates')))
+        columns.append((label.split()[-1] + ': true / non-matches', 'split',
+                        _split('grades_by_label', grade, 'confirmed',
+                               'rejected')))
+    return columns
+
+
+def _outcome_columns() -> List[Column]:
+    columns: List[Column] = []
+    for outcome in OUTCOMES:
+        columns.append((OUTCOME_TEXT[outcome][0], 'count',
+                        _count(outcome, 'outcomes', 'outcome_rates')))
+        if outcome in (MULTIPLE, NEEDS_REVIEW):
+            short = 'Multiple' if outcome == MULTIPLE else 'Review'
+            columns.append((f'{short}: with / without true match', 'split',
+                            _split('outcomes_by_true_match', outcome,
+                                   'true_match', 'no_true_match')))
+    return columns
+
+
 def _slice_blocks(name: str, results: Dict[str, Any],
-                  summary: Dict[str, Any],
                   heading: bool = True) -> List[Block]:
     seeds = results['seeds']
     roles = results['roles']
 
-    def at(seed, role):
-        return results['per_seed'][seed][role]['slices'][name]
+    def getter(level):
+        return lambda seed, role: \
+            results['per_seed'][seed][role]['slices'][name][level]
 
-    sizes = [at(s, 'candidate')['n'] for s in seeds]
+    pairs, items = getter('pairs'), getter('items')
+    pair_sizes = [pairs(s, 'candidate')['n'] for s in seeds]
+    item_sizes = [items(s, 'candidate')['n'] for s in seeds]
     blocks: List[Block] = [('h3', slice_label(name))] if heading else []
-    blocks += [
-        ('p', 'Pairs per seed: '
-         + _fmt_spread(mean_spread([float(n) for n in sizes]), 0) + '.')]
-    if not any(sizes):
-        return blocks + [('p', 'No pairs in this slice: n/a.')]
+    blocks += [('p', 'Per seed: '
+                + _fmt_spread(mean_spread([float(n) for n in item_sizes]), 0)
+                + ' items, '
+                + _fmt_spread(mean_spread([float(n) for n in pair_sizes]), 0)
+                + ' pairs.')]
+    if not any(pair_sizes):
+        return blocks + [('p', 'Nothing in this slice: n/a.')]
 
-    # One row per matcher; one column per measure or outcome. Needs review
-    # is followed by its split into true matches and non-matches.
-    review_split = 'Review: true / non-matches'
-    outcome_cols = []
-    for outcome in OUTCOMES:
-        outcome_cols.append(OUTCOME_TEXT[outcome][0])
-        if outcome == NEEDS_REVIEW:
-            outcome_cols.append(review_split)
-
-    def outcome_cells(role, seed=None):
-        cells = []
-        for outcome in OUTCOMES:
-            if seed is None:
-                count = _fmt_spread(summary[role][name]['outcomes'][outcome],
-                                    0)
-                rate = _fmt(mean_spread(
-                    [at(s, role)['outcome_rates'][outcome]
-                     for s in seeds])['mean'])
-            else:
-                count = str(at(seed, role)['outcomes'][outcome])
-                rate = _fmt(at(seed, role)['outcome_rates'][outcome])
-            cells.append(Stack(count, rate))
-            if outcome == NEEDS_REVIEW:
-                if seed is None:
-                    by_label = [at(s, role)['needs_review_by_label']
-                                for s in seeds]
-                    cells.append(' / '.join(
-                        _fmt(mean_spread([float(b[k]) for b in by_label])
-                             ['mean'], 0)
-                        for k in ('confirmed', 'rejected')))
-                else:
-                    b = at(seed, role)['needs_review_by_label']
-                    cells.append(f'{b["confirmed"]} / {b["rejected"]}')
-        return cells
-
-    metric_cols = [METRIC_TEXT[m][0] for m in REPORT_METRICS]
-    metric_rows = [[role] + [_fmt_spread(summary[role][name]['metrics'][m])
-                             for m in REPORT_METRICS]
-                   for role in roles]
-    outcome_rows = [[role] + outcome_cells(role) for role in roles]
-    seed_metric_rows = [[role, str(s)]
-                        + [_fmt(at(s, role)['metrics'][m])
-                           for m in REPORT_METRICS]
-                        for role in roles for s in seeds]
-    seed_outcome_rows = [[role, str(s)] + outcome_cells(role, s)
-                         for role in roles for s in seeds]
-
+    label = slice_label(name)
+    grades, grades_seed = _results_tables(_grade_columns(), roles, seeds,
+                                          pairs)
+    pair_metrics, pair_metrics_seed = _results_tables(
+        [(PAIR_METRIC_TEXT[m][0], 'value', _value('metrics', m))
+         for m in PAIR_REPORT_METRICS], roles, seeds, pairs)
+    shares, shares_seed = _results_tables(
+        [(ITEM_METRIC_TEXT[m][0], 'value', _value('metrics', m))
+         for m in ITEM_METRICS], roles, seeds, items)
+    outcomes, outcomes_seed = _results_tables(_outcome_columns(), roles,
+                                              seeds, items)
+    counts = ', '.join(f'{s}: {i} items, {p} pairs'
+                       for s, i, p in zip(seeds, item_sizes, pair_sizes))
     return blocks + [
-        _table(['matcher'] + metric_cols, metric_rows, 1),
-        ('p', 'Outcomes: count of pairs, with the rate (share of the '
-              'slice) below it.'),
-        _table(['matcher'] + outcome_cols, outcome_rows, 1),
-        ('details', f'Per seed: {slice_label(name)}', [
-            ('p', 'Pairs per seed: '
-             + ', '.join(f'{s}: {n}' for s, n in zip(seeds, sizes)) + '.'),
-            _table(['matcher', 'seed'] + metric_cols, seed_metric_rows, 2),
-            _table(['matcher', 'seed'] + outcome_cols, seed_outcome_rows,
-                   2)])]
+        ('sub', 'Pair predictions'),
+        ('p', 'Count of pairs per grade, with the rate (share of the '
+              'slice\'s pairs) below it.'),
+        grades,
+        pair_metrics,
+        ('details', f'Per seed: pair predictions, {label}',
+         [grades_seed, pair_metrics_seed]),
+        ('sub', 'Item outcomes'),
+        shares,
+        ('p', 'Count of items per outcome, with the rate (share of the '
+              'slice\'s items) below it.'),
+        outcomes,
+        ('details', f'Per seed: item outcomes, {label}',
+         [('p', counts + '.'), shares_seed, outcomes_seed]),
+    ]
 
 # -------------------------------------------------------------- renderers
 
@@ -389,6 +521,8 @@ def _md_lines(doc: List[Block]) -> List[str]:
         kind = block[0]
         if kind in ('h1', 'h2', 'h3'):
             lines += ['#' * int(kind[1]) + ' ' + block[1], '']
+        elif kind == 'sub':
+            lines += ['#### ' + block[1], '']
         elif kind == 'p':
             lines += [block[1], '']
         elif kind == 'ul':
@@ -456,6 +590,8 @@ p, ul { max-width: 72rem; }
 .card { border: 1px solid #d0d7de; border-radius: 6px;
         padding: 0 .9rem .3rem; overflow-x: auto; }
 .card h4 { font-size: 1rem; margin: .7rem 0 .2rem; }
+h5 { font-size: .95rem; margin: 1.2rem 0 .2rem; color: #59636e;
+     text-transform: uppercase; letter-spacing: .03em; }
 .card table { font-size: .85rem; width: 100%; }
 @media print { body { margin: 0; max-width: none; } }
 """.strip()
@@ -501,6 +637,8 @@ def _html_parts(doc: List[Block], css: List[str]) -> List[str]:
         kind = block[0]
         if kind in ('h1', 'h2', 'h3'):
             parts.append(f'<{kind}>{html.escape(block[1])}</{kind}>')
+        elif kind == 'sub':
+            parts.append(f'<h5>{html.escape(block[1])}</h5>')
         elif kind == 'p':
             parts.append(f'<p>{html.escape(block[1])}</p>')
         elif kind == 'ul':
@@ -575,6 +713,7 @@ def run_config(results: Dict[str, Any], generated_at: str) -> Dict[str, Any]:
         'seeds': results['seeds'],
         'ratios': results['ratios'],
         'facility_key_source': results['dataset']['facility_key_source'],
+        'item_key_source': results['dataset']['item_key_source'],
         'matchers': results['matchers'],
         'thresholds': {
             str(s): {role: results['per_seed'][s][role]['thresholds']

@@ -5,11 +5,14 @@ from dataclasses import replace
 
 from facility_dedupe_evaluation.adapters import ADAPTERS
 from facility_dedupe_evaluation.harness.dataset import (
+    ITEM_KEY_DERIVED,
     KEY_DERIVED,
     KEY_PROVIDED,
     derived_facility_key,
+    derived_item_key,
     load_dataset,
     resolve_facility_keys,
+    resolve_item_keys,
 )
 from facility_dedupe_evaluation.harness.schema import (
     SchemaError,
@@ -96,6 +99,45 @@ class TestFacilityKeyRules(unittest.TestCase):
         self.assertEqual(derived_facility_key(p),
                          derived_facility_key(shouty))
         self.assertEqual(resolved[0].facility_id, derived_facility_key(p))
+
+
+class TestItemKeyRules(unittest.TestCase):
+
+    def setUp(self):
+        self.pairs = [replace(p, item_key=None)
+                      for p in make_pairs(n_facilities=10, merges=2)]
+
+    def test_rule_1_provided_ids_are_used(self):
+        with_ids = [replace(p, facility_list_item_id=f'I{i}')
+                    for i, p in enumerate(self.pairs)]
+        resolved, source = resolve_item_keys(with_ids)
+        self.assertEqual(source, KEY_PROVIDED)
+        self.assertEqual([p.item_key for p in resolved],
+                         [f'I{i}' for i in range(len(with_ids))])
+
+    def test_rule_2_partial_ids_fail(self):
+        mixed = [replace(p, facility_list_item_id='I1') if i % 2 else p
+                 for i, p in enumerate(self.pairs)]
+        with self.assertRaisesRegex(SchemaError, 'Either every pair'):
+            resolve_item_keys(mixed)
+
+    def test_rule_3_derived_key_ignores_case_and_spacing(self):
+        resolved, source = resolve_item_keys(self.pairs)
+        self.assertEqual(source, ITEM_KEY_DERIVED)
+        p = self.pairs[0]
+        shouty = replace(p, item_name=' ' + p.item_name.upper(),
+                         item_address=p.item_address.replace(' ', '  '),
+                         fac_name='another facility')
+        self.assertEqual(derived_item_key(p), derived_item_key(shouty))
+        self.assertEqual(resolved[0].item_key, derived_item_key(p))
+
+    def test_loader_sets_item_keys(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 'pairs_geo.csv')
+            write_pairs_geo_csv(path, make_pairs(n_facilities=20, merges=0))
+            dataset = load_dataset(path, ADAPTERS['pairs_geo'])
+        self.assertEqual(dataset.item_key_source, ITEM_KEY_DERIVED)
+        self.assertTrue(all(dataset.pairs.item_keys))
 
 
 if __name__ == '__main__':

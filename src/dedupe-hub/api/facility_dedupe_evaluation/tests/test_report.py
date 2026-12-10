@@ -3,8 +3,9 @@ import tempfile
 import unittest
 
 from facility_dedupe_evaluation.harness.report import (
-    METRIC_TEXT,
-    OUTCOME_TEXT,
+    ITEM_METRIC_TEXT,
+    PAIR_REPORT_METRICS,
+    PAIR_METRIC_TEXT,
     mean_spread,
     render_html,
     render_markdown,
@@ -66,8 +67,9 @@ class TestReport(unittest.TestCase):
 
     def test_json_keeps_every_metric(self):
         report = json.loads(self.text['report.json'])
-        overall = report['summary']['candidate']['overall']['metrics']
-        self.assertIn('mcc', overall)
+        overall = report['summary']['candidate']['overall']
+        self.assertIn('mcc', overall['pairs']['metrics'])
+        self.assertIn('auto_precision', overall['items']['metrics'])
 
     def test_html_is_a_standalone_page_with_the_same_numbers(self):
         page = self.text['report.html']
@@ -98,12 +100,13 @@ class TestReport(unittest.TestCase):
         for seed in (1, 2, 3):
             self.assertIn(f'seed {seed}', md)
         self.assertIn('±', md)
-        # One row per matcher, one column per measure or outcome.
-        metrics = ' | '.join(label for label, _ in METRIC_TEXT.values())
-        self.assertIn(f'| matcher | {metrics} |', md)
-        self.assertIn(f'| matcher | seed | {metrics} |', md)
-        for label, _ in OUTCOME_TEXT.values():
-            self.assertIn(f' {label} |', md.split('Outcomes:')[1])
+        # One row per matcher, one column per measure, in both sections.
+        for header in (
+                [PAIR_METRIC_TEXT[m][0] for m in PAIR_REPORT_METRICS],
+                [label for label, _ in ITEM_METRIC_TEXT.values()]):
+            columns = ' | '.join(header)
+            self.assertIn(f'| matcher | {columns} |', md)
+            self.assertIn(f'| matcher | seed | {columns} |', md)
         for role in ('baseline', 'candidate'):
             self.assertIn(f'\n| {role} | ', md)
             self.assertIn(f'\n| {role} | 1 | ', md)
@@ -113,8 +116,10 @@ class TestReport(unittest.TestCase):
         self.assertEqual(sorted(report['per_seed']), ['1', '2', '3'])
         overall = report['summary']['candidate']['overall']
         self.assertEqual(
-            overall['metrics']['auto_precision']['n'], 3)
-        self.assertIn('duplicate', overall['outcomes'])
+            overall['pairs']['metrics']['auto_precision']['n'], 3)
+        self.assertIn('automated_mistake', overall['pairs']['grades'])
+        self.assertIn('multiple_above_threshold',
+                      overall['items']['outcomes'])
 
     def test_config_records_what_reproduces_the_run(self):
         config = json.loads(self.text['config.json'])

@@ -7,7 +7,11 @@ pair text ever reaches a report.
 import csv
 import random
 
-from facility_dedupe_evaluation.harness.dataset import Dataset
+from facility_dedupe_evaluation.harness.dataset import (
+    ITEM_KEY_DERIVED,
+    Dataset,
+    derived_item_key,
+)
 from facility_dedupe_evaluation.harness.schema import (
     Pair,
     PairSet,
@@ -39,9 +43,15 @@ def _typo(text, rng):
     return ''.join(chars) + rng.choice(['', ' co', ' limited'])
 
 
-def make_pairs(n_facilities=120, seed=0, merges=6, pairs_per_facility=(1, 5)):
+def make_pairs(n_facilities=120, seed=0, merges=6, pairs_per_facility=(1, 5),
+               extra_candidates=0.08):
     """Facilities with several pairs each, mixed labels, many countries and
-    a few merge rows. CONFIRMED pairs look alike; REJECTED ones don't."""
+    a few merge rows. CONFIRMED pairs look alike; REJECTED ones don't.
+
+    About `extra_candidates` of the items are also compared with a second
+    facility, mostly a non-match and sometimes a second true match, so some
+    items have several candidates. Item keys are derived, as the loader
+    would for a source without facility_list_item_id."""
     rng = random.Random(seed)
     facilities = []
     for f in range(n_facilities):
@@ -66,6 +76,16 @@ def make_pairs(n_facilities=120, seed=0, merges=6, pairs_per_facility=(1, 5)):
                 item_address=item_address, item_country=country,
                 fac_name=name, fac_address=address, fac_country=country,
                 item_lat=10.0, item_lng=20.0, fac_lat=10.0, fac_lng=20.0))
+            if rng.random() < extra_candidates:
+                oid, oname, oaddress, ocountry = rng.choice(facilities)
+                if oid != fid:
+                    pairs.append(Pair(
+                        pair_id=f'P{len(pairs):05d}',
+                        label=int(rng.random() < 0.15), is_merge=False,
+                        facility_id=oid, item_name=item_name,
+                        item_address=item_address, item_country=country,
+                        fac_name=oname, fac_address=oaddress,
+                        fac_country=ocountry))
 
     for m in range(merges):
         (a, name, address, country), (b, *_) = rng.sample(facilities, 2)
@@ -75,11 +95,12 @@ def make_pairs(n_facilities=120, seed=0, merges=6, pairs_per_facility=(1, 5)):
             item_name=_typo(name, rng), item_address=_typo(address, rng),
             item_country=country, fac_name=name, fac_address=address,
             fac_country=country))
-    return PairSet(pairs)
+    return PairSet(p.with_item_key(derived_item_key(p)) for p in pairs)
 
 
 def make_dataset(**kwargs):
-    return Dataset(pairs=make_pairs(**kwargs), facility_key_source='provided')
+    return Dataset(pairs=make_pairs(**kwargs), facility_key_source='provided',
+                   item_key_source=ITEM_KEY_DERIVED)
 
 
 PAIRS_GEO_HEADER = [

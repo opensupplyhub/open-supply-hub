@@ -62,6 +62,17 @@ class TestSplits(unittest.TestCase):
         members = {self.pairs[i].facility_id for i in group}
         self.assertIn(merge.merged_facility_id, members)
 
+    def test_no_item_in_two_partitions(self):
+        # Every candidate of an item stays together, so the item is judged
+        # on all of them.
+        self.assertLess(len(set(self.pairs.item_keys)), len(self.pairs))
+        for seed in SEEDS:
+            train, val, test = ({p.item_key for p in part}
+                                for part in self.splits[seed])
+            self.assertFalse(train & val)
+            self.assertFalse(train & test)
+            self.assertFalse(val & test)
+
     def test_ratios_are_close_to_target(self):
         n = len(self.pairs)
         for seed in SEEDS:

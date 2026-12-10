@@ -3,8 +3,10 @@ Runs the baseline and the candidate on every seed.
 
 For each seed and each matcher the runner builds a fresh instance, checks its
 features, fits it on that seed's train and val partitions only, scores that
-seed's test partition only, and measures every slice. The result holds
-numbers and matcher metadata, never pair data.
+seed's test partition only, and measures every slice twice: pair grades for
+each pair, and one moderation outcome for each item (judged on all of the
+item's candidates). The result holds numbers and matcher metadata, never
+pair data.
 """
 import hashlib
 import json
@@ -21,9 +23,13 @@ from facility_dedupe_evaluation.harness.matcher import (
     load_matcher,
 )
 from facility_dedupe_evaluation.harness.metrics import (
-    evaluate_slice,
+    assign_item_outcomes,
+    evaluate_items,
+    evaluate_pairs,
 )
 from facility_dedupe_evaluation.harness.slices import (
+    item_index,
+    item_slice_masks,
     slice_masks,
 )
 from facility_dedupe_evaluation.harness.splits import (
@@ -78,10 +84,18 @@ def _run_matcher(spec: MatcherSpec, seed: int, train, val, test, regions):
             f'{matcher.name}: score() returned {len(scores)} scores for '
             f'{len(test)} pairs')
     score_metrics = getattr(matcher, 'score_metrics', True)
+    index, first = item_index(test)
+    outcomes, has_true_match = assign_item_outcomes(
+        scores, test.labels, index, len(first), thr)
+    item_masks = item_slice_masks(test, index, first, regions)
     slices = {}
     for name, mask in slice_masks(test, regions).items():
-        slices[name] = evaluate_slice(scores[mask], test.labels[mask], thr,
-                                      score_metrics=score_metrics)
+        items = item_masks[name]
+        slices[name] = {
+            'pairs': evaluate_pairs(scores[mask], test.labels[mask], thr,
+                                    score_metrics=score_metrics),
+            'items': evaluate_items(outcomes[items], has_true_match[items]),
+        }
     info = {
         'name': matcher.name,
         'feature_names': list(matcher.feature_names),
@@ -132,13 +146,16 @@ def evaluate(dataset: Dataset, candidate: MatcherSpec,
         per_seed[seed] = seed_result
 
     labels = pairs.labels
+    _, first = item_index(pairs)
     return {
         'dataset': {
             'pairs': len(pairs),
+            'items': len(first),
             'confirmed': int(labels.sum()),
             'rejected': int(len(labels) - labels.sum()),
             'merge_rows': int(pairs.is_merge.sum()),
             'facility_key_source': dataset.facility_key_source,
+            'item_key_source': dataset.item_key_source,
         },
         'roles': list(roles),
         'seeds': list(seeds),

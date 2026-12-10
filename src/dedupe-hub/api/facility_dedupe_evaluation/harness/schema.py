@@ -46,9 +46,15 @@ class Pair:
     merged_facility_id: Optional[str] = None
     # Candidate side: `api_facilitylistitem.id`, when the source has it.
     facility_list_item_id: Optional[str] = None
+    # The item this pair belongs to; every candidate of one item shares it.
+    # Set by the dataset loader (see dataset.py), never by an adapter.
+    item_key: Optional[str] = None
 
     def with_facility_id(self, facility_id: str) -> 'Pair':
         return replace(self, facility_id=facility_id)
+
+    def with_item_key(self, item_key: str) -> 'Pair':
+        return replace(self, item_key=item_key)
 
 
 def validate_pair(pair: Pair) -> None:
@@ -76,6 +82,8 @@ class PairSet:
         self.is_merge = np.array([p.is_merge for p in self._pairs],
                                  dtype=bool)
         self.countries = np.array([p.item_country for p in self._pairs],
+                                  dtype=object)
+        self.item_keys = np.array([p.item_key for p in self._pairs],
                                   dtype=object)
 
     def __len__(self) -> int:

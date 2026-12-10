@@ -5,6 +5,7 @@ import unittest
 
 import numpy as np
 
+from facility_dedupe_evaluation.harness.dataset import ITEM_KEY_DERIVED
 from facility_dedupe_evaluation.harness.matcher import (
     MatcherError,
     Thresholds,
@@ -146,8 +147,27 @@ class TestBaselineAndCandidate(unittest.TestCase):
             self.assertEqual(list(per_seed['candidate']['slices']),
                              list(per_seed['baseline']['slices']))
             merge = per_seed['candidate']['slices']['merge_rows']
-            self.assertGreater(merge['n'], 0)
-            self.assertEqual(merge['metrics']['auto_recall'], 1.0)
+            self.assertGreater(merge['pairs']['n'], 0)
+            self.assertGreater(merge['items']['n'], 0)
+            self.assertEqual(merge['pairs']['metrics']['auto_recall'], 1.0)
+
+    def test_item_outcomes_cover_every_test_item(self):
+        for seed in SEEDS:
+            for role in ('baseline', 'candidate'):
+                result = self.results['per_seed'][seed][role]
+                items = result['slices']['overall']['items']
+                self.assertEqual(sum(items['outcomes'].values()),
+                                 items['n'])
+                pairs = result['slices']['overall']['pairs']
+                self.assertLessEqual(items['n'], pairs['n'])
+        # The perfect matcher auto-matches every true match, so an item
+        # with two true matches is multiple_above_threshold.
+        total = sum(self.results['per_seed'][s]['candidate']['slices']
+                    ['overall']['items']['outcomes']
+                    ['multiple_above_threshold'] for s in SEEDS)
+        self.assertGreater(total, 0)
+        self.assertEqual(self.results['dataset']['item_key_source'],
+                         ITEM_KEY_DERIVED)
 
 
 class TestPrecomputed(unittest.TestCase):
@@ -177,8 +197,8 @@ class TestPrecomputed(unittest.TestCase):
         info = results['matchers']['candidate']
         self.assertFalse(info['checked_by_harness'])
         overall = results['per_seed'][1]['candidate']['slices']['overall']
-        self.assertEqual(overall['metrics']['auto_precision'], 1.0)
-        self.assertIsNotNone(overall['metrics']['pr_auc'])
+        self.assertEqual(overall['pairs']['metrics']['auto_precision'], 1.0)
+        self.assertIsNotNone(overall['pairs']['metrics']['pr_auc'])
 
     def test_decisions_report_no_pr_auc(self):
         self._write('decision',
@@ -187,8 +207,8 @@ class TestPrecomputed(unittest.TestCase):
             _PRECOMPUTED, {'path': self.path}),
             baseline=MatcherSpec(f'{_HERE}:RecordingMatcher'), seeds=[1])
         overall = results['per_seed'][1]['candidate']['slices']['overall']
-        self.assertIsNone(overall['metrics']['pr_auc'])
-        self.assertEqual(overall['metrics']['auto_recall'], 1.0)
+        self.assertIsNone(overall['pairs']['metrics']['pr_auc'])
+        self.assertEqual(overall['pairs']['metrics']['auto_recall'], 1.0)
 
     def test_missing_rows_fail(self):
         self._write('score', lambda p: 0.5)

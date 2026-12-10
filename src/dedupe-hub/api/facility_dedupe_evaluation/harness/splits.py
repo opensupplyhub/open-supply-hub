@@ -4,7 +4,9 @@ and country.
 
 Grouping: every pair of one facility lands in the same partition, so a model
 is always tested on facilities it never saw. A merge row links its two
-facilities, so both (and all their other pairs) form one group.
+facilities, so both (and all their other pairs) form one group. Every pair
+of one item also lands together, so each item is judged on all of its
+candidates; an item compared with two facilities joins their groups.
 
 Stratification: each pair has a stratum (label, country bucket), where the
 bucket is one of the dataset's top countries or OTHER. Groups are dealt out
@@ -63,20 +65,22 @@ class _UnionFind:
 
 
 def facility_groups(pairs: PairSet) -> List[List[int]]:
-    """Pair indices grouped by connected facility, in a deterministic
-    order (sorted by the group's root key)."""
+    """Pair indices grouped by connected facility and item, in a
+    deterministic order (sorted by the group's root key)."""
     uf = _UnionFind()
     for pair in pairs:
-        if pair.facility_id is None:
+        if pair.facility_id is None or pair.item_key is None:
             raise ValueError(
-                f'pair {pair.pair_id!r} has no facility_id; load datasets '
-                'through dataset.load_dataset')
-        uf.find(pair.facility_id)
+                f'pair {pair.pair_id!r} has no facility_id or item_key; load '
+                'datasets through dataset.load_dataset')
+        facility = 'f:' + pair.facility_id
+        uf.find(facility)
+        uf.union(facility, 'i:' + pair.item_key)
         if pair.merged_facility_id:
-            uf.union(pair.facility_id, pair.merged_facility_id)
+            uf.union(facility, 'f:' + pair.merged_facility_id)
     members = defaultdict(list)
     for i, pair in enumerate(pairs):
-        members[uf.find(pair.facility_id)].append(i)
+        members[uf.find('f:' + pair.facility_id)].append(i)
     return [members[root] for root in sorted(members)]
 
 

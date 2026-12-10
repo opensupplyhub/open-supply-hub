@@ -8,10 +8,16 @@ than the production model. It runs two matchers on the same labeled pairs:
 - **candidate**: the model you want to evaluate.
 
 Each matcher is trained and tested on the same seeded splits, grouped by
-facility so no model is tested on a facility it trained on. The report breaks
-results down overall, by region and for merge rows, and counts each pair's moderation outcome (correct
-match, incorrect match, needs review, correctly new, duplicate), per seed and
-as mean ± spread across seeds.
+facility and by item so no model is tested on a facility it trained on and
+every item is judged on all of its candidates. The report breaks results down
+overall, by region and for merge rows, in two sections, per seed and as mean
+± spread across seeds:
+
+- **Pair predictions**: each scored pair graded Automated Success, Human
+  Moderated or Automated Mistake, with pair-level precision and recall;
+- **Item outcomes**: one moderation outcome per item (correct match,
+  incorrect match, multiple above threshold, needs review, correctly new,
+  duplicate), as moderation sees it.
 
 Nothing here runs in the matching service. It is a command-line tool, and its
 reports contain aggregate numbers only.

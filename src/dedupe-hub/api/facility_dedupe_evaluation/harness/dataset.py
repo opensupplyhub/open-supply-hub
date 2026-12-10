@@ -10,6 +10,13 @@ Facility-key rules (the report records which one applied):
    facilities, and the derived key can only name the canonical one.
 4. No pair has one and there are no merge rows: derive the key from the
    facility side's name, address and country ("derived").
+
+Item-key rules (outcomes are judged per item, so every candidate pair of one
+item must share a key; the report records which rule applied):
+1. Every pair has a `facility_list_item_id`: use it ("provided").
+2. Some pairs have one and some don't: fail, for the same reason as above.
+3. No pair has one: derive the key from the item side's name, address and
+   country ("derived").
 """
 import hashlib
 import logging
@@ -26,6 +33,7 @@ logger = logging.getLogger(__name__)
 
 KEY_PROVIDED = 'provided'
 KEY_DERIVED = 'derived (sha1 of facility name, address, country)'
+ITEM_KEY_DERIVED = 'derived (sha1 of item name, address, country)'
 
 Adapter = Callable[[str], Iterable[Pair]]
 
@@ -34,6 +42,7 @@ Adapter = Callable[[str], Iterable[Pair]]
 class Dataset:
     pairs: PairSet
     facility_key_source: str
+    item_key_source: str = KEY_PROVIDED
 
 
 def _norm(value: str) -> str:
@@ -69,10 +78,34 @@ def resolve_facility_keys(pairs: Iterable[Pair]):
         KEY_DERIVED
 
 
+def derived_item_key(pair: Pair) -> str:
+    raw = '\x1f'.join(
+        (_norm(pair.item_name), _norm(pair.item_address),
+         _norm(pair.item_country)))
+    return 'item-' + hashlib.sha1(raw.encode('utf-8')).hexdigest()
+
+
+def resolve_item_keys(pairs: Iterable[Pair]):
+    pairs = list(pairs)
+    with_id = sum(1 for p in pairs if p.facility_list_item_id)
+    if pairs and with_id == len(pairs):
+        return [p.with_item_key(p.facility_list_item_id) for p in pairs], \
+            KEY_PROVIDED
+    if with_id:
+        raise SchemaError(
+            f'{with_id} of {len(pairs)} pairs have a facility_list_item_id. '
+            'Either every pair needs one or none may have one; a mix would '
+            'put one item in two groups.')
+    return [p.with_item_key(derived_item_key(p)) for p in pairs], \
+        ITEM_KEY_DERIVED
+
+
 def load_dataset(path: str, adapter: Adapter) -> Dataset:
     pairs, key_source = resolve_facility_keys(adapter(path))
     if not pairs:
         raise SchemaError(f'{path}: no pairs')
+    pairs, item_key_source = resolve_item_keys(pairs)
     pair_set = PairSet(pairs)
     pair_set.validate()
-    return Dataset(pairs=pair_set, facility_key_source=key_source)
+    return Dataset(pairs=pair_set, facility_key_source=key_source,
+                   item_key_source=item_key_source)
