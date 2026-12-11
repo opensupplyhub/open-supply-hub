@@ -11,4 +11,12 @@ COPY . .
 # Watcher polling and port are configured in vite.config.js.
 ENV REACT_APP_GIT_COMMIT=${REACT_APP_GIT_COMMIT:-latest}
 
-CMD ["yarn","start"]
+# docker-compose.yml mounts the react_node_modules named volume over
+# node_modules, and Docker only seeds a named volume from the image while that
+# volume is empty. On a developer who has run the stack before, rebuilding the
+# image therefore leaves the dependencies they actually run untouched. Install
+# at startup as well so a changed lockfile reaches an existing volume.
+# --frozen-lockfile keeps the lockfile the source of truth: the bind mount makes
+# the host's yarn.lock writable from here, and this fails instead of rewriting
+# it when package.json and yarn.lock disagree.
+CMD ["sh", "-c", "yarn install --frozen-lockfile && yarn start"]
