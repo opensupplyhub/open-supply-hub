@@ -53,7 +53,8 @@ def derived_facility_key(pair: Pair) -> str:
     raw = '\x1f'.join(
         (_norm(pair.fac_name), _norm(pair.fac_address),
          _norm(pair.fac_country)))
-    return 'derived-' + hashlib.sha1(raw.encode('utf-8')).hexdigest()
+    return 'derived-' + hashlib.sha1(
+        raw.encode('utf-8'), usedforsecurity=False).hexdigest()
 
 
 def resolve_facility_keys(pairs: Iterable[Pair]):
@@ -82,7 +83,8 @@ def derived_item_key(pair: Pair) -> str:
     raw = '\x1f'.join(
         (_norm(pair.item_name), _norm(pair.item_address),
          _norm(pair.item_country)))
-    return 'item-' + hashlib.sha1(raw.encode('utf-8')).hexdigest()
+    return 'item-' + hashlib.sha1(
+        raw.encode('utf-8'), usedforsecurity=False).hexdigest()
 
 
 def resolve_item_keys(pairs: Iterable[Pair]):
