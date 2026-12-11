@@ -1,0 +1,12 @@
+{
+  "fields": [
+    {"field": "country", "type": "Exact"},
+    {"field": "name", "type": "String"},
+    {"field": "address", "type": "String"}
+  ],
+  "thresholds": {
+    "auto": {"rule": "min_precision", "value": 0.95},
+    "candidate": {"rule": "min_recall", "value": 0.95}
+  },
+  "random_state": 0
+}
