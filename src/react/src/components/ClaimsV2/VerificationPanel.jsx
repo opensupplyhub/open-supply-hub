@@ -62,7 +62,7 @@ function Row({
                     }}
                 >
                     {chip.status === CHIP_STATUS.NONE
-                        ? 'Needs your judgement'
+                        ? 'Needs your judgment'
                         : chip.text}
                 </span>
                 {chip.status === CHIP_STATUS.NONE && (

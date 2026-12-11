@@ -4,6 +4,8 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.core.management import call_command
 
+from api.management.commands.make_token import TOKEN_KEY_PATTERN
+
 # A supplied fixture token is honoured only on a developer's machine. The
 # variable names are plausible enough that a deployed environment could
 # acquire them from a shared env file or a CI secret, and that would seed
@@ -49,20 +51,38 @@ class Command(BaseCommand):
         would seed a predictable key on an internet-reachable host -- the
         exposure OSDEV-3961 exists to close. See OSDEV-3961.
         """
-        if settings.ENVIRONMENT == LOCAL_ENVIRONMENT:
-            return
-
         supplied = [
-            variable
+            (variable, os.environ[variable])
             for _, _, variable in cls.FIXTURE_TOKENS
             if os.environ.get(variable)
         ]
+
+        # A malformed key authenticates nothing, so make_token rejects it --
+        # but only after recreate_db_structure has already torn the database
+        # down. Validate the format here, before anything destructive runs,
+        # in every environment including Local. See OSDEV-3961.
+        malformed = [
+            variable
+            for variable, value in supplied
+            if not TOKEN_KEY_PATTERN.match(value)
+        ]
+        if malformed:
+            raise CommandError(
+                '{} must be 40 hexadecimal characters.'.format(
+                    ', '.join(malformed)
+                )
+            )
+
+        if settings.ENVIRONMENT == LOCAL_ENVIRONMENT:
+            return
+
         if supplied:
             raise CommandError(
                 '{} set, but fixture tokens may only be supplied locally '
                 '(DJANGO_ENV is {}). Unset them: this environment '
                 'generates its tokens. See OSDEV-3961.'.format(
-                    ', '.join(supplied), settings.ENVIRONMENT
+                    ', '.join(variable for variable, _ in supplied),
+                    settings.ENVIRONMENT
                 )
             )
 

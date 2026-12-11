@@ -101,9 +101,9 @@ export const CODE_LABELS = Object.freeze({
     filler_text: 'placeholder text removed',
     encoding: 'encoding fixed',
     country_code: 'country converted to its two-letter code',
-    separators: 'separators standardised',
+    separators: 'separators standardized',
     workers_format: 'worker count formatted as a number',
-    casing: 'capitalisation fixed',
+    casing: 'capitalization fixed',
     country_in_address: 'country name removed from the end',
     name_in_address: 'facility name removed from the address',
     business_name_in_address: 'other business name removed from the address',
@@ -111,7 +111,7 @@ export const CODE_LABELS = Object.freeze({
     empty: 'blank row',
     pii: 'contains personal information',
     missing_country: 'country is missing',
-    unknown_country: 'country not recognised',
+    unknown_country: 'country not recognized',
     missing_name: 'facility name is missing',
     missing_address: 'address is missing',
     too_long: 'value is too long',
@@ -130,10 +130,16 @@ export const CODE_LABELS = Object.freeze({
     country_address_mismatch: 'address does not match the country',
     name_too_many: 'name has details that are not the name',
     multiple_names: 'more than one name',
+    // No longer raised for new lists (not_sector_product_type replaces it),
+    // but kept so a review that is still open on a stored suggestion keeps
+    // its label, help and explainer.
     sector_unrecognized: 'sector not in the supported list',
     non_roman_characters: 'non-Roman characters',
     column_swap: 'values in the wrong column',
     spelling_uncertain: 'possible misspelling',
+    parent_company_incomplete: 'parent company incomplete or too general',
+    not_facility_type_processing_type: 'not an activity at the facility',
+    not_sector_product_type: 'not a sector or product type',
 });
 
 // What a contributor can do about each required fix, in their words.
@@ -184,6 +190,12 @@ const CODE_HELP = Object.freeze({
         'Move the value to the column it belongs in, or remove the row.',
     spelling_uncertain:
         'Check the spelling and fix it if it is wrong, or keep the original.',
+    parent_company_incomplete:
+        "Give the parent company's full business name, or if no full business name is available, remove the parent company value from this row.",
+    not_facility_type_processing_type:
+        'List the specific activities that occur at this facility.',
+    not_sector_product_type:
+        'List the product(s) or component(s) produced in the facility and/or the sector.',
 });
 
 // Every flag has a way out: the named advice for its type, or the general
@@ -215,7 +227,7 @@ const GUIDE = {
         why:
             "We place every facility on the map from its street address. A PO Box points to a post office, not the facility, so it can't be mapped or matched with other records of the same facility.",
         fix: [
-            'Replace the PO Box with the street address of the facility: street number (or cross streets, neighbourhood or industrial zone), town or city, state or province, and postal code if there is one.',
+            'Replace the PO Box with the street address of the facility: street number (or cross streets, neighborhood or industrial zone), town or city, state or province, and postal code if there is one.',
             'If you only have a PO Box, remove the row rather than publish a location that cannot be mapped.',
         ],
     },
@@ -225,7 +237,7 @@ const GUIDE = {
             'The address field contains too few details to locate the facility.',
         why: GEOCODE_WHY,
         fix: [
-            'Make sure the address has a street number (or cross streets, neighbourhood or industrial zone) if available, town or city, state or province, and postal code where applicable.',
+            'Make sure the address has a street number (or cross streets, neighborhood or industrial zone) if available, town or city, state or province, and postal code where applicable.',
         ],
     },
     address_too_many: {
@@ -266,7 +278,7 @@ const GUIDE = {
         ],
     },
     unknown_country: {
-        title: 'Country not recognised',
+        title: 'Country not recognized',
         problem: 'We could not match this value to a country.',
         why:
             'The country decides which map region the facility is searched and matched in, so every row needs one we can read.',
@@ -301,6 +313,35 @@ const GUIDE = {
         fix: [
             'Include the company name, the branch name if there is one, and the location if it helps tell sites apart.',
             'Avoid generic names like "Factory 1" or "China Office", or a city name with no company in it.',
+        ],
+    },
+    parent_company_incomplete: {
+        title: 'Incomplete or generic parent company name',
+        problem:
+            'The parent company name is missing important details or is too general to identify the exact company.',
+        why:
+            'Data shared on OS Hub, even for non-required fields like parent company, should be specific and accurate.',
+        fix: [
+            "Include the parent company's full business name.",
+            'If no full business name is available, remove the parent company value from this row.',
+        ],
+    },
+    not_facility_type_processing_type: {
+        title: 'Not a facility type or processing type',
+        problem:
+            'The value in facility_type_processing_type does not describe the processes or activities that occur at the facility.',
+        why:
+            'This field helps others understand what activities the facility does, so it needs to describe activities taking place at the facility, not something like a supplier tier, a sourcing label, a general sector, or a specific product.',
+        fix: ['List the specific activities that occur at this facility.'],
+    },
+    not_sector_product_type: {
+        title: 'Not a sector or product type',
+        problem:
+            'The value in sector_product_type does not describe a sector or a product.',
+        why:
+            'This field helps others understand what the location produces or what sector(s) it produces its products for.',
+        fix: [
+            'List the product(s) or component(s) produced in the facility and/or the sector the facility makes those products for.',
         ],
     },
     name_too_many: {
@@ -382,7 +423,7 @@ const GUIDE = {
         ],
     },
     separators: {
-        title: 'Separators standardised',
+        title: 'Separators standardized',
         problem:
             'Several values in one cell were separated by something other than a vertical bar or a comma.',
         why:
@@ -443,10 +484,10 @@ const GUIDE = {
         fix: ['Nothing to do; the spaces have been trimmed for you.'],
     },
     casing: {
-        title: 'Capitalisation fixed',
+        title: 'Capitalization fixed',
         problem: 'The name was in all capitals.',
         why:
-            'Names in all capitals are harder to read. Consistent capitalisation makes facility profiles easier to read and search for everyone using OS Hub.',
+            'Names in all capitals are harder to read. Consistent capitalization makes facility profiles easier to read and search for everyone using OS Hub.',
         fix: [
             'Nothing to do; the name has been recased for you. Keep the original if the company writes it in capitals.',
         ],
@@ -1758,7 +1799,7 @@ const CHIP_LABELS = Object.freeze({
     address_po_box: () => 'Address is a PO Box',
     pii: field => `Personal information in ${fieldLabel(field).toLowerCase()}`,
     whitespace: field => `Extra spaces in ${fieldLabel(field).toLowerCase()}`,
-    casing: field => `${fieldLabel(field)} capitalisation`,
+    casing: field => `${fieldLabel(field)} capitalization`,
     country_in_address: () => 'Country repeated in address',
 });
 
@@ -2599,6 +2640,23 @@ GroupTabs.propTypes = {
     onShowAuto: func,
 };
 
+/*
+ * The list as it stands, as CSV: offered on the review's apply bar while
+ * the window is open and, once the file differs from the upload, on the
+ * Done and Closed screens and on the list page (OSDEV-3934), so the
+ * fixed file stays reachable after the review is gone. It differs when
+ * something was applied, or when rows are tagged in it that no run
+ * ever "applies": rows the parser could not read, and exact repeats it
+ * dropped at upload. A list that went through as uploaded offers
+ * nothing: that file would repeat the upload.
+ */
+export const hasFixedList = summary =>
+    !!(
+        summary?.changes_applied ||
+        summary?.rows_unread ||
+        summary?.rows_duplicate
+    );
+
 export const DownloadFixedList = ({ listID, applied }) => (
     <Button
         size="small"
@@ -2608,7 +2666,7 @@ export const DownloadFixedList = ({ listID, applied }) => (
         download
         title={
             applied
-                ? 'Download your list with the applied changes, removed rows last'
+                ? 'Download your list as it went to the moderator; removed and unread rows last'
                 : 'Apply your changes first; the download reflects the list as it stands'
         }
     >

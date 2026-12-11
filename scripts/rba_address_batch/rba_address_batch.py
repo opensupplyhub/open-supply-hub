@@ -167,7 +167,7 @@ def host_rejection_reason(base_url):
         return (
             'refusing to send a superuser token to {} over {}: use '
             'https'.format(
-                hostname, parts.scheme or 'an unrecognised scheme'
+                hostname, parts.scheme or 'an unrecognized scheme'
             )
         )
 

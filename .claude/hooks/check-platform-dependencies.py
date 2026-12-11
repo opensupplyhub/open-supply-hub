@@ -8,6 +8,17 @@ Hook mode (stdin JSON from Claude Code):
 Manual mode:
   .claude/hooks/check-platform-dependencies.py --manual [--base main]
 
+CI mode:
+  .claude/hooks/check-platform-dependencies.py --ci --base origin/main
+  Used by the platform-dependency-check job in code_quality.yml. Prints the
+  full report (including keyword-only matches) on stdout, which the job sends
+  to the step summary. It posts no pull request comment: an advisory that
+  fires on roughly half of all PRs is wallpaper, and the soft area matches
+  own no escaped bug the targeted test suites do not already cover. Exits 1
+  only on a high-severity migration indexation warning -- the one finding
+  precise enough to block -- so the check is silent unless it has something
+  blocking to say.
+
 The migration DB-indexation checks are STATIC ONLY: they read migration file
 text and match patterns. They never import, run, or apply migrations, and they
 are skipped entirely unless a migration file is part of the pushed commits.
@@ -172,6 +183,57 @@ def read_migration_text(relative_path: str) -> str:
     return run_git(["show", f"HEAD:{relative_path}"])
 
 
+# A whole ALTER TABLE action list in which EVERY comma-separated action
+# changes stored parameters. PostgreSQL allows several actions in one
+# statement, so matching a leading ``SET (`` is not enough: in
+# ``SET (fillfactor = 50), ADD COLUMN x integer`` the ADD COLUMN is the part
+# that matters. Anchored at both ends, so anything the pattern cannot account
+# for leaves the statement a write signal.
+#
+# ``SET SCHEMA``, ``SET LOGGED``, ``SET TABLESPACE`` and
+# ``ALTER COLUMN ... SET`` have no parenthesised parameter list and so do not
+# match, which is intended: they rewrite the table or move it.
+STORAGE_PARAMETER_ACTIONS = re.compile(
+    r"""
+    \s*(?:SET|RESET)\s*\([^()]*\)        # the first action
+    (?:\s*,\s*(?:SET|RESET)\s*\([^()]*\))*  # any further actions, all storage
+    \s*$
+    """,
+    re.IGNORECASE | re.VERBOSE,
+)
+
+
+def sql_text_fragments(content: str, tree: ast.AST | None) -> list[str]:
+    """Return the SQL-bearing strings of a migration, one fragment each.
+
+    Reading string constants off the parse tree rather than scanning the raw
+    file means Python has already joined implicitly concatenated literals, so
+    SQL split across source lines arrives as one fragment and a statement
+    never runs past the end of its own literal. Without a parse tree the raw
+    text is the only fragment, which keeps the caller conservative.
+    """
+    if tree is None:
+        return [content]
+    return [
+        node.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+    ]
+
+
+def alter_table_has_write_signal(fragments: list[str], table: str) -> bool:
+    """Return True when any ALTER TABLE on the table does more than tune it."""
+    pattern = rf"ALTER\s+TABLE\s+(?:ONLY\s+)?{re.escape(table)}\b"
+    for fragment in fragments:
+        for match in re.finditer(pattern, fragment, re.IGNORECASE):
+            # The action list runs to the end of the statement, or to the end
+            # of the fragment when the SQL carries no trailing semicolon.
+            actions = fragment[match.end():].split(";", 1)[0]
+            if not STORAGE_PARAMETER_ACTIONS.fullmatch(actions):
+                return True
+    return False
+
+
 def table_has_write_signal(content: str, table: str, models: list[str]) -> bool:
     """Return True only when the migration physically writes to the table.
 
@@ -180,12 +242,28 @@ def table_has_write_signal(content: str, table: str, models: list[str]) -> bool:
     be flagged. Write signals are, purely by static text matching:
 
     - raw SQL DML/DDL against the physical table
-      (``ALTER TABLE`` / ``UPDATE`` / ``INSERT INTO`` / ``DELETE FROM``);
+      (``ALTER TABLE`` / ``UPDATE`` / ``INSERT INTO`` / ``DELETE FROM``),
+      except an ``ALTER TABLE`` whose every action is a storage-parameter
+      ``SET (...)`` / ``RESET (...)`` (fillfactor, autovacuum thresholds).
+      That writes ``pg_class.reloptions`` alone: no row is rewritten, so the
+      row-level INSERT/UPDATE trigger cannot fire. Dropping and recreating
+      that trigger around such a statement would make it worse, because
+      ``DROP TRIGGER`` takes an ACCESS EXCLUSIVE lock and would escalate a
+      non-blocking maintenance statement into a full table lock. A statement
+      that mixes a storage action with any other action, such as
+      ``SET (fillfactor = 50), ADD COLUMN x integer``, stays a write;
     - Django operations that add, remove, or rename a physical column;
     - a data migration (``RunPython``) that references the model.
     """
+    try:
+        tree = ast.parse(content)
+    except SyntaxError:
+        tree = None
+
+    if alter_table_has_write_signal(sql_text_fragments(content, tree), table):
+        return True
+
     sql_signals = (
-        rf"ALTER\s+TABLE\s+(?:ONLY\s+)?{re.escape(table)}\b",
         rf"UPDATE\s+{re.escape(table)}\b",
         rf"INSERT\s+INTO\s+{re.escape(table)}\b",
         rf"DELETE\s+FROM\s+{re.escape(table)}\b",
@@ -194,9 +272,7 @@ def table_has_write_signal(content: str, table: str, models: list[str]) -> bool:
         if re.search(pattern, content, re.IGNORECASE):
             return True
 
-    try:
-        tree = ast.parse(content)
-    except SyntaxError:
+    if tree is None:
         return False
 
     model_names = {model.casefold() for model in models}
@@ -579,10 +655,12 @@ def format_hook_messages(
 
     agent_lines.extend(
         [
-            "Manual rerun:",
-            ".claude/hooks/check-platform-dependencies.py --manual",
+            "Answer each checklist item above in your reply before pushing, "
+            "one line each: addressed, or why it does not apply. If any item "
+            "needs a decision you cannot make, stop and ask instead of pushing.",
             "",
-            "If checklist items are addressed or not applicable, proceed with the push.",
+            "The platform-dependency-check job in code_quality.yml repeats "
+            "this on the pull request, so skipping it here only defers it.",
         ]
     )
     return user_message, "\n".join(agent_lines)
@@ -666,6 +744,37 @@ def manual_mode(base_ref: str | None) -> int:
     return 1 if has_high_severity else 0
 
 
+def ci_mode(base_ref: str | None) -> int:
+    # An unresolvable base ref yields an empty diff, which would otherwise
+    # read as "nothing triggered" and pass. A check that silently goes
+    # green when it is misconfigured is worse than no check.
+    if not base_ref or not run_git(["rev-parse", "--verify", base_ref]):
+        print(
+            f"ERROR: base ref {base_ref!r} does not resolve. Check that the "
+            "workflow checks out with fetch-depth: 0 and passes --base.",
+            file=sys.stderr,
+        )
+        return 2
+
+    # Only the commits on the PR branch, never the runner's working tree.
+    changed_files, matches, migration_warnings = analyze(
+        base_ref, include_worktree=False
+    )
+
+    # The full report -- soft keyword matches included -- goes to the job
+    # summary. It is deliberately not a pull request comment: an advisory
+    # that posts on roughly half of all PRs is wallpaper, and the soft area
+    # matches own no escaped bug the targeted suites do not already cover.
+    # Only a high-severity migration finding is allowed to interrupt, and it
+    # does so by failing the job, not by commenting.
+    print(format_manual_report(matches, changed_files, base_ref, migration_warnings))
+
+    has_high_severity = any(
+        warning.severity == "high" for warning in migration_warnings
+    )
+    return 1 if has_high_severity else 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -674,12 +783,21 @@ def main() -> int:
         help="Print a human-readable report instead of hook JSON.",
     )
     parser.add_argument(
+        "--ci",
+        action="store_true",
+        help="Report for CI: full report on stdout (for the job summary); "
+        "exit 1 only on a high-severity migration indexation finding.",
+    )
+    parser.add_argument(
         "--base",
         help="Git ref to compare against (default: upstream or origin/main).",
     )
     args = parser.parse_args()
 
     base_ref = resolve_base_ref(args.base)
+
+    if args.ci:
+        return ci_mode(base_ref)
 
     if args.manual or not sys.stdin.isatty():
         if args.manual:

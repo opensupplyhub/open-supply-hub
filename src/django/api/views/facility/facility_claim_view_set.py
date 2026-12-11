@@ -1,4 +1,5 @@
 import json
+import re
 import logging
 from datetime import datetime
 from api.models.transactions.index_facilities_new import index_facilities_new
@@ -632,6 +633,20 @@ class FacilityClaimViewSet(ModelViewSet):
                     {'dismissed_warnings': exc.detail}
                 ) from exc
 
+            # Also read before any write: an unknown contributor id is a
+            # field error and must leave the claim as it was.
+            parent_company, parent_company_name = (
+                self.__read_parent_company(
+                    request.data.get('facility_parent_company')
+                )
+            )
+
+            female_workers_percentage = (
+                self.__read_female_workers_percentage(
+                    request.data.get('facility_female_workers_percentage')
+                )
+            )
+
             prev_location = claim.facility_location
             location_data = request.data.get('facility_location') or ''
             if location_data != '':
@@ -639,26 +654,6 @@ class FacilityClaimViewSet(ModelViewSet):
                     json.dumps(location_data))
             if claimed_name_address['facility_address'] is None:
                 claim.facility_location = None
-
-            parent_company_data = request.data.get('facility_parent_company')
-
-            if not parent_company_data:
-                parent_company = None
-                parent_company_name = None
-            elif 'id' not in parent_company_data:
-                parent_company = None
-                parent_company_name = None
-            else:
-                try:
-                    parent_company = (
-                        Contributor
-                        .objects
-                        .get(pk=parent_company_data['id'])
-                    )
-                    parent_company_name = parent_company.name
-                except ValueError:
-                    parent_company = None
-                    parent_company_name = parent_company_data['name']
 
             claim.parent_company = parent_company
             claim.parent_company_name = parent_company_name
@@ -675,15 +670,6 @@ class FacilityClaimViewSet(ModelViewSet):
                 workers_count = None
 
             claim.facility_workers_count = workers_count
-
-            try:
-                female_workers_percentage = int(
-                    request.data.get('facility_female_workers_percentage')
-                )
-            except ValueError:
-                female_workers_percentage = None
-            except TypeError:
-                female_workers_percentage = None
 
             claim.facility_female_workers_percentage = (
                 female_workers_percentage
@@ -870,6 +856,81 @@ class FacilityClaimViewSet(ModelViewSet):
             raise NotFound() from exc
         except Contributor.DoesNotExist as exc:
             raise NotFound('No contributor found for that user') from exc
+
+    @staticmethod
+    def __read_female_workers_percentage(value):
+        """
+        The percentage of female workers as a whole number from 0 to
+        100, or None when the field is empty. Anything else is a field
+        error: it used to be saved as it was (112) or cleared without a
+        word (45.5).
+        """
+        if value is None or value == '':
+            return None
+        percentage = None
+        if isinstance(value, bool):
+            pass
+        elif isinstance(value, int):
+            percentage = value
+        elif isinstance(value, float) and value.is_integer():
+            percentage = int(value)
+        elif isinstance(value, str) and re.fullmatch(
+            r'[0-9]{1,3}', value.strip()
+        ):
+            # Plain digits only, the rule the dashboard form applies: no
+            # sign, no other script's digits, and short enough that
+            # int() cannot be handed thousands of digits.
+            percentage = int(value.strip())
+        if percentage is None or not 0 <= percentage <= 100:
+            raise ValidationError({
+                'facility_female_workers_percentage': [
+                    'Enter a whole number from 0 to 100.'
+                ]
+            })
+        return percentage
+
+    @staticmethod
+    def __read_parent_company(data):
+        """
+        The parent company sent with a claimed-details save, as
+        (contributor, name).
+
+        The form sends {id, name}. An integer id names a contributor. A
+        value the claimant typed has no contributor: its id is missing,
+        null (a new value) or the name itself (a typed value that was
+        saved before and is sent back as it was read), and it is kept
+        as the name alone. An integer id that matches no contributor is
+        a field error, so the save answers 400 and not 404.
+        """
+        if not isinstance(data, dict):
+            return None, None
+
+        contributor_id = data.get('id')
+        if (isinstance(contributor_id, int)
+                and not isinstance(contributor_id, bool)):
+            try:
+                contributor = Contributor.objects.get(pk=contributor_id)
+            except Contributor.DoesNotExist as exc:
+                raise ValidationError({
+                    'facility_parent_company': [
+                        'No contributor was found for that parent company.'
+                    ]
+                }) from exc
+            return contributor, contributor.name
+
+        name = data.get('name')
+        name = name.strip() if isinstance(name, str) else ''
+        max_length = FacilityClaim._meta.get_field(
+            'parent_company_name'
+        ).max_length
+        if len(name) > max_length:
+            raise ValidationError({
+                'facility_parent_company': [
+                    'The parent company must be {} characters or '
+                    'fewer.'.format(max_length)
+                ]
+            })
+        return None, name or None
 
     @staticmethod
     def __stamp_claimant_update(claim):

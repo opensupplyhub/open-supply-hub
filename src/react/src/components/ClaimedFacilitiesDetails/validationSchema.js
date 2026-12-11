@@ -6,9 +6,13 @@ import {
     isValidFacilityURL,
     isValidNumberOfWorkers,
     getNumberOfWorkersValidationError,
+    parseFemaleWorkersPercentage,
 } from '../../util/util';
 
 export const CLAIMED_TEXT_MAX_LENGTH = 200;
+export const PARENT_COMPANY_LENGTH_ERROR = `Parent company must be ${CLAIMED_TEXT_MAX_LENGTH} characters or fewer`;
+export const FEMALE_WORKERS_PERCENTAGE_ERROR =
+    'Enter a whole number from 0 to 100';
 
 // The backend rejects a claimed name or address that ContriCleaner's clean()
 // reduces to nothing; this is the set of characters clean() strips, so a
@@ -57,6 +61,28 @@ export const claimedFacilityDetailsBaseSchema = Yup.object().shape({
                 message: getNumberOfWorkersValidationError(value),
             });
         }),
+    // A typed parent company is stored as a name, which has the same
+    // length limit as the other claimed text. Characters are counted as
+    // the server counts them: Array.from splits on code points, where
+    // .length would count an emoji twice.
+    facility_parent_company_name: Yup.string()
+        .nullable()
+        .test(
+            'max-length',
+            PARENT_COMPANY_LENGTH_ERROR,
+            value =>
+                Array.from((value || '').trim()).length <=
+                CLAIMED_TEXT_MAX_LENGTH,
+        ),
+    // Checked by the function that also builds the save payload, so a
+    // value the form accepts is a value the form sends.
+    facility_female_workers_percentage: Yup.mixed()
+        .nullable()
+        .test(
+            'is-valid-percentage',
+            FEMALE_WORKERS_PERCENTAGE_ERROR,
+            value => parseFemaleWorkersPercentage(value) !== undefined,
+        ),
 });
 
 const claimedFacilityDetailsSchema = claimedFacilityDetailsBaseSchema.concat(

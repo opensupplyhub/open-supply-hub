@@ -1,3 +1,40 @@
+## Checklist
+
+<!--
+  Check the items that apply. Uncheck (or remove) any item that is not
+  applicable to this PR and briefly explain why in the Summary if needed.
+  The checklist sits at the top so reviewers see its state first.
+-->
+
+### Implementation
+
+- [ ] My code follows the project's style guidelines and naming conventions.
+- [ ] I have removed debug logs, commented-out code, and unused imports.
+- [ ] Any AI-assisted code (e.g., Claude) has been reviewed, understood, and adapted to fit our codebase.
+- [ ] I have linked my AI Prompt Log page in Confluence below (or written "No AI assistance used.").
+- [ ] I have considered backward compatibility and migrations where applicable.
+- [ ] The diff contains no secrets, internal document/spreadsheet/folder IDs, internal board or channel identifiers, internal policy thresholds, or staff contact details — internal values are externalized to runtime configuration (see "Public repository hygiene" in AGENTS.md).
+
+### Testing & Validation
+
+- [ ] I have manually tested the change in a local/dev environment.
+- [ ] I have added or updated unit tests for the new/changed behavior.
+- [ ] All existing tests pass locally.
+- [ ] For UI changes: I have included screenshots or a recording, and verified responsive/cross-browser behavior.
+- [ ] For backend changes: I have validated API contracts, error handling, and edge cases.
+- [ ] For architectural changes: I have documented the design decision and notified affected teams.
+
+### Documentation & Communication
+
+- [ ] I have updated relevant documentation (README, ADRs, inline comments, API docs).
+- [ ] I have updated the Jira ticket status and added any relevant notes.
+
+### Final Review
+
+- [ ] I have performed a self-review on my PR and I am presenting my best work for my peers to review.
+
+---
+
 ## Jira Ticket
 
 <!--
@@ -67,35 +104,16 @@ N/A
 
 ---
 
-## Checklist
+## AI Prompt Log
 
 <!--
-  Check the items that apply. Uncheck (or remove) any item that is not
-  applicable to this PR and briefly explain why in the Summary if needed.
+  A link to the Confluence page summarizing the prompts you gave AI tools
+  for this work. Do not paste the prompts here: this repository is public.
+  How: right after opening the PR, run /ai-prompt-log in the Claude Code
+  session where you did the work. It creates the page under "PR Prompt Logs"
+  in Confluence and replaces this section with a link. Other AI tools: see
+  .agent/skills/ai-prompt-log/SKILL.md.
+  If you did not use AI, write "No AI assistance used."
 -->
 
-### Implementation
-
-- [ ] My code follows the project's style guidelines and naming conventions.
-- [ ] I have removed debug logs, commented-out code, and unused imports.
-- [ ] Any AI-assisted code (e.g., Claude) has been reviewed, understood, and adapted to fit our codebase.
-- [ ] I have considered backward compatibility and migrations where applicable.
-- [ ] The diff contains no secrets, internal document/spreadsheet/folder IDs, internal board or channel identifiers, internal policy thresholds, or staff contact details — internal values are externalized to runtime configuration (see "Public repository hygiene" in AGENTS.md).
-
-### Testing & Validation
-
-- [ ] I have manually tested the change in a local/dev environment.
-- [ ] I have added or updated unit tests for the new/changed behavior.
-- [ ] All existing tests pass locally.
-- [ ] For UI changes: I have included screenshots or a recording, and verified responsive/cross-browser behavior.
-- [ ] For backend changes: I have validated API contracts, error handling, and edge cases.
-- [ ] For architectural changes: I have documented the design decision and notified affected teams.
-
-### Documentation & Communication
-
-- [ ] I have updated relevant documentation (README, ADRs, inline comments, API docs).
-- [ ] I have updated the Jira ticket status and added any relevant notes.
-
-### Final Review
-
-- [ ] I have performed a self-review on my PR and I am presenting my best work for my peers to review.
+N/A

@@ -23,6 +23,15 @@ IMPORTANT: The PR body MUST follow the repository template at [`pull_request_tem
 Reproduce every section, in order, with the guidance HTML comments stripped out:
 
 ```markdown
+## Checklist
+
+### Implementation
+### Testing & Validation
+### Documentation & Communication
+### Final Review
+
+---
+
 ## Jira Ticket
 
 [OSDEV-123](https://opensupplyhub.atlassian.net/browse/OSDEV-123)
@@ -53,12 +62,9 @@ Reproduce every section, in order, with the guidance HTML comments stripped out:
 
 ---
 
-## Checklist
+## AI Prompt Log
 
-### Implementation
-### Testing & Validation
-### Documentation & Communication
-### Final Review
+<"Pending: added by /ai-prompt-log after the PR is opened" — or "No AI assistance used.">
 ```
 
 Rules:
@@ -69,6 +75,7 @@ Rules:
 - **Type of Change**: check all applicable boxes. This drives what reviewers look at, so be accurate — a UI change needs the UI box, a schema change needs the backend box.
 - **Testing**: list the scenarios actually covered (happy path, edge cases, regressions). Attach screenshots or a recording for UI changes; note the requests/queries run for backend changes.
 - **Known TODO Items**: write `None` rather than deleting the section.
+- **AI Prompt Log**: required on every PR. Never put prompts in the description: the repository is public. When opening the PR, write `Pending: added by /ai-prompt-log after the PR is opened.` Right after `gh pr create`, run the [ai-prompt-log](../ai-prompt-log/SKILL.md) skill: it writes the log to Confluence and replaces that line with a link. When updating an existing PR's description, keep the section's existing log link rather than resetting it to the pending line. Write `No AI assistance used.` only if the user says so.
 - **Checklist**: keep all four subsections and every item. Only check a box when the work was genuinely done and verified. Never check boxes on the author's behalf by assumption — leave them unchecked and tell the user which ones need their attention. Uncheck (or annotate) items that don't apply.
 
 Everything below applies to the **PR title** and the **Summary of Changes** section.
@@ -189,5 +196,7 @@ Before opening or updating the PR, confirm:
 - [ ] No leftover `N/A` placeholders except where the section truly does not apply.
 - [ ] The Jira link resolves and matches the branch's ticket.
 - [ ] Type of Change reflects what the diff actually touches.
+- [ ] The AI Prompt Log section holds only the pending line (or "No AI assistance used.") on a newly opened PR, and the ai-prompt-log skill is run right after the PR is opened. When updating a PR that already has its Confluence log link, keep that link as it is.
 - [ ] Checked checklist items are all genuinely true; unverified ones are left unchecked and raised with the user.
 - [ ] `doc/release/RELEASE-NOTES.md` has been updated on this branch (see AGENTS.md) — if not, prompt the user before opening the PR.
+- [ ] The [oshub-code-review](../oshub-code-review/SKILL.md) skill has run in this chat since the last code change. If not, say so, run it, show the findings, and ask whether to fix them or open the PR anyway. If they open it with findings still open, post those findings to the PR right after `gh pr create`, following that skill's "Before and after opening a pull request" section (security and SOC 2 findings go to the Confluence log, not the public PR).

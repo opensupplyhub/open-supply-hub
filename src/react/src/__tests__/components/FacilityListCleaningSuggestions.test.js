@@ -30,7 +30,7 @@ describe('helpers', () => {
         expect(plural(2, 'row')).toBe('2 rows');
         expect(plural(3, 'fix', 'fixes')).toBe('3 fixes');
         expect(describeCode('whitespace+casing')).toBe(
-            'extra spaces removed, capitalisation fixed',
+            'extra spaces removed, capitalization fixed',
         );
         expect(describeCode('made_up_code')).toBe('made up code');
         expect(codeGuide('address_po_box+pii').title).toBe('PO Box in the address');
@@ -47,6 +47,8 @@ describe('helpers', () => {
             'country_address_mismatch', 'name_incomplete', 'name_too_many',
             'multiple_names', 'repeated_names', 'non_roman_characters',
             'sector_unrecognized', 'column_swap', 'spelling_uncertain',
+            'parent_company_incomplete', 'not_facility_type_processing_type',
+            'not_sector_product_type',
         ];
         issues.forEach(code => {
             expect(codeGuide(code)).not.toBeNull();

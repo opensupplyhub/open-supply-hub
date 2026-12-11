@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { bool, func, number, object, shape, string } from 'prop-types';
+import { arrayOf, bool, func, number, object, shape, string } from 'prop-types';
 import { connect } from 'react-redux';
 import AppBar from '@material-ui/core/AppBar';
 import Button from '@material-ui/core/Button';
@@ -25,17 +25,20 @@ import {
 } from '../actions/facilityListCleaning';
 
 import {
+    DownloadFixedList,
+    GroupTabs,
+    hasFixedList,
+    ListFindings,
+    plural,
+    ReadinessTracker,
     RESET,
     RUN_STATUS,
-    ReadinessTracker,
-    ListFindings,
-    GroupTabs,
-    DownloadFixedList,
-    plural,
 } from './FacilityListCleaningSuggestions';
 
 import COLOURS from '../util/COLOURS';
+import { replaceListParsingErrorMessages } from '../util/util';
 import ListCleaningTour from './ListCleaningTour';
+import ListUploadErrors from './ListUploadErrors';
 
 const timeOfDay = iso =>
     new Date(iso).toLocaleTimeString(undefined, {
@@ -61,8 +64,12 @@ const countdown = seconds => {
 };
 
 // The contributor is waiting on this screen, so poll faster than the
-// list-page panel does, and stop pretending after a while.
+// list-page panel does. After a while stop pretending it is quick and
+// poll slowly: a parse job that waits minutes for a machine (deployed,
+// the parse runs in AWS Batch) still lands in the review when it is
+// done, without a request every few seconds the whole time.
 const POLL_INTERVAL_MS = 3000;
+const SLOW_POLL_INTERVAL_MS = 15000;
 const MAX_WAIT_MS = 3 * 60 * 1000;
 // What the checks are aimed to take. The bar below is an estimate
 // against this, not a measurement: the pipeline reports nothing until
@@ -184,6 +191,12 @@ const styles = Object.freeze({
     }),
     phase: Object.freeze({}),
     phaseDone: Object.freeze({ color: '#2e7d32' }),
+    // The parse errors read left-aligned, as they do on the list page.
+    errors: Object.freeze({
+        width: '100%',
+        maxWidth: '560px',
+        textAlign: 'left',
+    }),
     centred: Object.freeze({
         display: 'flex',
         flexDirection: 'column',
@@ -209,6 +222,15 @@ const styles = Object.freeze({
         borderTop: `1px solid ${COLOURS.GREY}`,
         padding: '12px 0',
         marginTop: '16px',
+    }),
+    // The Closed screen's buttons sit inside the centred column, so
+    // they take no footer rule or sticky bottom of their own.
+    closedActions: Object.freeze({
+        display: 'flex',
+        flexWrap: 'wrap',
+        gap: '12px',
+        alignItems: 'center',
+        justifyContent: 'center',
     }),
     muted: Object.freeze({
         color: COLOURS.DARK_GREY,
@@ -240,9 +262,10 @@ const Checking = ({ timedOut, onContinue, phase, rowsTotal, startedAt }) => {
         HOLD_AT,
         Math.round((100 * elapsed) / EXPECTED_MS),
     );
+    const reading = phase === 'reading';
     const steps = [
         { label: 'File uploaded', done: true },
-        { label: 'Reading the rows', done: phase === 'checking' },
+        { label: 'Reading your file', done: !reading },
         {
             label: rowsTotal
                 ? `Checking ${plural(rowsTotal, 'row')} for problems`
@@ -254,9 +277,9 @@ const Checking = ({ timedOut, onContinue, phase, rowsTotal, startedAt }) => {
         <div style={styles.centred}>
             <CircularProgress size={48} />
             <Typography style={styles.heading}>
-                {timedOut
-                    ? 'Still checking your list'
-                    : 'Checking your list for problems'}
+                {timedOut && reading && 'Still reading your file'}
+                {timedOut && !reading && 'Still checking your list'}
+                {!timedOut && 'Checking your list for problems'}
             </Typography>
             <Typography>
                 Your file has been uploaded. We are checking every row for
@@ -285,9 +308,11 @@ const Checking = ({ timedOut, onContinue, phase, rowsTotal, startedAt }) => {
             </div>
             {timedOut && (
                 <Typography>
-                    This is taking longer than usual. You can continue to your
-                    list now and the issues will appear there when they are
-                    ready.
+                    {reading
+                        ? 'Your file is still being read. '
+                        : 'This is taking longer than usual. '}
+                    You can continue to your list now and the issues will appear
+                    there when they are ready.
                 </Typography>
             )}
             <Button
@@ -326,6 +351,81 @@ const Unavailable = ({ onContinue }) => (
 );
 
 Unavailable.propTypes = { onContinue: func.isRequired };
+
+/*
+ * The status request itself keeps failing (a session that expired, a
+ * server error), so nothing is known about the parse or the run. Said
+ * plainly, rather than as a parse that is still running; the dialog
+ * keeps polling behind it, so a recovery carries on as normal.
+ */
+const Unreachable = ({ errors, onContinue }) => (
+    <div style={styles.centred}>
+        <Typography style={styles.heading}>
+            We could not check your list
+        </Typography>
+        <Typography>
+            Your file was uploaded, but we could not get its status just now.
+            You can continue to your list and the checks will appear there when
+            they are ready.
+        </Typography>
+        {errors && errors.length > 0 && (
+            <Typography color="textSecondary">{errors.join(' ')}</Typography>
+        )}
+        <Button variant="contained" color="primary" onClick={onContinue}>
+            Continue to my list
+        </Button>
+    </div>
+);
+
+Unreachable.defaultProps = { errors: null };
+Unreachable.propTypes = {
+    errors: arrayOf(string),
+    onContinue: func.isRequired,
+};
+
+/*
+ * The parse rejected the file (a required column missing, a sheet that
+ * could not be read), so there are no rows to check. The errors are
+ * the ones the list page shows, through the same component, so the
+ * two never disagree. An InternalError is the parser's own failure,
+ * not the file's, so that one does not tell the contributor to fix
+ * the file.
+ */
+const ParseFailed = ({ errors, onContinue }) => {
+    const ours = errors.some(e => e.type === 'InternalError');
+    return (
+        <div style={styles.centred}>
+            <Typography style={styles.heading}>
+                {ours
+                    ? 'Something went wrong on our side'
+                    : 'We could not read your file'}
+            </Typography>
+            <Typography>
+                {ours
+                    ? 'Your file was uploaded, but a problem on our side ' +
+                      'stopped it being read, so nothing in it was checked ' +
+                      'and it cannot go on to a moderator yet.'
+                    : 'Your file was uploaded, but it could not be read, so ' +
+                      'nothing in it was checked and it cannot go on to a ' +
+                      'moderator. Fix the file and upload it again.'}
+            </Typography>
+            <div style={styles.errors}>
+                <ListUploadErrors
+                    errors={replaceListParsingErrorMessages(errors)}
+                />
+            </div>
+            <Button variant="contained" color="primary" onClick={onContinue}>
+                Go to my list
+            </Button>
+        </div>
+    );
+};
+
+ParseFailed.defaultProps = { errors: [] };
+ParseFailed.propTypes = {
+    errors: arrayOf(object),
+    onContinue: func.isRequired,
+};
 
 const Clean = ({ onContinue }) => (
     <div style={styles.centred}>
@@ -367,6 +467,11 @@ const WhatHappensNext = () => (
 
 const Done = ({ listID, summary, lastApplied, asUploaded, onContinue }) => {
     const flagged = summary.rows_flagged_unresolved || 0;
+    // Same condition as the list page: a submission that applied
+    // nothing (every fix declined, no automatic ones) has no fixed
+    // list to offer there either, unless rows the parser could not
+    // read are tagged in it.
+    const downloadable = hasFixedList(summary);
     const removedNote = summary.rows_removed
         ? `, including ${plural(summary.rows_removed, 'row')} removed`
         : '';
@@ -403,12 +508,15 @@ const Done = ({ listID, summary, lastApplied, asUploaded, onContinue }) => {
                 )}
                 <li>
                     No further changes can be made here. To see the status of
-                    your list, go to your list page.
+                    your list, go to your list page
+                    {downloadable
+                        ? '; the download below stays available there.'
+                        : '.'}
                 </li>
             </ul>
             <WhatHappensNext />
             <div style={styles.actions}>
-                <DownloadFixedList listID={listID} applied={!asUploaded} />
+                {downloadable && <DownloadFixedList listID={listID} applied />}
                 <Button
                     variant="contained"
                     color="primary"
@@ -447,8 +555,9 @@ const closedText = (run, summary) => {
     )}${how}. No further changes are possible.`;
 };
 
-// Reopened after the window closed: nothing to decide any more.
-const Closed = ({ run, summary, onContinue }) => (
+// Reopened after the window closed: nothing to decide any more, but a
+// list that took changes can still be downloaded as it went through.
+const Closed = ({ listID, run, summary, onContinue }) => (
     <div style={styles.centred}>
         <Typography style={styles.heading}>
             {run.closed_reason === 'submitted'
@@ -456,14 +565,20 @@ const Closed = ({ run, summary, onContinue }) => (
                 : 'The review window has closed'}
         </Typography>
         <Typography>{closedText(run, summary)}</Typography>
-        <Button variant="contained" color="primary" onClick={onContinue}>
-            Go to my list
-        </Button>
+        <div style={styles.closedActions}>
+            {hasFixedList(summary) && (
+                <DownloadFixedList listID={listID} applied />
+            )}
+            <Button variant="contained" color="primary" onClick={onContinue}>
+                Go to my list
+            </Button>
+        </div>
     </div>
 );
 
 Closed.defaultProps = { summary: null };
 Closed.propTypes = {
+    listID: number.isRequired,
     run: object.isRequired,
     summary: object,
     onContinue: func.isRequired,
@@ -741,6 +856,7 @@ const ListCleaningReviewDialog = ({
     resumed,
     onContinue,
     data,
+    fetchError,
     submitting,
     submitError,
     applying,
@@ -754,6 +870,8 @@ const ListCleaningReviewDialog = ({
 }) => {
     const [openedAt, setOpenedAt] = useState(null);
     const [timedOut, setTimedOut] = useState(false);
+    // Status requests that failed in a row; a reply resets it.
+    const [failedPolls, setFailedPolls] = useState(0);
     const [finished, setFinished] = useState(null); // 'submitted' | 'uploaded'
     const [warn, setWarn] = useState(null); // { asUploaded } while shown
     const [showAuto, setShowAuto] = useState(false);
@@ -774,17 +892,38 @@ const ListCleaningReviewDialog = ({
         }
         setOpenedAt(Date.now());
         setTimedOut(false);
+        setFailedPolls(0);
         setFinished(null);
         setTour(null);
         fetchRef.current();
         return () => clearRef.current();
     }, [open, listID]);
 
+    // Each failed request stores a fresh error; a reply clears it.
+    useEffect(() => {
+        if (fetchError) {
+            setFailedPolls(n => n + 1);
+        } else {
+            setFailedPolls(0);
+        }
+    }, [fetchError]);
+    const unreachable = failedPolls >= 2;
+
     const run = data?.run;
     const runStatus = run?.status ?? null;
+    // No run yet means the parse is still to finish, unless the server
+    // says the parse failed (it then never starts one) or the checks
+    // are switched off (it then never will). The switch only settles
+    // it once the parse has reported: a file the parse is about to
+    // reject should still end on the parse-failed screen.
+    const parseFailed = data?.parse === 'failed';
+    const switchedOff =
+        !run && data?.enabled === false && data?.parse !== 'pending';
     const waiting =
         open &&
         !!listID &&
+        !parseFailed &&
+        !switchedOff &&
         (!run ||
             runStatus === RUN_STATUS.PENDING ||
             runStatus === RUN_STATUS.RUNNING);
@@ -793,14 +932,17 @@ const ListCleaningReviewDialog = ({
         if (!waiting) {
             return undefined;
         }
-        const timer = setInterval(() => {
-            if (openedAt && Date.now() - openedAt > MAX_WAIT_MS) {
-                setTimedOut(true);
-            }
-            fetchRef.current();
-        }, POLL_INTERVAL_MS);
+        const timer = setInterval(
+            () => {
+                if (openedAt && Date.now() - openedAt > MAX_WAIT_MS) {
+                    setTimedOut(true);
+                }
+                fetchRef.current();
+            },
+            timedOut ? SLOW_POLL_INTERVAL_MS : POLL_INTERVAL_MS,
+        );
         return () => clearInterval(timer);
-    }, [waiting, openedAt]);
+    }, [waiting, openedAt, timedOut]);
 
     // The Done screen waits for the server: a failed submission keeps
     // the review on screen with its error and the buttons to retry.
@@ -878,14 +1020,23 @@ const ListCleaningReviewDialog = ({
 
     let activeStep = STEP.CHECKS;
     let content;
-    if (waiting) {
+    if (waiting && unreachable) {
+        content = <Unreachable errors={fetchError} onContinue={onContinue} />;
+    } else if (waiting) {
         content = (
             <Checking
                 timedOut={timedOut}
                 onContinue={onContinue}
-                phase={run ? 'checking' : 'reading'}
+                phase={run || data?.parse === 'done' ? 'checking' : 'reading'}
                 rowsTotal={summary ? summary.rows_total || 0 : 0}
                 startedAt={openedAt}
+            />
+        );
+    } else if (parseFailed) {
+        content = (
+            <ParseFailed
+                errors={data.parsing_errors || []}
+                onContinue={onContinue}
             />
         );
     } else if (runStatus === RUN_STATUS.FAILED || !data || !run) {
@@ -907,7 +1058,12 @@ const ListCleaningReviewDialog = ({
     } else if (!windowOpen) {
         activeStep = STEP.SUBMIT;
         content = (
-            <Closed run={run} summary={summary} onContinue={onContinue} />
+            <Closed
+                listID={listID}
+                run={run}
+                summary={summary}
+                onContinue={onContinue}
+            />
         );
     } else {
         activeStep = STEP.REVIEW;
@@ -989,6 +1145,7 @@ ListCleaningReviewDialog.defaultProps = {
     listID: null,
     resumed: false,
     data: null,
+    fetchError: null,
     submitError: null,
     applyError: null,
     lastApplied: null,
@@ -1002,7 +1159,11 @@ ListCleaningReviewDialog.propTypes = {
     data: shape({
         run: object,
         summary: object,
+        enabled: bool,
+        parse: string,
+        parsing_errors: arrayOf(object),
     }),
+    fetchError: arrayOf(string),
     submitting: bool.isRequired,
     submitError: object,
     applying: bool.isRequired,
@@ -1018,6 +1179,7 @@ ListCleaningReviewDialog.propTypes = {
 const mapStateToProps = ({
     facilityListCleaning: {
         data,
+        error,
         submitting,
         submitError,
         applying,
@@ -1026,6 +1188,7 @@ const mapStateToProps = ({
     },
 }) => ({
     data,
+    fetchError: error,
     submitting,
     submitError,
     applying,

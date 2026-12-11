@@ -25,11 +25,13 @@ jobs:
       contribot: ${{ steps.filter.outputs.contribot == 'true' || steps.filter.outputs.critical == 'true' }}
       integration: ${{ steps.filter.outputs.integration == 'true' || steps.filter.outputs.critical == 'true' }}
       scripts: ${{ steps.filter.outputs.scripts == 'true' || steps.filter.outputs.critical == 'true' }}
+      logstash: ${{ steps.filter.outputs.logstash == 'true' || steps.filter.outputs.critical == 'true' }}
       terraform: ${{ steps.filter.outputs.terraform == 'true' || steps.filter.outputs.critical == 'true' }}
       workflows: ${{ steps.filter.outputs.workflows == 'true' || steps.filter.outputs.critical == 'true' }}
       ops_scripts: ${{ steps.filter.outputs.ops_scripts == 'true' || steps.filter.outputs.critical == 'true' }}
       django_models: ${{ steps.filter.outputs.django_models == 'true' || steps.filter.outputs.critical == 'true' }}
       django_migrations: ${{ steps.filter.outputs.django_migrations == 'true' || steps.filter.outputs.critical == 'true' }}
+      claude_hooks: ${{ steps.filter.outputs.claude_hooks == 'true' || steps.filter.outputs.critical == 'true' }}
     steps:
       - name: Filter changed paths
         uses: dorny/paths-filter@v4
@@ -90,6 +92,9 @@ jobs:
               - 'scripts/manage'
             scripts:
               - 'scripts/**'
+            logstash:
+              - 'src/logstash/**'
+              - 'scripts/run_logstash_filter_tests'
             terraform:
               - 'deployment/**/*.tf'
               - 'deployment/**/*.tfvars'
@@ -103,6 +108,8 @@ jobs:
               - 'src/django/**'
             django_migrations:
               - 'src/django/*/migrations/**'
+            claude_hooks:
+              - '.claude/hooks/**'
 
       - name: Path filter results
         env:
@@ -117,6 +124,7 @@ jobs:
           CONTRIBOT: ${{ steps.filter.outputs.contribot }}
           INTEGRATION: ${{ steps.filter.outputs.integration }}
           SCRIPTS: ${{ steps.filter.outputs.scripts }}
+          LOGSTASH: ${{ steps.filter.outputs.logstash }}
           TERRAFORM: ${{ steps.filter.outputs.terraform }}
           WORKFLOWS: ${{ steps.filter.outputs.workflows }}
           OPS_SCRIPTS: ${{ steps.filter.outputs.ops_scripts }}
@@ -134,6 +142,7 @@ jobs:
           echo "contribot=${CONTRIBOT}"
           echo "integration=${INTEGRATION}"
           echo "scripts=${SCRIPTS}"
+          echo "logstash=${LOGSTASH}"
           echo "terraform=${TERRAFORM}"
           echo "workflows=${WORKFLOWS}"
           echo "ops_scripts=${OPS_SCRIPTS}"
@@ -606,6 +615,22 @@ jobs:
             (cd "$(dirname "$testdir")" && python -m pytest tests/)
           done
 
+  # code quality for the logstash Ruby filter scripts
+  run-logstash-filter-tests:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.logstash == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Run the inline logstash filter tests
+        # Executes the test/in_event/expect blocks embedded in the filter
+        # scripts, which logstash itself never runs in CI. The wrapper is
+        # the single source of truth for the invocation: it uses the
+        # runner's preinstalled Ruby (the test runner is stdlib-only) and
+        # falls back to docker only where Ruby is absent.
+        run: scripts/run_logstash_filter_tests
+
   # code quality integration test
   run-integration-test-code-quality:
     needs: detect-changes
@@ -714,6 +739,30 @@ jobs:
         # workflows carry info-level quoting findings that would drown
         # the syntax/expression/action-version checks this job is for.
         run: docker run --rm -v "${PWD}:/repo" -w /repo rhysd/actionlint:1.7.8 -color -shellcheck=
+
+  run-claude-hook-tests:
+    # The hooks in .claude/hooks gate every pull request, and until this
+    # job existed nothing gated them: no path filter named .claude, so a
+    # change there triggered no linter and no test. run-platform-
+    # dependency-check does run on every PR, but its indexation logic is
+    # skipped unless the diff carries a migration, so a PR that only
+    # edits the hook exercises none of it.
+    needs: detect-changes
+    if: needs.detect-changes.outputs.claude_hooks == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Run the platform dependency check tests
+        # Stdlib only, so no install step: the hook runs in the pre-push
+        # path too, where a dependency could not be assumed.
+        run: .claude/hooks/test_check_platform_dependencies.py
 
   run-secret-scan:
     runs-on: ubuntu-latest
@@ -833,3 +882,56 @@ jobs:
           yarn prettier \
             --config .prettierrc \
             --check 'src/**/*.js' 'src/**/*.jsx'
+
+  run-platform-dependency-check:
+    # Deliberately not behind detect-changes: the trigger set lives in
+    # .claude/hooks/platform-dependencies.json, and restating those paths
+    # in the filter block above would create a second source of truth that
+    # silently drifts. The check is pure git plus regex and costs seconds,
+    # so it runs on every PR like run-secret-scan does.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # Needed to diff the branch against its merge base.
+          fetch-depth: 0
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Analyze cross-cutting platform dependencies
+        id: check
+        # The script exits 1 only on a high-severity migration indexation
+        # finding. `pipefail` is required so that exit code survives the pipe
+        # into tee -- the default GitHub shell is `bash -e` without pipefail,
+        # which would otherwise report tee's 0 and let the gate never fire.
+        # continue-on-error lets the job summary publish first; the last step
+        # then turns the run red.
+        continue-on-error: true
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -o pipefail
+          .claude/hooks/check-platform-dependencies.py \
+              --ci \
+              --base "origin/${BASE_REF}" \
+              | tee platform-dependency-report.md
+      - name: Publish the report to the job summary
+        # The full report -- including the soft keyword matches -- lives here,
+        # where a reviewer can open it on demand. It is deliberately not a PR
+        # comment: an advisory that posts on roughly half of all pull requests
+        # is wallpaper, and the fastest way to teach reviewers to ignore a
+        # check is to make it talk when it has nothing blocking to say. Only a
+        # high-severity migration finding is allowed to interrupt, and it does
+        # so by failing the job below.
+        run: cat platform-dependency-report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Fail on high-severity findings
+        if: steps.check.outcome == 'failure'
+        run: |
+          echo "The platform dependency check reported high-severity migration"
+          echo "indexation findings, or could not run. See the job summary and"
+          echo "the log of the analyze step above."
+          exit 1

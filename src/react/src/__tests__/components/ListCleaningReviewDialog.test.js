@@ -8,12 +8,18 @@ import {
 import ListCleaningReviewDialog from '../../components/ListCleaningReviewDialog';
 import {
     applyFacilityListCleaning,
+    completeApplyFacilityListCleaning,
+    completeFetchFacilityListCleaning,
+    failFetchFacilityListCleaning,
     recordFacilityListCleaningEvent,
     submitFacilityListCleaningDecisions,
     submitFacilityListCleaningGroupDecisions,
 } from '../../actions/facilityListCleaning';
 
+// The thunks are mocked; the plain action creators stay real, so the
+// store's reducer still answers to them and a test can feed it a reply.
 jest.mock('../../actions/facilityListCleaning', () => ({
+    ...jest.requireActual('../../actions/facilityListCleaning'),
     fetchFacilityListCleaning: jest.fn(() => () => Promise.resolve()),
     resetFacilityListCleaning: jest.fn(() => ({
         type: 'RESET_FACILITY_LIST_CLEANING',
@@ -75,7 +81,7 @@ describe('ListCleaningReviewDialog', () => {
         expect(
             screen.getByText('under a minute', { selector: 'strong' }),
         ).toBeInTheDocument();
-        expect(screen.getByText(/Reading the rows/)).toBeInTheDocument();
+        expect(screen.getByText(/Reading your file/)).toBeInTheDocument();
         expect(screen.getByRole('progressbar', { name: /Estimated progress/ })).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: /Skip and go to my list/ }));
         expect(onContinue).toHaveBeenCalled();
@@ -84,6 +90,153 @@ describe('ListCleaningReviewDialog', () => {
     test('explains when the checks could not run', () => {
         renderDialog(reviewData({ run: { status: 'FAILED', error: 'x' } }));
         expect(screen.getByText('Automatic checks unavailable')).toBeInTheDocument();
+    });
+
+    // The dialog opens before the upload's parse job has run, so the
+    // server reports the parse beside the run (OSDEV-4020).
+    const noRun = (parse, extra = {}) => ({
+        run: null,
+        summary: null,
+        rows: [],
+        enabled: true,
+        tour_seen: false,
+        parse,
+        parsing_errors: [],
+        ...extra,
+    });
+
+    test('while the file is still being read, the steps say so', () => {
+        renderDialog(noRun('pending'));
+        expect(screen.getByText('Checking your list for problems')).toBeInTheDocument();
+        const reading = screen.getByText(/Reading your file/);
+        expect(reading.textContent).toMatch(/^\u2022/);
+        expect(screen.getByText(/Checking every row/).textContent).toMatch(/^\u2022/);
+    });
+
+    test('once the file is read, reading is ticked while the run starts', () => {
+        renderDialog(noRun('done'));
+        expect(screen.getByText(/Reading your file/).textContent).toMatch(/^\u2713/);
+    });
+
+    test('a file the parse rejected shows its errors and goes to the list', () => {
+        const { onContinue } = renderDialog(
+            noRun('failed', {
+                parsing_errors: [
+                    {
+                        message: 'Required Fields are missing: name, address, country.',
+                        field: 'non_field_errors',
+                        type: 'RequiredFieldsMissingError',
+                    },
+                    { message: 'Sheet "Data" is empty.', type: 'Other' },
+                ],
+            }),
+        );
+        expect(screen.getByText('We could not read your file')).toBeInTheDocument();
+        expect(screen.queryByText('Checking your list for problems')).not.toBeInTheDocument();
+        // The raw message is replaced by the list page's mapped copy, with
+        // its template link, so the two screens never disagree.
+        expect(screen.getByText(/required columns are missing/)).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: /template/ })).toBeInTheDocument();
+        expect(screen.getByText('Sheet "Data" is empty.')).toBeInTheDocument();
+        expect(screen.getByText(/continue to have trouble/)).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: /Go to my list/ }));
+        expect(onContinue).toHaveBeenCalled();
+    });
+
+    test('with the checks switched off and no run, it does not wait', () => {
+        renderDialog(noRun('done', { enabled: false }));
+        expect(screen.getByText('Automatic checks unavailable')).toBeInTheDocument();
+    });
+
+    test('switched off but the file still being read, it waits for the parse', () => {
+        // The parse may yet reject the file; the switch decides nothing
+        // until it has reported.
+        renderDialog(noRun('pending', { enabled: false }));
+        expect(screen.getByText('Checking your list for problems')).toBeInTheDocument();
+        expect(screen.queryByText('Automatic checks unavailable')).not.toBeInTheDocument();
+    });
+
+    test('repeated failures to get the status say so, and a reply recovers', () => {
+        const { reduxStore, onContinue } = renderDialog(noRun('pending'));
+        const fail = () =>
+            reduxStore.dispatch(
+                failFetchFacilityListCleaning({
+                    listID: 42,
+                    error: ['An error prevented fetching the automated checks for this list'],
+                }),
+            );
+        // One failed request is noise.
+        act(() => {
+            fail();
+        });
+        expect(screen.getByText('Checking your list for problems')).toBeInTheDocument();
+        // Two in a row is a message, not a parse that is still running.
+        act(() => {
+            fail();
+        });
+        expect(screen.getByText('We could not check your list')).toBeInTheDocument();
+        expect(screen.getByText(/An error prevented fetching/)).toBeInTheDocument();
+        expect(screen.queryByText(/Reading your file/)).not.toBeInTheDocument();
+        // The polling behind it carries on, so a reply moves the dialog on.
+        act(() => {
+            reduxStore.dispatch(
+                completeFetchFacilityListCleaning({
+                    listID: 42,
+                    mutation: 0,
+                    data: reviewData({ run: { status: 'RUNNING' } }),
+                }),
+            );
+        });
+        expect(screen.getByText('Checking your list for problems')).toBeInTheDocument();
+        expect(screen.queryByText('We could not check your list')).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: /Skip and go to my list/ }));
+        expect(onContinue).toHaveBeenCalled();
+    });
+
+    test('a parse that failed on our side does not blame the file', () => {
+        renderDialog(
+            noRun('failed', {
+                parsing_errors: [
+                    {
+                        message:
+                            'We are currently experiencing an issue with our system and will address it as soon as we can. Please wait and try your upload again.',
+                        type: 'InternalError',
+                    },
+                ],
+            }),
+        );
+        expect(screen.getByText('Something went wrong on our side')).toBeInTheDocument();
+        expect(screen.queryByText(/Fix the file/)).not.toBeInTheDocument();
+        expect(screen.getByText(/try your upload again/)).toBeInTheDocument();
+    });
+
+    test('after the wait limit the file is still being read, and polling slows', () => {
+        // 'modern' so Date.now() advances with the clock (the limit is
+        // measured from when the dialog opened).
+        jest.useFakeTimers('modern');
+        try {
+            renderDialog(noRun('pending'));
+            // Mounting fetches once; every 3 s poll adds one.
+            const before = actions.fetchFacilityListCleaning.mock.calls.length;
+            act(() => {
+                jest.advanceTimersByTime(30 * 1000);
+            });
+            expect(actions.fetchFacilityListCleaning.mock.calls.length).toBe(before + 10);
+            act(() => {
+                jest.advanceTimersByTime(3 * 60 * 1000);
+            });
+            expect(screen.getByText('Still reading your file')).toBeInTheDocument();
+            expect(screen.getByText(/Your file is still being read/)).toBeInTheDocument();
+            expect(screen.getByRole('button', { name: /Continue to my list/ })).toBeInTheDocument();
+            // Past the limit the poll runs every 15 s, not every 3 s.
+            const slowFrom = actions.fetchFacilityListCleaning.mock.calls.length;
+            act(() => {
+                jest.advanceTimersByTime(60 * 1000);
+            });
+            expect(actions.fetchFacilityListCleaning.mock.calls.length).toBe(slowFrom + 4);
+        } finally {
+            jest.useRealTimers();
+        }
     });
 
     test('the review step shows the journey, the tracker, the tiers and the one submission', () => {
@@ -206,7 +359,9 @@ describe('ListCleaningReviewDialog', () => {
 
     test('after the server confirms, the done screen says what happens next', () => {
         renderDialog(
-            reviewData({ summary: { rows_removed: 1, rows_flagged_unresolved: 1 } }),
+            reviewData({
+                summary: { rows_removed: 1, rows_flagged_unresolved: 1, changes_applied: 2 },
+            }),
             { lastApplied: { applied: 2, reverted: 0 } },
         );
         expect(screen.getByText('Your list has been submitted for review')).toBeInTheDocument();
@@ -216,7 +371,67 @@ describe('ListCleaningReviewDialog', () => {
             'href',
             'https://info.opensupplyhub.org/resources/data-processing-timelines',
         );
+        expect(screen.getByText(/the download below stays available there/)).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Download fixed list (CSV)' }),
+        ).toHaveAttribute('href', '/api/facility-lists/42/cleaning/download/');
         expect(screen.getByRole('button', { name: /Go to my list/ })).toBeInTheDocument();
+    });
+
+    test('a submission that applied nothing offers no download', () => {
+        // every fix declined and no automatic ones: the list page shows
+        // no download for this list, so the done screen promises none
+        renderDialog(
+            reviewData({ summary: { rows_flagged_unresolved: 0, changes_applied: 0 } }),
+            { lastApplied: { applied: 0, reverted: 0 } },
+        );
+        expect(screen.getByText(/0 fixes were applied to your list/)).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /Download .* list \(CSV\)/ })).toBeNull();
+        expect(screen.queryByText(/stays available there/)).toBeNull();
+        expect(screen.getByText(/go to your list page\.$/)).toBeInTheDocument();
+    });
+
+    test('a submission as uploaded offers no download', () => {
+        const { reduxStore } = renderDialog(reviewData());
+        closeTour();
+        fireEvent.click(screen.getByRole('button', { name: /Continue with no changes/ }));
+        fireEvent.click(screen.getByRole('button', { name: /Continue anyway/ }));
+        // the server's reply to the submission closes the run
+        act(() => {
+            reduxStore.dispatch(
+                completeApplyFacilityListCleaning(
+                    reviewData({
+                        window_open: false,
+                        seconds_left: 0,
+                        run: {
+                            closed_reason: 'submitted',
+                            submitted_at: '2026-11-09T10:40:00Z',
+                            closed_at: '2026-11-09T10:40:00Z',
+                        },
+                        applied: { applied: 0, reverted: 0 },
+                    }),
+                ),
+            );
+        });
+        expect(screen.getByText(/It went exactly as uploaded/)).toBeInTheDocument();
+        // nothing changed, so the upload itself is the file: no download
+        expect(screen.queryByRole('button', { name: /Download .* list \(CSV\)/ })).toBeNull();
+        expect(screen.getByText(/go to your list page\.$/)).toBeInTheDocument();
+    });
+
+    test('unread rows keep the download even when nothing was applied', () => {
+        // rows the parser could not read never reach the checks, so the
+        // tagged CSV is the only place they are pointed out
+        renderDialog(
+            reviewData({
+                summary: { rows_flagged_unresolved: 0, changes_applied: 0, rows_unread: 2 },
+            }),
+            { lastApplied: { applied: 0, reverted: 0 } },
+        );
+        expect(
+            screen.getByRole('button', { name: 'Download fixed list (CSV)' }),
+        ).toHaveAttribute('href', '/api/facility-lists/42/cleaning/download/');
+        expect(screen.getByText(/the download below stays available there/)).toBeInTheDocument();
     });
 
     test('a closed window explains itself', () => {
@@ -229,6 +444,8 @@ describe('ListCleaningReviewDialog', () => {
         );
         expect(screen.getByText('The review window has closed')).toBeInTheDocument();
         expect(screen.getByText(/went to a human moderator exactly as uploaded/)).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /Download .* list \(CSV\)/ })).toBeNull();
+        expect(screen.getByRole('button', { name: /Go to my list/ })).toBeInTheDocument();
         unmount();
         const lapsedWithChanges = renderDialog(
             reviewData({
@@ -241,7 +458,38 @@ describe('ListCleaningReviewDialog', () => {
         expect(
             screen.getByText(/with the 2 changes you had decided by then/),
         ).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Download fixed list (CSV)' }),
+        ).toHaveAttribute('href', '/api/facility-lists/42/cleaning/download/');
         lapsedWithChanges.unmount();
+        const lapsedWithUnreadRows = renderDialog(
+            reviewData({
+                window_open: false,
+                seconds_left: 0,
+                run: { closed_reason: 'lapsed', closed_at: '2026-11-09T11:00:00Z' },
+                summary: { changes_applied: 0, rows_unread: 1 },
+            }),
+        );
+        expect(screen.getByText(/exactly as uploaded/)).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Download fixed list (CSV)' }),
+        ).toHaveAttribute('href', '/api/facility-lists/42/cleaning/download/');
+        lapsedWithUnreadRows.unmount();
+        // exact repeats the parser dropped at upload are tagged in the
+        // file too, so a lapse nobody opened still has something to show
+        const lapsedWithParserDuplicates = renderDialog(
+            reviewData({
+                window_open: false,
+                seconds_left: 0,
+                run: { closed_reason: 'lapsed', closed_at: '2026-11-09T11:00:00Z' },
+                summary: { changes_applied: 0, rows_duplicate: 1 },
+            }),
+        );
+        expect(screen.getByText(/exactly as uploaded/)).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Download fixed list (CSV)' }),
+        ).toHaveAttribute('href', '/api/facility-lists/42/cleaning/download/');
+        lapsedWithParserDuplicates.unmount();
         renderDialog(
             reviewData({
                 window_open: false,
@@ -251,6 +499,9 @@ describe('ListCleaningReviewDialog', () => {
         );
         expect(screen.getByText('This list has already been submitted')).toBeInTheDocument();
         expect(screen.getByText(/with 3 changes\. No further changes/)).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Download fixed list (CSV)' }),
+        ).toHaveAttribute('title', expect.stringMatching(/as it went to the moderator/));
     });
 
     test('a clean list goes straight to moderation', () => {
