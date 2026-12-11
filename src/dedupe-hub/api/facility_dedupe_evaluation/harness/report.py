@@ -76,6 +76,8 @@ PAIR_METRIC_TEXT = {
         'CONFIRMED pairs auto-matched ÷ all CONFIRMED pairs'),
     'candidate_recall': (
         'Candidate recall',
+        'Of the true-match pairs, what share did the model surface at all, '
+        'either auto-matching them or sending them to a moderator: '
         'CONFIRMED pairs auto-matched or sent to review ÷ all CONFIRMED '
         'pairs'),
     'pr_auc': (
