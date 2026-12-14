@@ -187,7 +187,7 @@ class ZoneSetProvider(SystemPartnerFieldProvider):
         uploaded_at = raw_data.created_at.isoformat()
         return {
             'id': None,
-            'value': self._value(raw_data),
+            'value': self.zone_value(raw_data),
             'created_at': uploaded_at,
             'updated_at': uploaded_at,
             'field_name': self._get_field_name(),
@@ -199,7 +199,7 @@ class ZoneSetProvider(SystemPartnerFieldProvider):
             'should_display_association': True,
         }
 
-    def _value(self, zone: Zone) -> Dict[str, Any]:
+    def zone_value(self, zone: Zone) -> Dict[str, Any]:
         """
         The zone's value in the shape the linked field's type calls for.
 
@@ -214,11 +214,11 @@ class ZoneSetProvider(SystemPartnerFieldProvider):
         shows no empty line for an optional key, and feature properties
         outside the schema are stored on the zone but never served.
 
-        Neither shape reaches the facility downloads: the download
-        helpers that call `fetch_only_raw_values` each hold their own
-        hard-wired provider and never consult a zone set, so whether a
-        zone-set field appears in a download is the downloads ticket's
-        call, not this method's.
+        The facility downloads serve the same shapes through
+        `ZoneSetDownloadHelper` (OSDEV-4070), which resolves the zones
+        of a whole page in one query per set and then calls this
+        method per zone, so a download cell and the location page
+        always agree.
         """
         if not self.zone_set.feeds_object_field:
             return {'raw_value': zone.label}

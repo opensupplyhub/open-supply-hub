@@ -93,6 +93,52 @@ def feature_enabled():
     return switch_is_active(SWITCH_NAME)
 
 
+PARSE_PENDING = 'pending'
+PARSE_FAILED = 'failed'
+PARSE_DONE = 'done'
+
+
+def parse_state(facility_list):
+    """
+    Where the upload's parse step stands, for the contributor's review
+    dialog, which opens before the parse job has run. `failed` when the
+    parse rejected the file (list-level errors, nothing to check);
+    `done` once the parse has written the header, which happens before
+    any row is created and so before a run can exist; `pending` until
+    then. A parse job that never ran looks the same as one still
+    queued: nothing records it.
+    """
+    if facility_list.parsing_errors:
+        return PARSE_FAILED
+    if facility_list.header:
+        return PARSE_DONE
+    if FacilityListItem.objects.filter(
+            source__facility_list=facility_list).exists():
+        return PARSE_DONE
+    return PARSE_PENDING
+
+
+# What a run that never started says. `run.error` is served to the list
+# owner, so the exception itself (which can carry SQL or configuration
+# detail) stays in the log and the Rollbar report, never on the run.
+START_FAILED_ERROR = 'The automatic checks could not be started.'
+
+
+def fail_to_start(facility_list, runner_name=None):
+    """
+    Record that the run could not be started at all (an error before
+    or inside `start_run` that left no run behind), as a FAILED run, so
+    the review dialog can say the checks are unavailable instead of
+    waiting for a run that will never come. The caller logs the cause.
+    """
+    run = ListCleaningRun.objects.create(
+        facility_list=facility_list,
+        runner=runner_name or settings.LIST_CLEANING_RUNNER,
+        review_until=review_deadline())
+    _fail(run, START_FAILED_ERROR)
+    return run
+
+
 def build_payload(facility_list):
     """The state machine input: {list_id, rows: [{row, <columns>...}]}."""
     items = (
@@ -977,7 +1023,7 @@ def _check_decision(suggestion, decision, value):
             get_country_code(value)
         except ValueError:
             raise DecisionError(
-                f'{value!r} is not a country we recognise; type the ISO '
+                f'{value!r} is not a country we recognize; type the ISO '
                 'country name or its two-letter code.')
 
 

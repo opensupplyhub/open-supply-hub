@@ -18,7 +18,7 @@ const getTooltipForFacilitiesDownload = ({
 }) => {
     const tooltipTexts = {
         anonymisedOnly:
-            'Downloads are not available for anonymised contributor data. This data remains viewable on individual facility profiles but is excluded from data downloads and the API to help protect contributors and workers.',
+            'Downloads are not available for anonymized contributor data. This data remains viewable on individual facility profiles but is excluded from data downloads and the API to help protect contributors and workers.',
         availableDownloads: `Registered users can download up to ${FREE_FACILITIES_DOWNLOAD_LIMIT} production
         locations annually for free. This account has ${userAllowedRecords} production locations available to
         download. Additional downloads are available for purchase.`,
