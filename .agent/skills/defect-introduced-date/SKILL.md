@@ -75,10 +75,11 @@ Work read-only: never commit, push, or open a PR from this skill.
 **B. Dependency vulnerability** (scanner findings, CVEs, advisories)
 
 1. Find the package in the lockfile or manifest (`yarn.lock`, `package-lock.json`, `requirements*.txt`, `poetry.lock`, `composer.lock`, ...).
-2. `git log origin/main -p -- <lockfile>` to list every version change of the package, and check each against the advisory's affected range. Use the **most recent** commit that moved it from a safe version (or absence) into the affected range. If a vulnerable version was fixed and later reintroduced, that later commit is the start of the current exposure; mention the earlier vulnerable period in the comment.
-3. Look up the advisory's publication date with a web search.
-4. Defect Introduced = that lockfile commit (when the current exposure began). Put the advisory date in the comment as "known since"; compliance reporting needs both.
-5. Note whether the package reaches production at all (a dev-only tool is not production exposure).
+2. First check the version currently locked on `origin/main` against the advisory's affected range. If it is already fixed, there is no current exposure: report the historical exposure interval (the commit that moved it into the affected range through the commit that moved it out) and say in the comment that `main` is no longer affected.
+3. If it is still affected, `git log origin/main -p -- <lockfile>` to list every version change of the package, and check each against the advisory's affected range. Use the **most recent** commit that moved it from a safe version (or absence) into the affected range. If a vulnerable version was fixed and later reintroduced, that later commit is the start of the current exposure; mention the earlier vulnerable period in the comment.
+4. Look up the advisory's publication date with a web search.
+5. Defect Introduced = that lockfile commit (when the current exposure began, or when the historical exposure began if `main` is already fixed). Put the advisory date in the comment as "known since"; compliance reporting needs both.
+6. Note whether the package reaches production at all (a dev-only tool is not production exposure).
 
 **C. Data, scale, or infrastructure bug** (stale statistics, timeouts from data growth, memory limits, config drift)
 
