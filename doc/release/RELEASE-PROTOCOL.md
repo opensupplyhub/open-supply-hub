@@ -92,7 +92,9 @@ This document outlines the SDLC pillars of the opensupplyhub monorepo, as well a
 | v2.29.0 | August 25, 2026 | August 28, 2026 | @Max Valencia |
 | v2.30.0 | September 15, 2026 | September 18, 2026 | @Max Valencia |
 | v2.31.0 | October 5, 2026 | October 9, 2026 | @Max Valencia |
-| v2.32.0 | October 26, 2026 | October 30, 2026 | @Max Valencia |
+| v2.32.0 | October 26, 2026 | October 30, 2026 | @James Jhonson |
+| v2.33.0 | October 26, 2026 | October 30, 2026 | @Emily Tanabe |
+| v2.34.0 | October 26, 2026 | October 30, 2026 | @Emily Oxford |
 
 ## General Information
 
@@ -244,18 +246,52 @@ Once the smoke tests finish, if any of them report errors, retest the affected c
 1. To enhance communication within the team, the responsible person for the release must notify all stakeholders about the release two working days before its scheduled date and in 1-2 hours to prevent any actions on the environment on which the deployment is carried out.
 2. On the designated time and day, before triggering the workflow on the Production environment, the responsible person must manually activate the `disable_list_uploading` switch, as mentioned in [Block loading of new production locations](#block-loading-of-new-production-locations).
 3. The responsible person have to take db snapshot manually via Amazon RDS in the `Snapshots` tab with name `env-db-MM-DD-YYYY` (examples: `stg-db-05-18-2025` and `prd-db-05-18-2025`).
-4. Then the responsible person runs the `[Release] Deploy` workflow for the Sandbox and Production environments from the release branch. They need to fill in the full release tag version (`X.Y.Z`) and choose the environment. If OpenSearch indexes and templates must be cleared, set **Which OpenSearch indexes and related templates to clear during deployment** to the affected index (`production-locations`, `moderation-events`, or `both`).
+4. Before running `[Release] Deploy` for each environment, the responsible person must check that no stuck transaction is holding or waiting for a lock on the tables that this release's migrations change. Some migrations need an exclusive lock to modify a table. If an old or abandoned transaction still holds a lock on that table, the migration waits for it, and every query queued behind the migration waits too, so the site can stall during the deployment.
+
+    1. Find the tables this release changes. List the migrations added since the previous production release looking at the release notes in the `Migrations` section.
+
+        Open each migration. For operations with `model_name='<model>'`, the table is `api_<model>` (unless the model sets `db_table`). For `RunSQL` operations, the table name is in the SQL. If the release adds no migrations, skip the rest of this step.
+    2. Open an SSM tunnel to the database of the environment you are about to deploy (`Staging` for Sandbox, `Production` for Production) and connect with `DBeaver`, using the RDS master credentials from AWS Secrets Manager (for example, `oshub/production/rds-master` for Production). Your IAM user needs the `bastion<Project><Env>SsmUserAccess` policy to open the tunnel.
+
+    3. Run the following query, replacing the array with the tables from sub-step 1:
+
+        ```sql
+        SELECT a.pid,
+               now() - a.xact_start AS xact_age,
+               a.state,
+               a.application_name,
+               l.relation::regclass AS tbl,
+               l.mode,
+               l.granted,
+               pg_blocking_pids(a.pid) AS blocked_by,
+               left(a.query, 120) AS query
+        FROM pg_locks l
+        JOIN pg_stat_activity a USING (pid)
+        WHERE l.relation = ANY (ARRAY['api_table_one', 'api_table_two']::regclass[])
+          AND a.pid <> pg_backend_pid()
+        ORDER BY a.xact_start;
+        ```
+
+    4. Read the result:
+        - Short transactions from the application with `AccessShareLock`, `granted = t` and an `xact_age` of a few seconds are normal traffic. Run the query again after a minute: if those rows are gone, the tables are clear.
+        - A row needs action if its `state` is `idle in transaction`, its `xact_age` is longer than 5 minutes, or `granted` is `f`. `granted = f` means the session is already waiting for a lock, and `blocked_by` lists the PIDs blocking it.
+    5. For each row that needs action, use `application_name` and `query` to identify the session:
+        - If it is a legitimate job that is still working (for example, a running management command or list processing), wait for it to finish, or postpone the deployment and notify the stakeholders in the `#data_x_product` Slack channel.
+        - If it is stuck or abandoned, cancel it with `SELECT pg_cancel_backend(<pid>);`. If it is still there after about 30 seconds, terminate it with `SELECT pg_terminate_backend(<pid>);`.
+    6. Run the query again until no row needs action. Then close the tunnel and continue with the deployment.
+5. Then the responsible person runs the `[Release] Deploy` workflow for the Sandbox and Production environments from the release branch. They need to fill in the full release tag version (`X.Y.Z`) and choose the environment. If OpenSearch indexes and templates must be cleared, set **Which OpenSearch indexes and related templates to clear during deployment** to the affected index (`production-locations`, `moderation-events`, or `both`).
 ℹ️ Note, that `Deploy to AWS` workflow will be triggered <strong>automatically</strong> for the Sandbox and Production environments respectively.
-5. After completing the triggered workflows, the responsible person must open the AWS console and verify that all tasks of the `OpenSupplyHubStagingAppDD`, `OpenSupplyHubStagingApp`, `OpenSupplyHubStagingAppLogstash`, `OpenSupplyHubProductionAppDD`, `OpenSupplyHubProductionApp` and `OpenSupplyHubProductionAppLogstash` services in the `ecsOpenSupplyHubStagingCluster` and `ecsOpenSupplyHubProductionCluster` Amazon ECS clusters, respectively, have been restarted.
-6. Additionally, it is necessary to check the OpenSearch domains and their statuses, such as Domain Processing Status, Configuration Change Status, and Cluster Health, to ensure they are green (which indicates that everything is fine). Use the Amazon OpenSearch Service console to check this.
-7. The responsible person also needs to check that DedupeHub is up and running. To do this, they should open CloudWatch via the AWS console, navigate to the Log groups section in the menu, open logOpenSupplyHubProductionAppDD and logOpenSupplyHubStagingAppDD, then open the latest log stream of each log group. Ensure that there is a recent message: `INFO: Application startup complete.`
+6. After completing the triggered workflows, the responsible person must open the AWS console and verify that all tasks of the `OpenSupplyHubStagingAppDD`, `OpenSupplyHubStagingApp`, `OpenSupplyHubStagingAppLogstash`, `OpenSupplyHubProductionAppDD`, `OpenSupplyHubProductionApp` and `OpenSupplyHubProductionAppLogstash` services in the `ecsOpenSupplyHubStagingCluster` and `ecsOpenSupplyHubProductionCluster` Amazon ECS clusters, respectively, have been restarted.
+7. Additionally, it is necessary to check the OpenSearch domains and their statuses, such as Domain Processing Status, Configuration Change Status, and Cluster Health, to ensure they are green (which indicates that everything is fine). Use the Amazon OpenSearch Service console to check this.
+8. The responsible person also needs to check that DedupeHub is up and running. To do this, they should open CloudWatch via the AWS console, navigate to the Log groups section in the menu, open logOpenSupplyHubProductionAppDD and logOpenSupplyHubStagingAppDD, then open the latest log stream of each log group. Ensure that there is a recent message: `INFO: Application startup complete.`
 If there is no such message and DedupeHub hangs, you need to reload it (perhaps several times), as mentioned in [Reloading the DedupeHub](#reloading-the-dedupehub).
-8. Once the aforementioned steps are successfully completed, the person responsible for the release should also verify that all actions included in the post_deployment command have been successfully executed. Here is the [instructions](https://opensupplyhub.atlassian.net/wiki/spaces/SD/pages/280788993/Checking+successful+application+of+post-deployment+actions+in+the+test+environment).
+9. Once the aforementioned steps are successfully completed, the person responsible for the release should also verify that all actions included in the post_deployment command have been successfully executed. Here is the [instructions](https://opensupplyhub.atlassian.net/wiki/spaces/SD/pages/280788993/Checking+successful+application+of+post-deployment+actions+in+the+test+environment).
 In case there is a need to run additional command in the terminal of the Django container, follow [this instruction](https://opensupplyhub.atlassian.net/wiki/spaces/SD/pages/140443651/DevOps+Guidelines+for+Django+container+Database+Snapshots+and+ECS+Management#All-the-steps-described-in-this-Document-should-be-run-by-DevOps-or-Tech-Lead-Engineers-only-------How-can-we-manually-execute-commands-within-the-Django-container-for-our-environments%3F--Even-if-it-will-be-done-in-the-OSDEV-564-JIRA-ticket%2C-we-need-to-have-instructions-for-the-current-state-of-the-infrastructure.).
-9. Make inactive the `disable_list_uploading` switch (in the Production environment).
-10. Once the new version has been released, the responsible person must run the smoke tests from the [e2e repository](https://github.com/opensupplyhub/open-supply-hub-e2e-tests) against the Sandbox and Production environments, as described in the [Smoke testing on release day](#smoke-testing-on-release-day) section.
-11. If any smoke tests fail, retest the affected cases manually. If the manual tests pass, smoke testing is considered completed successfully.
-12. Upon completing the release, the responsible person must notify stakeholders in the `#data_x_product` Slack channel that the releases to Sandbox and Production have concluded and that smoke testing has been completed successfully. Updating the *Unreleased* version's status in Jira should be completed by the Project Manager (PM).
+10. Make inactive the `disable_list_uploading` switch (in the Production environment).
+11. Once the new version has been released, the responsible person must run the smoke tests from the [e2e repository](https://github.com/opensupplyhub/open-supply-hub-e2e-tests) against the Sandbox and Production environments, as described in the [Smoke testing on release day](#smoke-testing-on-release-day) section.
+12. If any smoke tests fail, retest the affected cases manually. If the manual tests pass, smoke testing is considered completed successfully.
+13. Upon completing the release, the responsible person must notify stakeholders in the `#data_x_product` Slack channel that the releases to Sandbox and Production have concluded and that smoke testing has been completed successfully. Updating the *Unreleased* version's status in Jira should be completed by the Project Manager (PM).
+14. After the release, the responsible person must make sure that every quick fix and hotfix merged into the release branch also reaches `main`. For each pull request whose changes are not in `main` yet, ask its author to open a backmerge pull request into `main`. See [Quick-fix branches](#quick-fix-branches) and [Hotfix branches](#hotfix-branches).
 
 ### Deployment to external collaboration environments
 
@@ -274,7 +310,7 @@ Notes:
 ### Hotfixes
 
 - To deploy a hotfix to Pre-prod, you should fork from the latest release branch, and after preparing the fix, merge it back. Merging will trigger the `Deploy to AWS` workflow that will deploy the hotfix to the **running** Pre-prod environment.
-- To release a hotfix to Production and Staging, you should fork from the latest release branch, and after preparing the fix, merge it back. For Production you have to make active the `disable_list_uploading` switch. The last step is to execute the `[Release] Deploy` workflow for each environment separately, which will deploy the fix to these two environments. If OpenSearch indexes and templates must be cleared, set **Which OpenSearch indexes and related templates to clear during deployment** to the affected index (`production-locations`, `moderation-events`, or `both`). At the end for Production make inactive the `disable_list_uploading` switch.
+- To release a hotfix to Production and Staging, you should fork from the latest release branch, and after preparing the fix, merge it back. For Production you have to make active the `disable_list_uploading` switch. Before deploying to each environment, run the lock check described in step 4 of [Release to Production and Sandbox](#release-to-production-and-sandbox). The last step is to execute the `[Release] Deploy` workflow for each environment separately, which will deploy the fix to these two environments. If OpenSearch indexes and templates must be cleared, set **Which OpenSearch indexes and related templates to clear during deployment** to the affected index (`production-locations`, `moderation-events`, or `both`). At the end for Production make inactive the `disable_list_uploading` switch.
 
 ### Quick-fixes
 
