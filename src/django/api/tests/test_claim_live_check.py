@@ -2,6 +2,7 @@ import json
 from datetime import timedelta
 from unittest.mock import patch
 
+from botocore.exceptions import ConnectionClosedError, ReadTimeoutError
 from rest_framework import status
 from rest_framework.test import APITestCase
 from waffle.testutils import override_switch
@@ -303,6 +304,52 @@ class ClaimLiveReviewTriggerTest(SimpleTestCase):
     def test_failed_invocation_never_raises(self, boto3):
         boto3.client.return_value.invoke.side_effect = RuntimeError('down')
         self.assertFalse(trigger_live_review(42, 7))
+
+    @override_settings(CLAIMS_LIVE_REVIEW_FUNCTION=FUNCTION)
+    @patch.object(claim_live_review_trigger, 'boto3')
+    def test_closed_connection_is_tried_once_more(self, boto3):
+        # The kept connection sat idle and the endpoint closed it.
+        invoke = boto3.client.return_value.invoke
+        invoke.side_effect = [
+            ConnectionClosedError(endpoint_url='https://lambda.test'),
+            {'StatusCode': 202},
+        ]
+
+        self.assertTrue(trigger_live_review(42, 7))
+
+        self.assertEqual(invoke.call_count, 2)
+        self.assertEqual(
+            invoke.call_args_list[0].kwargs, invoke.call_args_list[1].kwargs
+        )
+        self.assertEqual(
+            json.loads(invoke.call_args.kwargs['Payload'])['check_id'], 7
+        )
+
+    @override_settings(CLAIMS_LIVE_REVIEW_FUNCTION=FUNCTION)
+    @patch.object(claim_live_review_trigger, 'boto3')
+    def test_connection_closed_twice_is_not_triggered(self, boto3):
+        invoke = boto3.client.return_value.invoke
+        invoke.side_effect = ConnectionClosedError(
+            endpoint_url='https://lambda.test'
+        )
+
+        self.assertFalse(trigger_live_review(42, 7))
+
+        self.assertEqual(invoke.call_count, 2)
+
+    @override_settings(CLAIMS_LIVE_REVIEW_FUNCTION=FUNCTION)
+    @patch.object(claim_live_review_trigger, 'boto3')
+    def test_timeout_is_not_tried_again(self, boto3):
+        # A second attempt after a timeout would double the claimant's
+        # wait.
+        invoke = boto3.client.return_value.invoke
+        invoke.side_effect = ReadTimeoutError(
+            endpoint_url='https://lambda.test'
+        )
+
+        self.assertFalse(trigger_live_review(42, 7))
+
+        self.assertEqual(invoke.call_count, 1)
 
 
 @override_settings(

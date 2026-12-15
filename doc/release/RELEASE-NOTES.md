@@ -3,6 +3,19 @@ All notable changes to this project will be documented in this file.
 
 This project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html). The format is based on the `RELEASE-NOTES-TEMPLATE.md` file.
 
+## Release 2.35.0
+
+## Introduction
+* Product name: Open Supply Hub
+* Release date: _Provide release date_
+
+### Bugfix
+* [OSDEV-4100](https://opensupplyhub.atlassian.net/browse/OSDEV-4100) - Live claim check: a check could fail to start, leaving the claimant with the usual "submitted" message, when the app sent its request on a connection the Lambda endpoint had already closed. The request is now tried once more on a new connection. Timeouts are still not retried.
+
+### Release instructions
+* Ensure that the following commands are included in the `post_deployment` command:
+    * `migrate`
+
 ## Release 2.34.0
 
 ## Introduction
