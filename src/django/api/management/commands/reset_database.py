@@ -3,16 +3,19 @@ import os
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.core.management import call_command
+from django.db.models import Q
 
 from api.management.commands.make_token import TOKEN_KEY_PATTERN
+from api.models import User
 
-# A supplied fixture token is honoured only on a developer's machine. The
-# variable names are plausible enough that a deployed environment could
-# acquire them from a shared env file or a CI secret, and that would seed
-# a known superuser key on a host reachable from the internet -- the
-# exposure OSDEV-3961 exists to close. Making the restriction a property
-# of the code rather than of today's configuration means a stray variable
-# is ignored instead of trusted.
+# Supplied fixture tokens and fixture admin rights are honoured only on a
+# developer's machine. The fixture users all share one password whose hash
+# is committed in api/fixtures/users.json, and some of them are staff or
+# superusers, so seeding them as they are onto a host reachable from the
+# internet hands out a working admin login (OSDEV-3996). A supplied token
+# would likewise seed a known superuser key there (OSDEV-3961). Making the
+# restriction a property of the code rather than of today's configuration
+# means a stray setting cannot reopen either hole.
 LOCAL_ENVIRONMENT = 'Local'
 
 
@@ -20,7 +23,8 @@ class Command(BaseCommand):
     help = ('Usage: This management command resets the database and '
             'repopulates it with fixture data.')
 
-    # (user_id, is_admin, environment_variable) for each seeded fixture token.
+    # (user_id, is_admin, environment_variable) for each seeded fixture
+    # token. is_admin is honoured only locally; see handle().
     FIXTURE_TOKENS = (
         (2, True, 'ADMIN_API_TOKEN'),
         (3, False, 'USER_API_TOKEN'),
@@ -34,12 +38,44 @@ class Command(BaseCommand):
         # half-reset. See OSDEV-3961.
         self.check_supplied_tokens()
 
+        is_local = self.is_local()
+
         call_command('recreate_db_structure')
         call_command('enable_switches')
         call_command('process_fixtures')
         call_command('assign_groups')
         for user_id, is_admin, variable in self.FIXTURE_TOKENS:
-            self.make_token(user_id, is_admin, variable)
+            # Outside Local, the "admin" fixture user still gets its token
+            # and groups, but not staff or superuser (OSDEV-3996).
+            self.make_token(user_id, is_admin and is_local, variable)
+
+        if not is_local:
+            # Last, so no earlier step can grant a privilege back.
+            self.revoke_fixture_privileges()
+
+    @staticmethod
+    def is_local():
+        return settings.ENVIRONMENT == LOCAL_ENVIRONMENT
+
+    def revoke_fixture_privileges(self):
+        """Strip staff and superuser from every user after a reset.
+
+        users.json marks dozens of fixture users as staff and one as a
+        superuser, and every one of them has the committed password, so on
+        an internet-reachable host each is a public admin login. The
+        database has just been rebuilt from fixtures, so every user in it
+        is a fixture user. Anyone who needs admin access on a deployed
+        environment should create their own account with a private
+        password instead (OSDEV-3996).
+        """
+        revoked = User.objects.filter(
+            Q(is_staff=True) | Q(is_superuser=True)
+        ).update(is_staff=False, is_superuser=False)
+
+        self.stdout.write(
+            'Revoked staff and superuser rights from {} fixture users '
+            '(DJANGO_ENV is {}).'.format(revoked, settings.ENVIRONMENT)
+        )
 
     @classmethod
     def check_supplied_tokens(cls):
@@ -73,7 +109,7 @@ class Command(BaseCommand):
                 )
             )
 
-        if settings.ENVIRONMENT == LOCAL_ENVIRONMENT:
+        if cls.is_local():
             return
 
         if supplied:
