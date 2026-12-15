@@ -29,6 +29,9 @@ app = FastAPI()
 consumer_task = None
 consumer = None
 
+# Upper bound on the startup replay of the last message on the topic.
+STARTUP_REPLAY_TIMEOUT_SECONDS = 30
+
 logging.basicConfig(format='%(asctime)s - %(levelname)s - %(message)s',
                     level=logging.INFO)
 log = logging.getLogger(__name__)
@@ -94,18 +97,42 @@ async def initialize():
                     f'only one, remaining partitions will be ignored!')
     for tp in partitions:
 
-        # get the log_end_offset
-        end_offset_dict = await consumer.end_offsets([tp])
-        end_offset = end_offset_dict[tp]
+        # get the log_start_offset and log_end_offset
+        begin_offset = (await consumer.beginning_offsets([tp]))[tp]
+        end_offset = (await consumer.end_offsets([tp]))[tp]
 
-        if end_offset == 0:
-            log.warning(f'Topic ({settings.topic_dedupe_basic_name}) has no messages (log_end_offset: '
-                        f'{end_offset}), skipping initialization ...')
+        # Offsets never rewind: once every record has aged out of retention,
+        # the log start offset catches up with the log end offset, so an
+        # empty partition is not always at offset 0 (OSDEV-3373).
+        if end_offset <= begin_offset:
+            log.warning(
+                f'Topic ({settings.topic_dedupe_basic_name}) has no messages '
+                f'(log_start_offset: {begin_offset}, log_end_offset: '
+                f'{end_offset}), skipping initialization ...'
+            )
             return True
 
         log.debug(f'Found log_end_offset: {end_offset} seeking to {end_offset-1}')
         consumer.seek(tp, end_offset-1)
-        msg = await consumer.getone()
+
+        # Bounded so that no offset state (e.g. retention deleting the record
+        # between the offset lookup and the fetch) can keep startup_event from
+        # returning.
+        records = await consumer.getmany(
+            tp,
+            timeout_ms=STARTUP_REPLAY_TIMEOUT_SECONDS * 1000,
+            max_records=1,
+        )
+        if not records.get(tp):
+            log.warning(
+                f'No message received from topic '
+                f'({settings.topic_dedupe_basic_name}) within '
+                f'{STARTUP_REPLAY_TIMEOUT_SECONDS}s after seeking to offset '
+                f'{end_offset - 1}, skipping initialization ...'
+            )
+            return True
+
+        msg = records[tp][0]
         log.info(f'Initializing API with data from msg: {msg}')
 
         # handle matching
