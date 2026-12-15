@@ -19,7 +19,10 @@ saved, waits for a moderator.
 One failure is tried again, once: a connection the Lambda endpoint had
 already closed. The client and its connection are kept between checks,
 and the endpoint drops a connection that has been idle for a while, so
-the first request after a quiet spell can find it gone.
+the first request after a quiet spell can find it gone. In the rare
+case that the first request was accepted before the connection broke,
+the pipeline gets the same check twice; it answers a check once, as it
+must for any asynchronous invocation, which Lambda may deliver twice.
 '''
 import json
 import logging
@@ -88,14 +91,18 @@ def trigger_live_review(claim_id: int, check_id: int) -> bool:
         try:
             response = _lambda_client().invoke(**request)
         except ConnectionClosedError:
-            # The kept connection had been closed by the endpoint, so
-            # the request was never received. This fails at once, and
-            # the second attempt opens a new connection, so the
-            # claimant waits no longer than for any first request.
+            # Almost always the kept connection, closed by the
+            # endpoint while it sat idle: that fails within
+            # milliseconds, before anything is sent. The second attempt
+            # opens a new connection and has the same time limits as
+            # the first, so at worst the claimant waits for two
+            # attempts.
             logger.warning(
                 'Live claim check: the connection to the pipeline was '
-                'closed; requesting the review of claim %s again.',
+                'closed; requesting the review of claim %s again '
+                '(check %s).',
                 claim_id,
+                check_id,
             )
             response = _lambda_client().invoke(**request)
         status_code = response.get('StatusCode')
