@@ -3,6 +3,20 @@ All notable changes to this project will be documented in this file.
 
 This project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html). The format is based on the `RELEASE-NOTES-TEMPLATE.md` file.
 
+## Release 2.35.0
+
+## Introduction
+* Product name: Open Supply Hub
+* Release date: *Provide release date*
+
+### Bugfix
+* [OSDEV-3373](https://opensupplyhub.atlassian.net/browse/OSDEV-3373) - Dedupe Hub no longer hangs at startup when every message on the `basic-name` Kafka topic has aged out of retention. Before it starts consuming, `initialize()` in `src/dedupe-hub/api/app/main.py` replays the last message on the topic, but it treated the topic as empty only when its log end offset was 0. Kafka offsets never rewind, so on a used topic that had fully expired, startup sought to an offset that no longer existed, the consumer reset to the log end and `getone()` waited for a message that never came: uvicorn never logged `Application startup complete.`, health checks failed, and the only trace was an INFO-level "offset out of range" line. `initialize()` now also reads the log start offset and skips the replay when the partition is empty, and it bounds the replay fetch to 30 seconds (`STARTUP_REPLAY_TIMEOUT_SECONDS`), after which startup continues with a warning.
+
+### Release instructions
+* Ensure that the following commands are included in the `post_deployment` command:
+    * `migrate`
+
+
 ## Release 2.34.0
 
 ## Introduction
