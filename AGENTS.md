@@ -43,6 +43,10 @@ docker compose exec django python manage.py test
 
 - To review a pull request or your own diff before opening one, use the [oshub-code-review](.agent/skills/oshub-code-review/SKILL.md) skill (`/oshub-review` in Claude Code). It checks the diff against the pitfalls the team has actually hit in reviews and bug tickets and against SOC 2 controls, also runs Claude Code's built-in `/code-review` and merges its findings, and flags pull requests over 2,000 hand-written lines. When a review or a bug turns up a new class of problem, add it to that skill.
 
+## Coaching
+
+- For a coaching session on one engineer's recently merged pull requests (their AI Prompt Logs and their code), use the [osdev-mentor](.agent/skills/osdev-mentor/SKILL.md) skill (`/osdev-mentor` in Claude Code). Anyone can run it, on their own work or someone else's. It looks at the last 14 days by default and returns up to 4 top learnings, 4 strengths and 4 areas to improve, prompting tips, and suggested changes to the repository's skills and docs, in the chat.
+
 ## Data moderation
 
 - To get a first pass at tagging a ContriBot ~PROCESSED sheet, use the [list-review](.agent/skills/list-review/SKILL.md) skill. It proposes taxonomy tags against the team's moderation bar and produces the tagged rows, the summary and the draft email in one go. Every tag is a **suggestion the moderator reviews and can overrule**; it never sends email and never changes list state.
@@ -52,6 +56,10 @@ docker compose exec django python manage.py test
   - **Accepts** a Google Sheets link to the tagged tab of a ~PROCESSED report, or a local CSV export of that tab.
   - **Writes** to `<output_dir>/<list id>/`: `tagged.csv` (parsed tags), `email.md` + `email.html`.
 - Both require the Google Drive integration and the same per-moderator config file at `~/.config/os-hub/moderation-email.json` — copy [`.agent/skills/_shared/config.example.json`](.agent/skills/_shared/config.example.json) and fill it from the internal Data Team Resources page. Every document id, board URL, policy threshold and `output_dir` comes from that file; neither skill has defaults, and both stop rather than guess if it is missing.
+
+## Bug triage
+
+- To find when the code behind a bug was introduced and record it in the ticket's "Defect Introduced (est.)" field, use the [defect-introduced-date](.agent/skills/defect-introduced-date/SKILL.md) skill (`/defect-introduced` in Claude Code). It traces the faulty code through git history, shows the evidence, and writes the date and an evidence comment to the ticket only after confirmation. It never commits to the repository.
 
 ## Release notes & PR descriptions
 
