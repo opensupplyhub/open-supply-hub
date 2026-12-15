@@ -777,6 +777,17 @@ jobs:
         run: |
           docker run --rm -v "${PWD}:/repo" zricethezav/gitleaks:v8.30.1 \
               detect --source /repo --no-git --redact --config /repo/.gitleaks.toml
+      - name: Check Dockerfiles for secret-like ARG and ENV
+        # Build arguments and ENV values are stored in the image and shown by
+        # `docker history`, so credentials must be passed at runtime instead
+        # (`docker run -e`, ECS secrets). Fails on any ARG or ENV whose name
+        # looks like a secret (OSDEV-3767).
+        run: |
+          pattern='^[[:space:]]*(ARG|ENV)[[:space:]]+[A-Za-z0-9_]*(SECRET|PASSWORD|PASSWD|TOKEN|KEY)'
+          if git ls-files -z -- '*Dockerfile*' | xargs -0 -r grep -nEi "$pattern"; then
+            echo "::error::Secret-like ARG or ENV found in a Dockerfile (listed above). Pass it at runtime instead."
+            exit 1
+          fi
 
   run-migration-linter:
     needs: detect-changes

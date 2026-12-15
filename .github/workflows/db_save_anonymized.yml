@@ -80,18 +80,25 @@ jobs:
           trap 'bash "$TUNNEL" stop 5433' EXIT
 
           cd ./src/anon-tools
+          # No --build-arg: the image carries no credentials (OSDEV-3767).
           docker build -t dump_image -f Dockerfile.dump .
+          # The container only uploads the anonymized dump to the Test
+          # account's bucket, so it gets the Test credentials under the
+          # standard AWS_* names and never the Production keys. Values are
+          # passed by name (-e NAME), so they stay off the docker command line.
+          AWS_ACCESS_KEY_ID="$AWS_ACCESS_KEY_ID_TEST" \
+          AWS_SECRET_ACCESS_KEY="$AWS_SECRET_ACCESS_KEY_TEST" \
+          AWS_DEFAULT_REGION="$AWS_DEFAULT_REGION_TEST" \
+          DATABASE_USERNAME="$DB_USER" \
+          DATABASE_PASSWORD="$DB_PASS" \
           docker run --name osh-anon-dump --network host --shm-size=2gb --rm \
-              -e AWS_ACCESS_KEY_ID_PROD \
-              -e AWS_SECRET_ACCESS_KEY_PROD \
-              -e AWS_DEFAULT_REGION_PROD \
-              -e AWS_ACCESS_KEY_ID_TEST \
-              -e AWS_SECRET_ACCESS_KEY_TEST \
-              -e AWS_DEFAULT_REGION_TEST \
+              -e AWS_ACCESS_KEY_ID \
+              -e AWS_SECRET_ACCESS_KEY \
+              -e AWS_DEFAULT_REGION \
               -e ENVIRONMENT="$ENV_NAME" \
               -e DATABASE_NAME=opensupplyhub \
-              -e DATABASE_USERNAME="$DB_USER" \
-              -e DATABASE_PASSWORD="$DB_PASS" \
+              -e DATABASE_USERNAME \
+              -e DATABASE_PASSWORD \
               dump_image
       - name: Close the database tunnel
         # Also runs when the workflow is cancelled or a step fails, so the
