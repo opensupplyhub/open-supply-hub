@@ -119,7 +119,7 @@ class TestLogLearnedModel(unittest.TestCase):
 
 
 class TestGazetteerTrainHook(unittest.TestCase):
-    def run_train(self, model_settings=None, log_side_effect=None):
+    def run_train(self, model_settings=None):
         calls = []
         gazetteer = MagicMock()
         gazetteer.train.side_effect = lambda: calls.append('train')
