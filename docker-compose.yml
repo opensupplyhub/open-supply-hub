@@ -7,6 +7,12 @@ services:
     build:
       context: ./src/database
       dockerfile: Dockerfile.local
+    # Local-development defaults only; the other services connect with the
+    # same values below.
+    environment:
+      - POSTGRES_USER=opensupplyhub
+      - POSTGRES_PASSWORD=opensupplyhub
+      - POSTGRES_DB=opensupplyhub
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "opensupplyhub"]
       interval: 3s
