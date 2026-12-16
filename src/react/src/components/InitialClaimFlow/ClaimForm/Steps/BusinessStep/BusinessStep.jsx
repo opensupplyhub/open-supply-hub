@@ -13,6 +13,7 @@ import StyledSelect from '../../../../Filters/StyledSelect';
 import InputErrorText from '../../../../Contribute/InputErrorText';
 import ClaimAttachmentsUploader from '../../../../ClaimAttachmentsUploader';
 import ClaimLiveCheckFieldFixes from '../../../../ClaimLiveCheck/ClaimLiveCheckFieldFixes';
+import { hadDocuments } from '../../../../ClaimLiveCheck/utils';
 import withScrollReset from '../../../HOCs/withScrollReset';
 
 import businessStepStyles from './styles';
@@ -312,6 +313,10 @@ const BusinessStep = ({
                                 )
                             }
                             flagged={Boolean(liveCheckFixes.address)}
+                            askForDifferent={
+                                Boolean(liveCheckFixes.address) &&
+                                hadDocuments(Object.values(liveCheckFixes).flat())
+                            }
                         />
                         <ClaimLiveCheckFieldFixes
                             fixes={liveCheckFixes.address}

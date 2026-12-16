@@ -107,6 +107,9 @@ export const fixBannerStyles = theme =>
             lineHeight: 1.1,
             fontWeight: theme.typography.fontWeightExtraBold,
         }),
+        bannerText: Object.freeze({
+            fontSize: '16px',
+        }),
         bannerLinks: Object.freeze({
             margin: 0,
             paddingLeft: '24px',

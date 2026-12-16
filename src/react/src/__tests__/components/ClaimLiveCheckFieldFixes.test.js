@@ -40,10 +40,15 @@ jest.mock('react-router-dom', () => {
 });
 
 const WHO_DOCUMENT =
-    'Add a document that shows your name and your company. For example a business card, employment letter or ID badge.';
+    'Upload a document that shows your name and your role at the production location, such as an employment badge or letter of employment.';
 const UPLOAD =
-    'Upload a document. Claims with a document are approved fastest.';
-const COMPANY_NAME = 'Add an official document that shows the company name.';
+    'Upload a document that shows the name and address of the production location. A scan or screenshot is fine.';
+const COMPANY_NAME =
+    'Upload a document that shows the name of the production location, such as a registration document.';
+const UNREADABLE =
+    'Upload a clearer scan or screenshot, or a different document.';
+const DIFFERENT_FILE =
+    'Select or drag and drop a different PNG, JPG, or PDF file.';
 const FLAGGED_BORDER = `2px solid ${COLOURS.RED.toLowerCase()}`;
 
 const labelOf = (options, values) =>
@@ -139,14 +144,14 @@ describe('live check fixes on the claim form fields', () => {
         const { getByText, getByTestId, container } = renderStep(
             BusinessStep,
             {},
-            { address: ['upload_document', 'company_name_document'] },
+            { address: ['unreadable_document', 'company_name_document'] },
         );
 
         const blocks = container.querySelectorAll(
             '[data-testid="live-check-field-fixes"]',
         );
         expect(blocks).toHaveLength(1);
-        expect(blocks[0]).toContainElement(getByText(UPLOAD));
+        expect(blocks[0]).toContainElement(getByText(UNREADABLE));
         expect(blocks[0]).toContainElement(getByText(COMPANY_NAME));
         expect(
             getByTestId('locationAddressVerificationMethod'),
@@ -172,5 +177,41 @@ describe('live check fixes on the claim form fields', () => {
         expect(
             getByTestId('locationAddressVerificationMethod'),
         ).not.toHaveAttribute('data-border', COLOURS.RED);
+    });
+
+    test('a flagged upload area asks for a different file when the claim had documents', () => {
+        const formData = {
+            locationAddressVerificationMethod: labelOf(
+                COMPANY_ADDRESS_VERIFICATION_OPTIONS,
+                DOCUMENT_BASED_VERIFICATION_OPTIONS,
+            ),
+        };
+        const flagged = renderStep(BusinessStep, formData, {
+            address: ['company_name_document'],
+        });
+        expect(flagged.getByText(COMPANY_NAME)).toBeInTheDocument();
+        expect(flagged.getByText(DIFFERENT_FILE)).toBeInTheDocument();
+        flagged.unmount();
+
+        const notFlagged = renderStep(BusinessStep, formData);
+        expect(notFlagged.queryByText(DIFFERENT_FILE)).toBeNull();
+    });
+
+    test('no different file is asked for when the claim had no documents', () => {
+        const { getByText, queryByText } = renderStep(
+            BusinessStep,
+            {
+                locationAddressVerificationMethod: labelOf(
+                    COMPANY_ADDRESS_VERIFICATION_OPTIONS,
+                    DOCUMENT_BASED_VERIFICATION_OPTIONS,
+                ),
+            },
+            { address: ['upload_document', 'company_name_document'] },
+        );
+
+        // One document answers both fixes, so only the fuller line shows.
+        expect(getByText(COMPANY_NAME)).toBeInTheDocument();
+        expect(queryByText(UPLOAD)).toBeNull();
+        expect(queryByText(DIFFERENT_FILE)).toBeNull();
     });
 });

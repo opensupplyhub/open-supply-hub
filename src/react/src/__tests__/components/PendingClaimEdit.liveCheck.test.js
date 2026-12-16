@@ -282,7 +282,7 @@ describe('PendingClaimEdit marks every field the latest check flagged', () => {
         const { findByRole, getByTestId, getByText } = renderEditPage(search);
 
         const banner = await findByRole('status');
-        expect(banner).toHaveTextContent('3 things to fix');
+        expect(banner).toHaveTextContent('Upload documents');
         expect(fixesOf(getByTestId('contact-step'))).toEqual(BY_FIELD);
         expect(fixesOf(getByTestId('business-step'))).toEqual(BY_FIELD);
         // One link per field, however many fixes are about it.
@@ -305,7 +305,7 @@ describe('PendingClaimEdit marks every field the latest check flagged', () => {
         };
         const { findByRole } = renderEditPage('');
 
-        expect(await findByRole('status')).toHaveTextContent('1 thing to fix');
+        expect(await findByRole('status')).toHaveTextContent('Upload a document');
     });
 
     test('each link takes the keyboard focus to its field', async () => {
@@ -352,7 +352,7 @@ describe('PendingClaimEdit marks every field the latest check flagged', () => {
         liveCheck = { ...SEVERAL, checks_left: 0 };
         const { findByRole, getByText, findByText } = renderEditPage('');
 
-        expect(await findByRole('status')).toHaveTextContent('3 things to fix');
+        expect(await findByRole('status')).toHaveTextContent('Upload documents');
         fireEvent.click(getByText('Save changes'));
 
         expect(await findByText(THANK_YOU)).toBeInTheDocument();
@@ -373,7 +373,10 @@ describe('PendingClaimEdit marks every field the latest check flagged', () => {
         fireEvent.click(await findByText('Update my claim'));
 
         const banner = await findByRole('status');
-        expect(banner).toHaveTextContent('1 thing to fix');
+        expect(banner).toHaveTextContent('Upload a different document');
+        expect(banner).toHaveTextContent(
+            'Uploading the same ones again will not change the result.',
+        );
         expect(fixesOf(getByTestId('business-step'))).toEqual({
             address: ['company_name_document'],
         });

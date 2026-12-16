@@ -25,10 +25,15 @@ const UNAVAILABLE = 'This is taking longer than usual.';
 const NOT_PASSED = 'Your claim is submitted, but it did not pass the check.';
 const EMAIL_FOLLOWS =
     'We will email you the result. If the check cannot finish, a person will review your claim.';
+const NOT_PASSED_DOCUMENTS =
+    'Your claim is submitted, but we could not verify it from the documents you shared.';
+const SAME_DOCUMENTS =
+    'We have already checked the documents on your claim. Uploading the same ones again will not change the result.';
+const WAIT = 'Wait for a person to review';
 const UPLOAD =
-    'Upload a document. Claims with a document are approved fastest.';
+    'A document that shows the name and address of the production location. A scan or screenshot is fine.';
 const COMPANY_ADDRESS =
-    'Add an official document that shows the company address. For example a utility bill or business registration.';
+    'A document that shows the name and address of the production location, such as a utility bill or registration document.';
 
 const answer = (status, fixes = [], checksLeft = 2) => ({
     data: { status, fixes, checks_left: checksLeft },
@@ -337,7 +342,7 @@ describe('ClaimLiveCheck component', () => {
         ).toBeInTheDocument();
         expect(
             getByText(
-                'Your claim is submitted. A person will review it. You do not need to do anything.',
+                'Your claim is submitted. A person will review it, which can take up to 15 business days. You do not need to do anything.',
             ),
         ).toBeInTheDocument();
         expect(queryByText(EMAIL_FOLLOWS)).not.toBeInTheDocument();
@@ -438,22 +443,58 @@ describe('ClaimLiveCheck component', () => {
         apiRequest.post.mockResolvedValue(
             answer('NOT_PASSED', ['upload_document', 'company_address_document']),
         );
-        const { getByText, getAllByRole } = renderCheck();
+        const { getByText, getAllByRole, queryByText } = renderCheck();
         await settle();
 
         expect(getByText(NOT_PASSED)).toBeInTheDocument();
-        expect(getByText('Fix these 2 things:')).toBeInTheDocument();
+        // The claim had no document, so nothing is called "different".
+        // One document answers both fixes, so only the fuller line shows.
+        expect(getByText('Upload a document:')).toBeInTheDocument();
+        expect(queryByText(SAME_DOCUMENTS)).toBeNull();
         expect(
             getAllByRole('listitem').map(item => item.textContent),
-        ).toEqual([UPLOAD, COMPANY_ADDRESS]);
+        ).toEqual([COMPANY_ADDRESS]);
         expect(getByText('Choose one:')).toBeInTheDocument();
         expect(getByText('Update my claim')).toBeInTheDocument();
-        expect(getByText('Skip this and wait for a person to review')).toBeInTheDocument();
+        expect(getByText(WAIT)).toBeInTheDocument();
+        expect(queryByText(/Skip/)).toBeNull();
         expect(
             getByText(
-                'Updating opens each field that needs a change. Skipping means a person reviews the claim, which can take much longer.',
+                'Updating opens each field that needs a change. If you wait, a person will review your claim, which can take up to 15 business days.',
             ),
         ).toBeInTheDocument();
+    });
+
+    test('a claim that had documents is asked for different ones', async () => {
+        apiRequest.post.mockResolvedValue(
+            answer('NOT_PASSED', [
+                'unreadable_document',
+                'company_address_document',
+            ]),
+        );
+        const { getByText, getAllByRole, queryByText } = renderCheck();
+        await settle();
+
+        expect(getByText(NOT_PASSED_DOCUMENTS)).toBeInTheDocument();
+        expect(queryByText(NOT_PASSED)).toBeNull();
+        expect(getByText('Upload different documents:')).toBeInTheDocument();
+        expect(
+            getAllByRole('listitem').map(item => item.textContent),
+        ).toEqual([
+            'A clearer scan or screenshot, or a different document.',
+            COMPANY_ADDRESS,
+        ]);
+        expect(getByText(SAME_DOCUMENTS)).toBeInTheDocument();
+    });
+
+    test('one different document is asked for in the singular', async () => {
+        apiRequest.post.mockResolvedValue(
+            answer('NOT_PASSED', ['company_address_document']),
+        );
+        const { getByText } = renderCheck();
+        await settle();
+
+        expect(getByText('Upload a different document:')).toBeInTheDocument();
     });
 
     test('one fix is worded in the singular', async () => {
@@ -463,8 +504,9 @@ describe('ClaimLiveCheck component', () => {
         const { getByText, queryByText } = renderCheck();
         await settle();
 
-        expect(getByText('Fix this:')).toBeInTheDocument();
-        expect(queryByText(/Fix these/)).toBeNull();
+        expect(getByText('Upload a document:')).toBeInTheDocument();
+        expect(getByText(UPLOAD)).toBeInTheDocument();
+        expect(queryByText('Upload documents:')).toBeNull();
     });
 
     test('going back opens the edit page at the first fix', async () => {
@@ -490,10 +532,10 @@ describe('ClaimLiveCheck component', () => {
 
         expect(
             getByText(
-                'Updating opens each field that needs a change. A person reviews the claim either way, which can take much longer.',
+                'Updating opens each field that needs a change. We have received your claim, and a person will review it, which can take up to 15 business days.',
             ),
         ).toBeInTheDocument();
-        expect(queryByText(/Skipping means/)).toBeNull();
+        expect(queryByText(/If you wait/)).toBeNull();
 
         fireEvent.click(getByText('Update my claim'));
         expect(history.push).toHaveBeenCalledWith(
@@ -501,19 +543,19 @@ describe('ClaimLiveCheck component', () => {
         );
     });
 
-    test('"Skip this and wait for a person to review" confirms the claim waits for a person', async () => {
+    test('"Wait for a person to review" confirms the claim waits for a person', async () => {
         apiRequest.post.mockResolvedValue(
             answer('NOT_PASSED', ['upload_document']),
         );
         const { getByText, queryByText } = renderCheck();
         await settle();
 
-        fireEvent.click(getByText('Skip this and wait for a person to review'));
+        fireEvent.click(getByText(WAIT));
 
         expect(
             getByText('Your claim is waiting for a person to review it.'),
         ).toBeInTheDocument();
-        expect(queryByText('Fix this:')).toBeNull();
+        expect(queryByText('Upload a document:')).toBeNull();
         fireEvent.click(getByText('Search OS Hub'));
         expect(history.push).toHaveBeenCalledWith('/map');
     });

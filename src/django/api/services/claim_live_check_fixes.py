@@ -52,23 +52,44 @@ MAX_FIXES = 5
 # the result can also reach the claimant by email.
 FIX_TEXTS = {
     FIX_UPLOAD_DOCUMENT: (
-        'Upload a document. Claims with a document are approved fastest.'
+        'A document that shows the name and address of the production '
+        'location. A scan or screenshot is fine.'
     ),
     FIX_UNREADABLE_DOCUMENT: (
-        'A document could not be read. Upload a clearer photo or a PDF.'
+        'A clearer scan or screenshot, or a different document.'
     ),
     FIX_NAME_AND_COMPANY_DOCUMENT: (
-        'Add a document that shows your name and your company. For '
-        'example a business card, employment letter or ID badge.'
+        'A document that shows your name and your role at the '
+        'production location, such as an employment badge or letter of '
+        'employment.'
     ),
     FIX_COMPANY_NAME_DOCUMENT: (
-        'Add an official document that shows the company name.'
+        'A document that shows the name of the production location, '
+        'such as a registration document.'
     ),
     FIX_COMPANY_ADDRESS_DOCUMENT: (
-        'Add an official document that shows the company address. For '
-        'example a utility bill or business registration.'
+        'A document that shows the name and address of the production '
+        'location, such as a utility bill or registration document.'
     ),
 }
+
+# These ask for a document that also answers FIX_UPLOAD_DOCUMENT, so
+# that line is not shown next to them. The claim form applies the same
+# rule (ClaimLiveCheck/utils.js).
+FIXES_COVERING_UPLOAD_DOCUMENT = frozenset({
+    FIX_COMPANY_NAME_DOCUMENT,
+    FIX_COMPANY_ADDRESS_DOCUMENT,
+})
+
+
+def shown_fix_texts(fixes: List[str]) -> List[str]:
+    '''The lines a claimant reads for `fixes`, without a repeated ask.'''
+    covered = any(fix in FIXES_COVERING_UPLOAD_DOCUMENT for fix in fixes)
+    return [
+        FIX_TEXTS[fix] for fix in fixes
+        if not (covered and fix == FIX_UPLOAD_DOCUMENT)
+    ]
+
 
 # Mailbox providers anyone can sign up with. An address at one of these
 # says nothing about where its owner works.
