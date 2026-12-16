@@ -31,7 +31,9 @@ class TestSimilarityFlags(unittest.TestCase):
         self.assertTrue(s.similarity_scoring_enabled)
 
     def test_shadow_and_new_path_only_are_valid(self):
-        build_settings(similarity_scoring_enabled='true')
+        shadow = build_settings(similarity_scoring_enabled='true')
+        self.assertTrue(shadow.similarity_scoring_enabled)
+        self.assertFalse(shadow.similarity_decision_enabled)
         s = build_settings(similarity_scoring_enabled='true',
                            similarity_decision_enabled='true')
         self.assertTrue(s.similarity_decision_enabled)
