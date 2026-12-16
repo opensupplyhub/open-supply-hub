@@ -795,7 +795,7 @@ class PartnerDataFileUploadTest(TestCase):
         is 'custom_partner_field', even though the contributor also has the
         active field 'active_list_object', which has an array property.
 
-        This is a change in behaviour for active fields. Before OSDEV-4009,
+        This is a change in behavior for active fields. Before OSDEV-4009,
         the array check looked at every field assigned to the contributor,
         so 'active_list_object' made every sheet upload for this
         contributor fail, including sheets with no column for it. Now only
