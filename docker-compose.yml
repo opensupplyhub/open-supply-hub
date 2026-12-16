@@ -182,6 +182,8 @@ services:
       - "84:84"
     environment:
       - DEDUPE_HUB_LIVE=True
+      - SIMILARITY_SCORING_ENABLED=False
+      - SIMILARITY_DECISION_ENABLED=False
       - DEDUPE_HUB_NAME=Dedupe_Hub_Origin
       - DEDUPE_HUB_VERSION=Origin
       - BOOTSTRAP_SERVERS=kafka:9092
