@@ -486,6 +486,9 @@ export const facilityListItemStatusChoicesEnum = Object.freeze({
     REMOVED: 'REMOVED', // This is not a status that appears in the database
     DUPLICATE: 'DUPLICATE',
     ITEM_REMOVED: 'ITEM_REMOVED',
+    // A row a critical error is holding back, waiting for its contributor
+    // to fix it. Not on OS Hub, and not removed either.
+    ITEM_PENDING: 'ITEM_PENDING',
 });
 
 export const facilityListItemErrorStatuses = Object.freeze([

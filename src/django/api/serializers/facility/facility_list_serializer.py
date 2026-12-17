@@ -155,6 +155,11 @@ class FacilityListSerializer(ModelSerializer):
             0
         )
 
+        item_pending = status_counts_dictionary.get(
+            FacilityListItem.ITEM_PENDING,
+            0
+        )
+
         return {
             FacilityListItem.UPLOADED: uploaded,
             FacilityListItem.PARSED: parsed,
@@ -170,6 +175,7 @@ class FacilityListSerializer(ModelSerializer):
             FacilityListItem.DUPLICATE: duplicate,
             FacilityListItem.DELETED: deleted,
             FacilityListItem.ITEM_REMOVED: item_removed,
+            FacilityListItem.ITEM_PENDING: item_pending,
         }
 
     def get_contributor_id(self, facility_list):

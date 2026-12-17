@@ -27,6 +27,14 @@ class FacilityListItem(models.Model):
     DELETED = 'DELETED'
     ITEM_REMOVED = 'ITEM_REMOVED'
 
+    # A row the automated checks flagged on a list that was approved without
+    # a moderator. It is not on OS Hub and it has not been removed: it is
+    # waiting for its contributor to fix it. Deliberately not `ITEM_REMOVED`,
+    # which is final and says a moderator took the row out, and deliberately
+    # not `PARSED`, which is what geocoding picks rows up by - a pending row
+    # must not be loaded while the error that flagged it is still there.
+    ITEM_PENDING = 'ITEM_PENDING'
+
     # NEW_FACILITY is a meta status. If the `status` of a `FacilityListItem` is
     # `MATCHED` or `CONFIRMED_MATCH` and the `facility` was `created_from` the
     # `FacilityListItem` then the item represents a new facility.
@@ -53,7 +61,8 @@ class FacilityListItem(models.Model):
         (ERROR_GEOCODING, ERROR_GEOCODING),
         (ERROR_MATCHING, ERROR_MATCHING),
         (DELETED, DELETED),
-        (ITEM_REMOVED, ITEM_REMOVED)
+        (ITEM_REMOVED, ITEM_REMOVED),
+        (ITEM_PENDING, ITEM_PENDING)
     )
 
     ERROR_STATUSES = [ERROR, ERROR_PARSING, ERROR_GEOCODING, ERROR_MATCHING,
