@@ -292,6 +292,32 @@ class FeedbackEmailDraftApiTest(APITestCase, GuidedModerationTestBase):
         self.assertEqual(response.status_code, 400)
         self.assertIn('does not paginate', response.json()['detail'])
 
+    def test_the_reject_draft_does_not_claim_rows_were_published(self):
+        self.login()
+
+        data = self.client.get(self.url, {'decision': 'reject'}).json()
+
+        self.assertEqual(data['decision'], 'reject')
+        self.assertNotIn('were published', data['body'])
+        self.assertIn('This list was not published', data['body'])
+        # Nothing went out, so every row comes back, not only the tagged one.
+        self.assertEqual(data['rows_not_approved'], 2)
+
+    def test_the_approve_draft_is_the_default(self):
+        self.login()
+
+        data = self.client.get(self.url).json()
+
+        self.assertEqual(data['decision'], 'approve')
+        self.assertIn('1 of 2 rows were published', data['body'])
+
+    def test_an_unknown_decision_is_a_bad_request(self):
+        self.login()
+
+        response = self.client.get(self.url, {'decision': 'maybe'})
+
+        self.assertEqual(response.status_code, 400)
+
     def test_asking_twice_changes_nothing(self):
         self.login()
 

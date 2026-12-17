@@ -10,11 +10,13 @@ a tag is the only thing that moves a row, and the two can never disagree.
 import json
 
 from django.db import transaction
+from oar.settings import DEBUG
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
 
+from api.list_automation.decision import DecisionError, decide
 from api.list_automation.feedback_email import build_draft
 from api.list_automation.moderation import (
     ModerationError,
@@ -23,6 +25,8 @@ from api.list_automation.moderation import (
     remove_tag,
     split_sections,
 )
+from api.aws_batch import submit_jobs
+from api.mail import send_guided_moderation_feedback_email
 from api.models import (
     FacilityList,
     FacilityListItem,
@@ -328,11 +332,26 @@ def feedback_email_draft(request, pk):
     if too_large is not None:
         return too_large
 
-    draft = build_draft(facility_list, moderation_queryset(source))
+    # Which button the moderator is about to press changes what the email can
+    # truthfully say, so the draft is asked for per decision rather than
+    # written once and reused for both.
+    decision = request.query_params.get('decision', 'approve')
+    if decision not in ('approve', 'reject'):
+        return Response(
+            {'detail': "decision must be 'approve' or 'reject'."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    draft = build_draft(
+        facility_list,
+        moderation_queryset(source),
+        approved=decision == 'approve',
+    )
 
     return Response({
         'subject': draft.subject,
         'body': draft.body,
+        'decision': decision,
         'rows_not_approved': draft.rows_not_approved,
         'groups': [
             {
@@ -348,3 +367,108 @@ def feedback_email_draft(request, pk):
         # visible to the moderator rather than quietly missing from the email.
         'codes_without_wording': draft.codes_without_wording,
     })
+
+
+MAX_SUBJECT_LENGTH = 300
+MAX_BODY_LENGTH = 50000
+
+
+def _decision_request(request, pk, approve):
+    facility_list, source = _get_list_and_source(pk)
+    too_large = _too_large_response(source)
+    if too_large is not None:
+        return too_large
+
+    if not isinstance(request.data, dict):
+        return Response(
+            {'detail': 'The request body must be a JSON object.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    # The moderator's wording, not the generated draft's. Falling back to
+    # the draft here would send an email nobody read, which is the one thing
+    # step 7 of the process exists to prevent.
+    subject = request.data.get('subject')
+    body = request.data.get('body')
+    for name, value, limit in (
+        ('subject', subject, MAX_SUBJECT_LENGTH),
+        ('body', body, MAX_BODY_LENGTH),
+    ):
+        if not isinstance(value, str) or not value.strip():
+            return Response(
+                {'detail': f'{name} is required and must be a string.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if len(value) > limit:
+            return Response(
+                {'detail': f'{name} is longer than {limit} characters.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+    try:
+        decided, removed, email = decide(
+            facility_list,
+            source,
+            request.user,
+            approve=approve,
+            subject=subject,
+            body=body,
+            send=send_guided_moderation_feedback_email,
+            # DEBUG means no AWS Batch to hand the list to, which is the
+            # same guard the existing approve action uses.
+            submit=None if DEBUG else submit_jobs,
+        )
+    except DecisionError as exc:
+        return Response(
+            {'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST
+        )
+
+    return Response({
+        'list': {
+            'id': decided.id,
+            'name': decided.name,
+            'status': decided.status,
+        },
+        'removed_item_ids': removed,
+        'feedback_email': {
+            'id': email.id,
+            'decision': email.decision,
+            'recipient': email.recipient,
+            # Not "sent": this response is built before the decision
+            # commits, and the email only leaves afterwards. Whether it
+            # actually went is `sent_at` on the record, read later.
+            'will_send': bool(email.recipient),
+            'was_edited': email.was_edited,
+            'rows_not_approved': email.rows_not_approved,
+        },
+    })
+
+
+@api_view(['POST'])
+@permission_classes([IsSuperuser])
+def approve_moderated_list(request, pk):
+    '''
+    POST /api/facility-lists/{id}/guided-moderation/approve/
+
+        {"subject": "...", "body": "..."}
+
+    Rows in "to remove" are removed, the rest go on to be loaded, and the
+    moderator's email is sent. A moderator clicks this even when "to remove"
+    is empty: with lists as OS Hub stores them, approving is the step that
+    removes rows, so it is also the last point at which the automated checks
+    can be overruled.
+    '''
+    return _decision_request(request, pk, approve=True)
+
+
+@api_view(['POST'])
+@permission_classes([IsSuperuser])
+def reject_moderated_list(request, pk):
+    '''
+    POST /api/facility-lists/{id}/guided-moderation/reject/
+
+        {"subject": "...", "body": "..."}
+
+    No rows are loaded, and the moderator's email is sent.
+    '''
+    return _decision_request(request, pk, approve=False)

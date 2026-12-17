@@ -131,6 +131,41 @@ def _collect(items):
     )
 
 
+def _rejected_body(facility_list, groups, total_rows):
+    '''
+    The email for a rejected list.
+
+    Nothing was published, so this cannot talk about how many rows went out.
+    It names the errors found so the contributor knows what to fix, but every
+    row is coming back whether or not it carried one.
+    '''
+    lines = [
+        f'Thank you for submitting "{facility_list.name}" to Open Supply '
+        f'Hub.',
+        '',
+        f'This list was not published. None of its {total_rows} rows are on '
+        f'Open Supply Hub.',
+        '',
+    ]
+    if groups:
+        lines += ['These are the errors found in it:', '']
+        for group in groups:
+            lines.append(f'{group.label}')
+            lines.append(f'{_rows_phrase(group)}.')
+            lines.append(group.feedback_text)
+            lines.append('')
+    lines += [
+        'Please correct your file and upload the list again.',
+        '',
+        'If you think this is wrong, reply to this email and a member of '
+        'the Open Supply Hub team will take another look.',
+        '',
+        'Thank you,',
+        'The Open Supply Hub team',
+    ]
+    return '\n'.join(lines)
+
+
 def _body(facility_list, groups, rows_not_approved, total_rows, failed_rows):
     # A row that failed processing never reaches OS Hub whatever the
     # moderator decides, and it carries no error tag to say so, so counting
@@ -201,7 +236,7 @@ def _body(facility_list, groups, rows_not_approved, total_rows, failed_rows):
     return '\n'.join(lines)
 
 
-def build_draft(facility_list, items):
+def build_draft(facility_list, items, approved=True):
     '''
     The email as the sender would write it, for the moderator to check.
 
@@ -209,15 +244,28 @@ def build_draft(facility_list, items):
     which rows were not approved follows from their tags, exactly as the two
     guided moderation sections do, so the email can never describe a different
     split from the one the moderator was looking at.
+
+    `approved` says which button the moderator is about to press. A rejected
+    list publishes nothing, so its email cannot count published rows - saying
+    "97 of 100 rows were published" about a list that was rejected would tell
+    a contributor their data is live when none of it is.
     '''
     items = list(items)
     groups, rows_not_approved, without_wording, failed = _collect(items)
 
+    if approved:
+        body = _body(
+            facility_list, groups, rows_not_approved, len(items), failed
+        )
+    else:
+        body = _rejected_body(facility_list, groups, len(items))
+        # Nothing went out, so every row is one the contributor must deal
+        # with - not only the ones that carried a tag.
+        rows_not_approved = len(items)
+
     return FeedbackEmailDraft(
         subject=f'Your Open Supply Hub list: {facility_list.name}',
-        body=_body(
-            facility_list, groups, rows_not_approved, len(items), failed
-        ),
+        body=body,
         groups=groups,
         rows_not_approved=rows_not_approved,
         codes_without_wording=without_wording,

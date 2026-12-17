@@ -319,6 +319,16 @@ internal_apis = [
         views.feedback_email_draft,
         name='facility-list-guided-moderation-feedback-email',
     ),
+    path(
+        'api/facility-lists/<int:pk>/guided-moderation/approve/',
+        views.approve_moderated_list,
+        name='facility-list-guided-moderation-approve',
+    ),
+    path(
+        'api/facility-lists/<int:pk>/guided-moderation/reject/',
+        views.reject_moderated_list,
+        name='facility-list-guided-moderation-reject',
+    ),
     path('api/geocoder/', views.get_geocoding, name='get_geocoding'),
 ] + static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)
 
