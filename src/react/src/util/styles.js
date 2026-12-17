@@ -2059,6 +2059,12 @@ export const makeDashboardGuidedModerationStyles = Object.freeze({
         zIndex: 3,
     }),
     select: Object.freeze({ minWidth: '260px' }),
+    /*
+     * Its own line above the picker: it explains what the checkboxes are
+     * for, so it has to be read before them rather than squeezed between
+     * two controls.
+     */
+    tagHelp: Object.freeze({ flexBasis: '100%' }),
     decision: Object.freeze({
         padding: '16px',
         marginBottom: '24px',

@@ -55,6 +55,17 @@ const TO_APPROVE_DESCRIPTION =
  * as OS Hub stores them, approving is the step that loads the rows, so a list
  * left undecided never reaches the site at all.
  */
+/*
+ * The checkbox is a multi-select for the tag picker beside it, and nothing
+ * else reads it. Without saying so, a moderator reads it as "choose the
+ * rows to approve" - the one thing it does not do, since which section a
+ * row is in follows from its tags rather than from anything ticked here.
+ */
+const TAG_HELP =
+    'Tick rows to tag them, choose an error tag, then add or remove it. A ' +
+    'row carrying a critical error is a row to remove, so removing its last ' +
+    'critical error moves it down to the rows to approve.';
+
 const DECIDE_HELP =
     'When the two sections are right, approve or reject the list. You read ' +
     'and can edit the contributor email before anything happens. Approve ' +
@@ -306,10 +317,48 @@ const DashboardGuidedModeration = ({
                       checked.`}
             </Typography>
 
+            <Paper className={classes.decision}>
+                {stillReleasing ? (
+                    <Typography>{RELEASING_HELP}</Typography>
+                ) : null}
+                {decided && !stillReleasing ? (
+                    <Typography>{decidedMessage(decision, list)}</Typography>
+                ) : null}
+                {!decided && (
+                    <React.Fragment>
+                        <Typography>{DECIDE_HELP}</Typography>
+                        <div className={classes.spacer} />
+                        {/*
+                         * Not while a tag action is in flight: the draft is
+                         * built from the tags as they stand, and asking for
+                         * it before the tag commits would show the moderator
+                         * an email describing a different split from the one
+                         * the decision then acts on.
+                         */}
+                        <Button
+                            variant="outlined"
+                            disabled={applying}
+                            onClick={() => openEmail(listID, 'reject')}
+                        >
+                            Reject list
+                        </Button>
+                        <Button
+                            variant="contained"
+                            color="primary"
+                            disabled={applying}
+                            onClick={() => openEmail(listID, 'approve')}
+                        >
+                            Approve list
+                        </Button>
+                    </React.Fragment>
+                )}
+            </Paper>
+
             <Paper className={classes.controls}>
+                <Typography className={classes.tagHelp}>{TAG_HELP}</Typography>
                 <Typography>
                     {selected.length === 0
-                        ? 'Select rows to tag'
+                        ? 'No rows selected'
                         : `${selected.length} row(s) selected`}
                 </Typography>
                 <Select
@@ -377,43 +426,6 @@ const DashboardGuidedModeration = ({
                         : String(applyError)}
                 </Typography>
             )}
-
-            <Paper className={classes.decision}>
-                {stillReleasing ? (
-                    <Typography>{RELEASING_HELP}</Typography>
-                ) : null}
-                {decided && !stillReleasing ? (
-                    <Typography>{decidedMessage(decision, list)}</Typography>
-                ) : null}
-                {!decided && (
-                    <React.Fragment>
-                        <Typography>{DECIDE_HELP}</Typography>
-                        <div className={classes.spacer} />
-                        {/*
-                         * Not while a tag action is in flight: the draft is
-                         * built from the tags as they stand, and asking for
-                         * it before the tag commits would show the moderator
-                         * an email describing a different split from the one
-                         * the decision then acts on.
-                         */}
-                        <Button
-                            variant="outlined"
-                            disabled={applying}
-                            onClick={() => openEmail(listID, 'reject')}
-                        >
-                            Reject list
-                        </Button>
-                        <Button
-                            variant="contained"
-                            color="primary"
-                            disabled={applying}
-                            onClick={() => openEmail(listID, 'approve')}
-                        >
-                            Approve list
-                        </Button>
-                    </React.Fragment>
-                )}
-            </Paper>
 
             {/*
              * Above the sections on purpose. A row somebody has asked about

@@ -308,9 +308,30 @@ describe('DashboardGuidedModeration page', () => {
         renderPage();
         await screen.findByText('Test List');
 
-        expect(screen.getByText('Select rows to tag')).toBeInTheDocument();
+        expect(screen.getByText('No rows selected')).toBeInTheDocument();
         expect(screen.getByText('Add tag').closest('button')).toBeDisabled();
         expect(screen.getByText('Remove tag').closest('button')).toBeDisabled();
+    });
+
+    it('says what the checkboxes are for before the rows', async () => {
+        // The checkbox is a multi-select for the tag picker and nothing
+        // else, which a moderator cannot tell by looking at it.
+        renderPage();
+        await screen.findByText('Test List');
+
+        expect(screen.getByText(/Tick rows to tag them/)).toBeInTheDocument();
+    });
+
+    it('puts the decision above the rows it decides on', async () => {
+        // Approve is the step that loads the rows, so a moderator who never
+        // scrolls past the table never finds it.
+        renderPage();
+        await screen.findByText('Test List');
+
+        const decide = screen.getByText(/When the two sections are right/);
+        const rows = screen.getByText('Rows to remove (1)');
+        // DOCUMENT_POSITION_FOLLOWING: `rows` comes after `decide`.
+        expect(decide.compareDocumentPosition(rows) & 4).toBeTruthy();
     });
 
     it('reports a failure to load rather than rendering an empty page', async () => {

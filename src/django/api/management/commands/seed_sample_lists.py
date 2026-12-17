@@ -59,6 +59,12 @@ EVERY_PROBLEM = (
     ('BD', 'Delta Mills', '12 Mirpur Road, Dhaka 1216'),
     ('BD', 'delta mills', '9 Gulshan Avenue, Dhaka 1212'),
     ('BD', 'Fragment Textiles', 'Mirpur Road'),
+    # Rows carrying several errors at once. A real list is full of them,
+    # and one error per row would never show a moderator what a row looks
+    # like when the findings stack up - or that clearing one critical error
+    # does not move a row that still has another.
+    ('', 'Contact: +880 171 000 0000', 'PO Box 99, Dhaka'),
+    ('CN', '上海纺织 +86 139 0000 1111', '88 Zhongshan Rd; 9 Nanjing Rd'),
 )
 
 MIXED = (
@@ -74,6 +80,7 @@ MIXED = (
     ('LK', 'Colombo Textile Holdings', 'Galle Road 221, Colombo 00300'),
     ('KH', 'Phnom Penh Sewing Co', 'National Road 4, Phnom Penh'),
     ('MM', 'Yangon Garment Limited', 'Hlaing Tharyar Industrial Zone'),
+    ('', '', 'PO Box 7, Dhaka'),
 )
 
 # Base rows for the long list, cycled with a running number so every name is

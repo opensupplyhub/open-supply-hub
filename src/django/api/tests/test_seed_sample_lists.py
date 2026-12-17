@@ -1,6 +1,7 @@
 from io import StringIO
 
 from django.core.management import call_command
+from django.db.models import Count
 from django.core.management.base import CommandError
 from django.test import TestCase, override_settings
 
@@ -90,6 +91,23 @@ class SeedSampleListsTest(TestCase):
             (self.codes_on(fl) for fl in self.lists()), key=len
         )
         self.assertEqual(sorted(CODES), best)
+
+    def test_rows_carry_several_errors_where_a_real_list_would(self):
+        # One error per row never shows a moderator a row whose findings
+        # stack up, or that clearing one critical error leaves a row in the
+        # to-remove section while it still carries another.
+        self.seed()
+
+        stacked = (
+            FacilityListItem.objects
+            .annotate(tags=Count('error_tags'))
+            .filter(tags__gt=1)
+        )
+        self.assertGreaterEqual(stacked.count(), 3)
+        self.assertGreaterEqual(
+            stacked.filter(tags__gt=2).count(), 1,
+            'at least one row should carry three findings',
+        )
 
     def test_one_list_has_rows_the_checks_did_not_finish(self):
         self.seed()
