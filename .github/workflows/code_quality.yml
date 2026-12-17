@@ -31,6 +31,7 @@ jobs:
       ops_scripts: ${{ steps.filter.outputs.ops_scripts == 'true' || steps.filter.outputs.critical == 'true' }}
       django_models: ${{ steps.filter.outputs.django_models == 'true' || steps.filter.outputs.critical == 'true' }}
       django_migrations: ${{ steps.filter.outputs.django_migrations == 'true' || steps.filter.outputs.critical == 'true' }}
+      claude_hooks: ${{ steps.filter.outputs.claude_hooks == 'true' || steps.filter.outputs.critical == 'true' }}
     steps:
       - name: Filter changed paths
         uses: dorny/paths-filter@v4
@@ -107,6 +108,8 @@ jobs:
               - 'src/django/**'
             django_migrations:
               - 'src/django/*/migrations/**'
+            claude_hooks:
+              - '.claude/hooks/**'
 
       - name: Path filter results
         env:
@@ -737,6 +740,30 @@ jobs:
         # the syntax/expression/action-version checks this job is for.
         run: docker run --rm -v "${PWD}:/repo" -w /repo rhysd/actionlint:1.7.8 -color -shellcheck=
 
+  run-claude-hook-tests:
+    # The hooks in .claude/hooks gate every pull request, and until this
+    # job existed nothing gated them: no path filter named .claude, so a
+    # change there triggered no linter and no test. run-platform-
+    # dependency-check does run on every PR, but its indexation logic is
+    # skipped unless the diff carries a migration, so a PR that only
+    # edits the hook exercises none of it.
+    needs: detect-changes
+    if: needs.detect-changes.outputs.claude_hooks == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Run the platform dependency check tests
+        # Stdlib only, so no install step: the hook runs in the pre-push
+        # path too, where a dependency could not be assumed.
+        run: .claude/hooks/test_check_platform_dependencies.py
+
   run-secret-scan:
     runs-on: ubuntu-latest
     steps:
@@ -750,6 +777,93 @@ jobs:
         run: |
           docker run --rm -v "${PWD}:/repo" zricethezav/gitleaks:v8.30.1 \
               detect --source /repo --no-git --redact --config /repo/.gitleaks.toml
+      - name: Check Dockerfiles for secret-like ARG and ENV
+        # Build arguments and ENV values are stored in the image and shown by
+        # `docker history`, so credentials must be passed at runtime instead
+        # (`docker run -e`, ECS secrets). Fails on any ARG or ENV variable
+        # whose name looks like a secret (OSDEV-3767). Each declaration is
+        # parsed whole, so every variable is checked: several on one line,
+        # on continuation lines, and in `ARG a b` lists.
+        run: |
+          python3 - <<'PY'
+          import re
+          import shlex
+          import subprocess
+          import sys
+
+          SECRET_NAME = re.compile(r'SECRET|PASSWORD|PASSWD|TOKEN|KEY', re.IGNORECASE)
+          INSTRUCTION = re.compile(r'^\s*(ARG|ENV)\s+(.*)$', re.IGNORECASE | re.DOTALL)
+          ESCAPE_DIRECTIVE = re.compile(r'^#\s*escape\s*=\s*(\S)\s*$', re.IGNORECASE)
+
+
+          def instructions(text):
+              """Yield (line number, logical line) for each instruction, with
+              continuation lines joined and comment lines inside them dropped,
+              the way the Dockerfile parser reads them."""
+              lines = text.splitlines()
+              escape = '\\'
+              for line in lines:
+                  directive = ESCAPE_DIRECTIVE.match(line)
+                  if directive:
+                      escape = directive.group(1)
+                  elif not line.startswith('#'):
+                      break
+              parts, start = [], None
+              for number, line in enumerate(lines, 1):
+                  stripped = line.strip()
+                  if not stripped or stripped.startswith('#'):
+                      continue
+                  if start is None:
+                      start = number
+                  if line.rstrip().endswith(escape):
+                      parts.append(line.rstrip()[:-1])
+                      continue
+                  parts.append(line)
+                  yield start, ' '.join(parts)
+                  parts, start = [], None
+              if parts:
+                  yield start, ' '.join(parts)
+
+
+          def declared_names(keyword, arguments):
+              try:
+                  tokens = shlex.split(arguments, comments=False, posix=True)
+              except ValueError:
+                  tokens = arguments.split()
+              if not tokens:
+                  return []
+              if keyword == 'ENV' and '=' not in tokens[0]:
+                  # Legacy form `ENV NAME value with spaces`: one variable.
+                  return [tokens[0]]
+              return [token.split('=', 1)[0] for token in tokens]
+
+
+          def main():
+              files = subprocess.run(
+                  ['git', 'ls-files', '-z', '--', '*Dockerfile*'],
+                  check=True, capture_output=True, text=True,
+              ).stdout.split('\0')
+              found = 0
+              for path in filter(None, files):
+                  with open(path, encoding='utf-8') as dockerfile:
+                      text = dockerfile.read()
+                  for number, instruction in instructions(text):
+                      match = INSTRUCTION.match(instruction)
+                      if not match:
+                          continue
+                      keyword = match.group(1).upper()
+                      for name in declared_names(keyword, match.group(2)):
+                          if SECRET_NAME.search(name):
+                              found += 1
+                              print(f'::error file={path},line={number}::'
+                                    f'{keyword} {name} looks like a secret. Pass it '
+                                    'at runtime instead (docker run -e, ECS secrets).')
+              if found:
+                  sys.exit(1)
+
+
+          main()
+          PY
 
   run-migration-linter:
     needs: detect-changes
@@ -855,3 +969,56 @@ jobs:
           yarn prettier \
             --config .prettierrc \
             --check 'src/**/*.js' 'src/**/*.jsx'
+
+  run-platform-dependency-check:
+    # Deliberately not behind detect-changes: the trigger set lives in
+    # .claude/hooks/platform-dependencies.json, and restating those paths
+    # in the filter block above would create a second source of truth that
+    # silently drifts. The check is pure git plus regex and costs seconds,
+    # so it runs on every PR like run-secret-scan does.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # Needed to diff the branch against its merge base.
+          fetch-depth: 0
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Analyze cross-cutting platform dependencies
+        id: check
+        # The script exits 1 only on a high-severity migration indexation
+        # finding. `pipefail` is required so that exit code survives the pipe
+        # into tee -- the default GitHub shell is `bash -e` without pipefail,
+        # which would otherwise report tee's 0 and let the gate never fire.
+        # continue-on-error lets the job summary publish first; the last step
+        # then turns the run red.
+        continue-on-error: true
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -o pipefail
+          .claude/hooks/check-platform-dependencies.py \
+              --ci \
+              --base "origin/${BASE_REF}" \
+              | tee platform-dependency-report.md
+      - name: Publish the report to the job summary
+        # The full report -- including the soft keyword matches -- lives here,
+        # where a reviewer can open it on demand. It is deliberately not a PR
+        # comment: an advisory that posts on roughly half of all pull requests
+        # is wallpaper, and the fastest way to teach reviewers to ignore a
+        # check is to make it talk when it has nothing blocking to say. Only a
+        # high-severity migration finding is allowed to interrupt, and it does
+        # so by failing the job below.
+        run: cat platform-dependency-report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Fail on high-severity findings
+        if: steps.check.outcome == 'failure'
+        run: |
+          echo "The platform dependency check reported high-severity migration"
+          echo "indexation findings, or could not run. See the job summary and"
+          echo "the log of the analyze step above."
+          exit 1

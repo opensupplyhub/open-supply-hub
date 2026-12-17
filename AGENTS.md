@@ -39,6 +39,14 @@ docker compose exec react yarn test --watchAll=false
 docker compose exec django python manage.py test
 ```
 
+## Code review
+
+- To review a pull request or your own diff before opening one, use the [oshub-code-review](.agent/skills/oshub-code-review/SKILL.md) skill (`/oshub-review` in Claude Code). It checks the diff against the pitfalls the team has actually hit in reviews and bug tickets and against SOC 2 controls, also runs Claude Code's built-in `/code-review` and merges its findings, and flags pull requests over 2,000 hand-written lines. When a review or a bug turns up a new class of problem, add it to that skill.
+
+## Coaching
+
+- For a coaching session on one engineer's recently merged pull requests (their AI Prompt Logs and their code), use the [osdev-mentor](.agent/skills/osdev-mentor/SKILL.md) skill (`/osdev-mentor` in Claude Code). Anyone can run it, on their own work or someone else's. It looks at the last 14 days by default and returns up to 4 top learnings, 4 strengths and 4 areas to improve, prompting tips, and suggested changes to the repository's skills and docs, in the chat.
+
 ## Data moderation
 
 - To get a first pass at tagging a ContriBot ~PROCESSED sheet, use the [list-review](.agent/skills/list-review/SKILL.md) skill. It proposes taxonomy tags against the team's moderation bar and produces the tagged rows, the summary and the draft email in one go. Every tag is a **suggestion the moderator reviews and can overrule**; it never sends email and never changes list state.
@@ -49,9 +57,14 @@ docker compose exec django python manage.py test
   - **Writes** to `<output_dir>/<list id>/`: `tagged.csv` (parsed tags), `email.md` + `email.html`.
 - Both require the Google Drive integration and the same per-moderator config file at `~/.config/os-hub/moderation-email.json` — copy [`.agent/skills/_shared/config.example.json`](.agent/skills/_shared/config.example.json) and fill it from the internal Data Team Resources page. Every document id, board URL, policy threshold and `output_dir` comes from that file; neither skill has defaults, and both stop rather than guess if it is missing.
 
+## Bug triage
+
+- To find when the code behind a bug was introduced and record it in the ticket's "Defect Introduced (est.)" field, use the [defect-introduced-date](.agent/skills/defect-introduced-date/SKILL.md) skill (`/defect-introduced` in Claude Code). It traces the faulty code through git history, shows the evidence, and writes the date and an evidence comment to the ticket only after confirmation. It never commits to the repository.
+
 ## Release notes & PR descriptions
 
 - To write the description for each PR, use the [pr-description](.agent/skills/pr-description/SKILL.md) skill.
+- To write a PR's AI Prompt Log (a Confluence page, linked from the PR), use the [ai-prompt-log](.agent/skills/ai-prompt-log/SKILL.md) skill.
 - To update the GitHub engineering release notes, use the [release-notes](.agent/skills/release-notes/SKILL.md) skill.
 - To create Confluence release notes and a Slack post draft, use the [confluence-release-notes](.agent/skills/confluence-release-notes/SKILL.md) skill.
 
@@ -65,13 +78,15 @@ IMPORTANT: Every PR body must follow the repository template at [pull_request_te
 4. `## Type of Change` — check every box that applies.
 5. `## Testing` — how the change was verified; screenshots or a recording for UI changes, requests/queries for backend changes.
 6. `## Known TODO Items` — deferred work, follow-up tickets, known limitations, or `None`.
-7. `## AI Prompt Log` — a summary of the prompts the author gave any AI tool for this work, or `No AI assistance used.` Required on every PR. When you are the AI that did the work, draft it from this session's prompts using the format in the [standard prompt](https://opensupplyhub.atlassian.net/wiki/spaces/SD/pages/1595998209/Pull+Request+PR+Prompt+Log+Attachment), then ask the user to check it and add prompts from other sessions. The repository is public: leave out credentials, customer data and personal info.
+7. `## AI Prompt Log` — a one-line link to the PR's AI Prompt Log page in Confluence, or `No AI assistance used.` Required on every PR. Never paste prompts into the PR or the repository: it is public. Right after opening the PR, run the [ai-prompt-log](.agent/skills/ai-prompt-log/SKILL.md) skill, which writes the page and adds the link.
 
 Do not invent, drop, or reorder sections. Leave a section as `N/A` only when it genuinely does not apply. Never check a checklist box on the user's behalf unless the work was actually verified — leave it unchecked and flag it instead.
 
 `pull_request_template.md` is the single source of truth: if it changes, follow the file rather than the summary above.
 
 IMPORTANT: Before creating a PR, always check whether `doc/release/RELEASE-NOTES.md` has been updated on the current branch. If it has not been updated, prompt the user to update it before opening the PR.
+
+IMPORTANT: Before creating a PR, check whether the [oshub-code-review](.agent/skills/oshub-code-review/SKILL.md) skill has run in this chat since the last code change. If it hasn't, tell the user, run it, show the findings in the chat, and ask whether to fix them first. If they open the PR with findings still open, post them to the PR as inline review comments right after `gh pr create`, except security and SOC 2 findings, which go only on the PR's AI Prompt Log page in Confluence. The skill's "Before and after opening a pull request" section has the steps.
 
 IMPORTANT: When the user asks to add, update, or write a release notes entry, always use the [release-notes](.agent/skills/release-notes/SKILL.md) skill.
 

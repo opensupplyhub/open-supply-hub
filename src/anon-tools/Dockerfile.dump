@@ -2,19 +2,14 @@ FROM postgis/postgis:16-3.4-alpine
 
 WORKDIR /opt/
 
-ARG AWS_ACCESS_KEY_ID_PROD
-ARG AWS_SECRET_ACCESS_KEY_PROD
-ARG AWS_DEFAULT_REGION_PROD
-ARG AWS_ACCESS_KEY_ID_TEST
-ARG AWS_SECRET_ACCESS_KEY_TEST
-ARG AWS_DEFAULT_REGION_TEST
-
-ARG ENVIRONMENT
-ARG DATABASE_NAME
-ARG DATABASE_USERNAME
-ARG DATABASE_PASSWORD
-
-ENV POSTGRES_PASSWORD=anondb
+# No build arguments and no credentials in this image (OSDEV-3767): the AWS
+# keys, the source database name, user and password and the environment are
+# all passed with `docker run -e` by .github/workflows/db_save_anonymized.yml,
+# so `docker history` shows none of them.
+#
+# POSTGRES_USER and POSTGRES_DB name the throwaway database the dump is
+# restored into for anonymization inside this container; they are not an
+# account anywhere else. Its password is generated per run by do_dump.sh.
 ENV POSTGRES_USER=anondb
 ENV POSTGRES_DB=anondb
 
