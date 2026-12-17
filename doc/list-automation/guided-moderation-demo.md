@@ -36,27 +36,49 @@ off position.
 ./scripts/manage migrate
 ```
 
-## 3. Make yourself a moderator
-
-Guided moderation is superuser-only. If you do not already have a superuser
-on this database:
+## 3. Seed the demo
 
 ```bash
-./scripts/manage createsuperuser
+./scripts/manage seed_guided_moderation_demo --with-v2
 ```
 
-Enter an email and password. A user created this way has no
-email-confirmation record, which the app treats as confirmed, so you can
-sign in straight away.
+That is the whole setup. It creates both accounts you need, sets a password
+on each, seeds a list for v1 and a second one for v2, and prints what to
+open as whom:
 
-## 4. Create a demo list
+```
+Sign in as either account with the password "demo-pass-12345".
 
-```bash
-./scripts/manage seed_guided_moderation_demo
+  Moderator (superuser): demo-moderator@example.com
+    /dashboard/guided-moderation/1     the two sections, the email, approve or reject
+    /dashboard/list-automation-report  what the checks have been doing
+    /dashboard/guided-moderation/2     the queue of rows a contributor has challenged
+
+  Contributor: demo-contributor@example.com
+    /lists/2                           the list, with a button to the held rows
+    /lists/2/held-rows                 what is being held, and asking a person
+
+  Row 3 of list 2 ("PO Box 4417, Dhaka") already has a question waiting on
+  it, so neither the held rows nor the moderator queue starts empty.
 ```
 
-It prints the list id and the URL to open. The list it creates carries the
-shapes a moderator actually meets:
+Accounts created this way have no email-confirmation record, which the app
+treats as confirmed, so you can sign in straight away.
+
+Drop `--with-v2` for v1 only. With it, the command **turns the
+`enable_list_auto_approval` switch on** and says so — see
+[v2: automation](#v2-automation) for what that changes.
+
+Because it creates a superuser whose password it prints, the command
+refuses to run unless `DJANGO_ENV` is `Local`.
+
+Useful flags: `--name` names the list, `--contributor-email` and
+`--moderator-email` choose the accounts, and `--password` sets the
+password. Run it again for more lists; the accounts are reused.
+
+### What is on the v1 list
+
+The list it creates carries the shapes a moderator actually meets:
 
 | Row | What is wrong with it | Section |
 | --- | --- | --- |
@@ -79,12 +101,9 @@ payload a finished list-cleaning run would produce and puts it through the
 real ingest, so what you are looking at is the path that would ship rather
 than a shortcut around it.
 
-Useful flags: `--name` to name the list, and `--contributor-email` to set
-who the feedback email would go to. Run it again for a second list.
+## 4. Open the page
 
-## 5. Open the page
-
-Sign in as the superuser, then either:
+Sign in as the moderator, then either:
 
 - go to **Dashboard → View Contributor Lists** and click **Guided** in the
   Moderate column of the demo list, or
@@ -161,38 +180,36 @@ disagrees with the automated verdict.
 
 # v2: automation
 
-v2 ships **off**. Everything below needs the switch turned on, and turning
-it on changes what happens to lists submitted from then on.
-
-## Turn the switch on
+v2 ships **off**. `--with-v2` turned the `enable_list_auto_approval` switch
+on, which changes how every list on this database is decided from then on.
+Turn it off in the Django admin under **Waffle switches**, or:
 
 ```bash
 ./scripts/manage shell -c "
 from waffle.models import Switch
 Switch.objects.update_or_create(
-    name='enable_list_auto_approval', defaults={'active': True})
-print('on')
+    name='enable_list_auto_approval', defaults={'active': False})
+print('off')
 "
 ```
 
-To turn it off again, set `active` to `False`. Note that the hand-off
-endpoint **refuses with a 409** if you turn the switch off while a list
-still has rows held: nothing else would ever release them.
+Note that the hand-off endpoint **refuses with a 409** if you turn the
+switch off while a list still has rows held: nothing else would ever
+release them.
 
 ## Auto-approval and held rows
 
-Seed a fresh list and put a hand-off through it with the switch on:
+The second list the seed created is already in this state. Nobody approved
+it — the automation did, and the list records no decider, which is what the
+report counts. The rows with no critical error went live; the flagged rows
+became **held** — still on the list, off Open Supply Hub, waiting for the
+contributor to fix them. That is the difference v2 makes: today a bad row
+is deleted and the only way back is to upload the list again, whereas a
+held row is still the contributor's to correct.
 
-```bash
-./scripts/manage seed_guided_moderation_demo --name "V2 demo"
-```
-
-With the switch on, the seeded hand-off approves the list itself. The rows
-with no critical error go live; the flagged rows become **held** — still on
-the list, off Open Supply Hub, waiting for the contributor to fix them.
-That is the difference v2 makes: today a bad row is deleted and the only
-way back is to upload the list again, whereas a held row is still the
-contributor's to correct.
+Its payload differs from the v1 list's in one way: the checks finished on
+every row. A list with even one unjudged row cannot be approved
+automatically, so the v1 list's timed-out row would have blocked it.
 
 A list is only ever auto-approved when every row got a verdict *and* a run
 actually covered the list. A row whose checks did not finish sends the
@@ -207,10 +224,14 @@ released onto Open Supply Hub.
 
 ## Speak to human
 
-Sign in as the list's **contributor** (not the superuser) and open their
-list at `/lists/<list id>`. A list holding rows now carries a **"N rows
-waiting"** button; it is the only way into the page, and until contributors
-are emailed it is also the only way they would learn anything is waiting.
+Sign in as the **contributor** (not the moderator) and open their list at
+`/lists/<list id>`. A list holding rows now carries a **"N rows waiting"**
+button; it is the only way into the page, and until contributors are
+emailed it is also the only way they would learn anything is waiting.
+
+One row already has a question on it, so the page and the moderator's queue
+both start with something in them. Ask about another to see the loop from
+the beginning.
 
 The page leads with what they would not otherwise guess: the rows were not
 deleted, they are still theirs to fix, and fixing one publishes it without
@@ -276,11 +297,11 @@ docker compose exec react yarn test --watchAll=false \
   --testPathPattern "GuidedModeration|RowReviewQueue|HeldRows|heldRows|AutomationReport"
 ```
 
-That is 308 Django tests and 156 Jest tests.
+That is 319 Django tests and 156 Jest tests.
 
 The pre-existing `api.tests.test_facility_list_item` and
 `api.tests.test_facility_list_view` are worth running too, since this work
-touches both — 328 in total with them.
+touches both — 340 in total with them.
 
 ## What this prototype does not do
 

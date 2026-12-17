@@ -1,13 +1,18 @@
 from io import StringIO
 
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.test import TestCase
+from waffle.testutils import override_switch
 
+from api.list_automation.auto_approval import SWITCH
 from api.models import (
     FacilityList,
     FacilityListItem,
     FacilityListItemErrorTag,
     ListModerationOverride,
+    ListRowReviewRequest,
+    User,
 )
 
 
@@ -101,3 +106,152 @@ class SeedGuidedModerationDemoTest(TestCase):
         self.assertEqual(
             FacilityList.objects.get().name, 'A named demo list'
         )
+
+    def test_both_demo_accounts_can_be_signed_into(self):
+        '''
+        The whole point of the command is that a demo needs no further
+        setup. An account with no usable password would send whoever is
+        demoing back to `createsuperuser`, which is what this replaces.
+        '''
+        self.seed(password='demo-pass-12345')
+
+        moderator = User.objects.get(email='demo-moderator@example.com')
+        contributor = User.objects.get(email='demo-contributor@example.com')
+
+        self.assertTrue(moderator.is_superuser)
+        self.assertTrue(moderator.check_password('demo-pass-12345'))
+        self.assertFalse(contributor.is_superuser)
+        self.assertTrue(contributor.check_password('demo-pass-12345'))
+
+    def test_rerunning_leaves_the_accounts_usable(self):
+        self.seed(password='demo-pass-12345')
+        self.seed(name='Second demo list', password='a-different-pass-9')
+
+        moderator = User.objects.get(email='demo-moderator@example.com')
+        self.assertTrue(moderator.check_password('a-different-pass-9'))
+        self.assertTrue(moderator.is_superuser)
+
+    def test_it_refuses_one_account_playing_both_parts(self):
+        '''
+        A superuser can read any contributor's list, so a single account
+        would walk through the contributor pages without ever exercising
+        the check that keeps one contributor out of another's list.
+        '''
+        with self.assertRaises(CommandError) as caught:
+            self.seed(
+                moderator_email='both@example.com',
+                contributor_email='both@example.com',
+            )
+
+        self.assertIn('different', str(caught.exception))
+        self.assertEqual(User.objects.count(), 0)
+
+    def test_a_long_name_does_not_overflow_the_second_list(self):
+        limit = FacilityList._meta.get_field('name').max_length
+        call_command(
+            'seed_guided_moderation_demo',
+            name='x' * limit,
+            with_v2=True,
+            stdout=StringIO(),
+        )
+
+        for facility_list in FacilityList.objects.all():
+            self.assertLessEqual(len(facility_list.name), limit)
+
+    def test_it_refuses_to_run_outside_a_local_database(self):
+        '''
+        It creates a superuser whose password is printed to the terminal.
+        That is fine on a laptop and nowhere else.
+        '''
+        with self.settings(ENVIRONMENT='Production'):
+            with self.assertRaises(CommandError) as caught:
+                self.seed()
+
+        self.assertIn('local database', str(caught.exception))
+        self.assertEqual(User.objects.count(), 0)
+
+
+class SeedDemoWithV2Test(TestCase):
+    '''
+    `--with-v2` seeds the state every v2 page needs to show anything: a list
+    the automation approved with nobody looking, rows held back from it, and
+    a contributor waiting on an answer.
+    '''
+
+    def seed(self, **kwargs):
+        out = StringIO()
+        call_command(
+            'seed_guided_moderation_demo', with_v2=True, stdout=out, **kwargs
+        )
+        return out.getvalue()
+
+    def test_it_seeds_a_list_the_automation_approved_on_its_own(self):
+        self.seed()
+
+        approved = FacilityList.objects.get(status=FacilityList.APPROVED)
+        # Nobody decided it. That empty field is what the report counts, so
+        # a demo that filled it in would show nothing.
+        self.assertIsNone(approved.status_change_by)
+        self.assertIn('Approved automatically', approved.status_change_reason)
+
+    def test_the_approved_list_holds_some_rows_and_releases_the_rest(self):
+        self.seed()
+
+        approved = FacilityList.objects.get(status=FacilityList.APPROVED)
+        items = FacilityListItem.objects.filter(
+            source__facility_list=approved
+        )
+        held = items.filter(status=FacilityListItem.ITEM_PENDING).count()
+        released = items.filter(status=FacilityListItem.PARSED).count()
+
+        self.assertGreater(held, 0, 'nothing held, so no held-rows page')
+        self.assertGreater(released, 0, 'nothing released, so no contrast')
+
+    def test_a_row_is_already_waiting_on_a_person(self):
+        self.seed()
+
+        request = ListRowReviewRequest.objects.get()
+        self.assertEqual(request.outcome, '')
+        self.assertEqual(
+            request.facility_list_item.status, FacilityListItem.ITEM_PENDING
+        )
+        # Snapshotted when the request was raised, which is what makes a
+        # successful challenge countable after the row is released.
+        self.assertIn('address_po_box', request.disputed_codes)
+
+    def test_it_turns_the_switch_on_and_says_so(self):
+        output = self.seed()
+
+        from waffle.models import Switch
+        self.assertTrue(Switch.objects.get(name=SWITCH).active)
+        self.assertIn(SWITCH, output)
+
+    @override_switch(SWITCH, active=True)
+    def test_it_can_be_run_when_the_switch_is_already_on(self):
+        output = self.seed()
+
+        self.assertEqual(
+            FacilityList.objects.filter(
+                status=FacilityList.APPROVED
+            ).count(),
+            1,
+        )
+        # Nothing was changed, so it does not claim to have changed it.
+        self.assertNotIn('Turned the', output)
+
+    @override_switch(SWITCH, active=True)
+    def test_the_v1_list_is_still_left_for_a_moderator(self):
+        '''
+        The switch being on must not swallow the list the v1 demo is about.
+        Only a list handed to `auto_approve` is decided; an ingest on its
+        own still leaves the list pending.
+
+        The switch is forced on for the whole run rather than left to the
+        command to turn on partway through, which it does only after the
+        v1 list has already been seeded: that ordering would make this pass
+        whether or not an ingest decides a list on its own.
+        '''
+        self.seed()
+
+        pending = FacilityList.objects.filter(status=FacilityList.PENDING)
+        self.assertEqual(pending.count(), 1)
