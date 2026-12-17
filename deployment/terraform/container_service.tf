@@ -166,9 +166,9 @@ data "template_file" "app" {
     gunicorn_workers                              = var.gunicorn_workers
     gunicorn_worker_timeout                       = var.gunicorn_worker_timeout
     google_analytics_key                          = local.google_analytics_key
-    hubspot_api_key                               = local.hubspot_api_key
+    hubspot_api_key_arn                           = local.hubspot_api_key_arn
     hubspot_subscription_id                       = var.hubspot_subscription_id
-    rollbar_server_side_access_token              = local.rollbar_server_side_access_token
+    rollbar_server_side_access_token_arn          = local.rollbar_server_side_access_token_arn
     rollbar_client_side_access_token              = local.rollbar_client_side_access_token
     stripe_secret_key                             = local.stripe_secret_key
     stripe_webhook_secret                         = local.stripe_webhook_secret
@@ -243,9 +243,9 @@ data "template_file" "app_cli" {
     postgres_port                                 = module.database_enc.port
     postgres_db                                   = var.rds_database_name
     google_analytics_key                          = local.google_analytics_key
-    hubspot_api_key                               = local.hubspot_api_key
+    hubspot_api_key_arn                           = local.hubspot_api_key_arn
     hubspot_subscription_id                       = var.hubspot_subscription_id
-    rollbar_server_side_access_token              = local.rollbar_server_side_access_token
+    rollbar_server_side_access_token_arn          = local.rollbar_server_side_access_token_arn
     rollbar_client_side_access_token              = local.rollbar_client_side_access_token
     external_domain                               = local.domain_name
     app_port                                      = var.app_port
@@ -305,26 +305,26 @@ data "template_file" "app_dd" {
   template = file("task-definitions/app_dd.json")
 
   vars = {
-    image                            = local.app_dd_image
-    log_group_name                   = "log${local.short}AppDD"
-    aws_region                       = var.aws_region
-    postgres_host                    = aws_route53_record.database.name
-    postgres_port                    = module.database_enc.port
-    postgres_db                      = var.rds_database_name
-    env                              = "staging"
-    git_commit                       = "latest"
-    consumer_group_id                = var.consumer_group_id
-    consumer_client_id               = var.consumer_client_id
-    bootstrap_servers                = join(",", module.msk_cluster.bootstrap_brokers)
-    topic_dedup_basic_name           = var.topic_dedup_basic_name
-    security_protocol                = var.security_protocol
-    dedupe_hub_live                  = var.dedupe_hub_live
-    dedupe_hub_name                  = var.dedupe_hub_name
-    dedupe_hub_version               = var.dedupe_hub_version
-    instance_source                  = var.instance_source
-    claims_automation_account_email  = var.claims_automation_account_email
-    rds_master_secret_arn            = local.rds_master_secret_arn
-    rollbar_server_side_access_token = local.rollbar_server_side_access_token
+    image                                = local.app_dd_image
+    log_group_name                       = "log${local.short}AppDD"
+    aws_region                           = var.aws_region
+    postgres_host                        = aws_route53_record.database.name
+    postgres_port                        = module.database_enc.port
+    postgres_db                          = var.rds_database_name
+    env                                  = "staging"
+    git_commit                           = "latest"
+    consumer_group_id                    = var.consumer_group_id
+    consumer_client_id                   = var.consumer_client_id
+    bootstrap_servers                    = join(",", module.msk_cluster.bootstrap_brokers)
+    topic_dedup_basic_name               = var.topic_dedup_basic_name
+    security_protocol                    = var.security_protocol
+    dedupe_hub_live                      = var.dedupe_hub_live
+    dedupe_hub_name                      = var.dedupe_hub_name
+    dedupe_hub_version                   = var.dedupe_hub_version
+    instance_source                      = var.instance_source
+    claims_automation_account_email      = var.claims_automation_account_email
+    rds_master_secret_arn                = local.rds_master_secret_arn
+    rollbar_server_side_access_token_arn = local.rollbar_server_side_access_token_arn
   }
 }
 

@@ -276,11 +276,6 @@ data "aws_secretsmanager_secret" "hubspot_api_key" {
   name  = var.hubspot_api_key_secret_name
 }
 
-data "aws_secretsmanager_secret_version" "hubspot_api_key" {
-  count     = var.hubspot_api_key_secret_name != "" ? 1 : 0
-  secret_id = data.aws_secretsmanager_secret.hubspot_api_key[0].id
-}
-
 data "aws_secretsmanager_secret" "ip_denylist" {
   count = var.ip_denylist_secret_name != "" ? 1 : 0
   name  = var.ip_denylist_secret_name
@@ -514,6 +509,8 @@ locals {
   google_service_account_creds_base64     = var.google_service_account_creds_base64_secret_name != "" ? data.aws_secretsmanager_secret_version.google_service_account_creds_base64[0].secret_string : var.google_service_account_creds_base64
   google_service_account_creds_base64_arn = var.google_service_account_creds_base64_secret_name != "" ? data.aws_secretsmanager_secret.google_service_account_creds_base64[0].arn : ""
 
+  # The value is still resolved for the two alert Lambdas (lambda.tf), which
+  # cannot use valueFrom. ECS task and Batch job definitions get the ARN only.
   rollbar_server_side_access_token     = var.rollbar_server_side_access_token_secret_name != "" ? data.aws_secretsmanager_secret_version.rollbar_server_side_access_token[0].secret_string : var.rollbar_server_side_access_token
   rollbar_server_side_access_token_arn = var.rollbar_server_side_access_token_secret_name != "" ? data.aws_secretsmanager_secret.rollbar_server_side_access_token[0].arn : ""
 
@@ -523,7 +520,10 @@ locals {
   oar_client_key     = var.oar_client_key_secret_name != "" ? data.aws_secretsmanager_secret_version.oar_client_key[0].secret_string : var.oar_client_key
   oar_client_key_arn = var.oar_client_key_secret_name != "" ? data.aws_secretsmanager_secret.oar_client_key[0].arn : ""
 
-  hubspot_api_key     = var.hubspot_api_key_secret_name != "" ? data.aws_secretsmanager_secret_version.hubspot_api_key[0].secret_string : var.hubspot_api_key
+  # ARN only: the value is injected at container start via valueFrom, so it
+  # never appears in task/job definitions or in plan output (OSDEV-3771).
+  # Where the secret name is unset the ARN is "", and the JSON templates fall
+  # back to an empty environment variable, as before.
   hubspot_api_key_arn = var.hubspot_api_key_secret_name != "" ? data.aws_secretsmanager_secret.hubspot_api_key[0].arn : ""
 
   stripe_secret_key     = var.stripe_secret_key_secret_name != "" ? data.aws_secretsmanager_secret_version.stripe_secret_key[0].secret_string : var.stripe_secret_key
@@ -603,6 +603,8 @@ locals {
     local.google_client_side_api_key_arn,
     local.google_service_account_creds_base64_arn,
     local.oar_client_key_arn,
+    local.hubspot_api_key_arn,
+    local.rollbar_server_side_access_token_arn,
     local.email_anonymization_secret_arn,
     local.anonymized_database_password_arn,
     local.anonymized_database_name_arn,

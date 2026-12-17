@@ -530,11 +530,6 @@ variable "notification_email_to" {
   sensitive = true
 }
 
-variable "hubspot_api_key" {
-  default   = ""
-  sensitive = true
-}
-
 variable "hubspot_subscription_id" {
   default   = ""
   sensitive = true
