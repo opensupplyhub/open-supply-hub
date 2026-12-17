@@ -11,7 +11,7 @@ Keeping the two stages apart means the expensive, non-reproducible half runs
 only on findings that are already labelled, and this half can be tested.
 
 Authentication comes from the `gh` CLI, so the script works unchanged on a
-laptop and in Actions, where GH_TOKEN is set.
+laptop, in a scheduled task, or anywhere else `gh` is authenticated.
 """
 
 import argparse

@@ -1525,36 +1525,6 @@ variable "bedrock_cost_budget_monthly_limit_usd" {
   default     = "25"
 }
 
-variable "manage_github_oidc_provider" {
-  type        = bool
-  description = "Whether this environment creates the GitHub Actions OIDC provider and the Bedrock role the review-mining workflow assumes. The provider is account-wide: set true in exactly one environment per AWS account, like manage_bedrock_cost_budget."
-  default     = false
-}
-
-variable "github_bedrock_repository" {
-  type        = string
-  description = "owner/repo allowed to assume the review-mining Bedrock role. The trust policy pins this to the default branch and one workflow; widen it deliberately, never with a repository-wide wildcard."
-  default     = "opensupplyhub/open-supply-hub"
-}
-
-variable "bedrock_mine_reviews_region" {
-  type        = string
-  description = "Region of the Bedrock inference profiles the review-mining workflow may invoke. Must match the aws-region the workflow configures."
-  default     = "eu-west-1"
-}
-
-variable "bedrock_mine_reviews_inference_profiles" {
-  type        = list(string)
-  description = "Bedrock inference profile IDs the review-mining workflow may invoke. Keep in sync with the --model passed in mine-reviews.yml; an ungranted model is denied."
-  default     = ["eu.anthropic.claude-opus-5"]
-}
-
-variable "bedrock_mine_reviews_foundation_models" {
-  type        = list(string)
-  description = "Foundation model IDs underlying the inference profiles above. Granted region-wildcarded because cross-region profiles route across regions."
-  default     = ["anthropic.claude-opus-5"]
-}
-
 variable "resolver_throttled_alarm_threshold" {
   type        = number
   description = "Number of throttled identity-resolver requests in an hour above which the alarm pages Slack. Deliberately not zero: occasional throttling is the limiter working, and one caller behind a corporate address can reach the burst rate legitimately. Sustained throttling is the signal, meaning either abuse or a real integrator who needs a higher allowance and is being refused."

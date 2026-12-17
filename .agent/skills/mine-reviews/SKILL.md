@@ -1,6 +1,6 @@
 ---
 name: mine-reviews
-description: Turn historical reviewer comments into proposed updates to the dev brain (AGENTS.md, skills, hooks) and open a draft pull request with the evidence. Use when asked to mine review comments, learn from past reviews, update AGENTS.md from reviewer feedback, or when the monthly review-mining job runs.
+description: Turn historical reviewer comments into proposed updates to the dev brain (AGENTS.md, skills, hooks) and open a draft pull request with the evidence. Use when asked to mine review comments, learn from past reviews, or update AGENTS.md from reviewer feedback. Run roughly monthly; it builds its own evidence pack and proposes only rules that recur across three or more pull requests.
 ---
 
 # Mining reviewer comments into the dev brain
@@ -10,9 +10,9 @@ pull requests, that is a team standard nobody has written down yet, and the next
 agent will earn the same comment again. This skill turns those repeats into
 proposed changes to the dev brain, with the evidence attached.
 
-It runs in two stages. Stage 1 is `/.agent/brain/mine_reviews.py`, which is
+It runs in two stages. Stage 1 is `.agent/brain/mine_reviews.py`, which is
 deterministic, uses no model, and produces an evidence pack. This skill is
-stage 2: the judgment.
+stage 2: the judgment. You run both, in that order, in one session.
 
 ## What this skill must never do
 
@@ -21,30 +21,33 @@ stage 2: the judgment.
   nonsense that then steers every future run.
 - **Never propose a rule the ledger already records as turned down.** Check
   `.agent/brain/ledger.jsonl` first. Re-litigating a settled decision wastes a
-  reviewer's attention and is the fastest way to get the job switched off.
+  reviewer’s attention and is the fastest way to get this abandoned.
 - **Never request reviewers.** Open the pull request as a draft with an empty
   reviewer list.
 - **Never invent a finding.** Every proposed rule cites the comment URLs it came
   from. If a rule cannot be traced to specific comments, drop it.
-- **Never regenerate the evidence pack.** Stage 1 already ran; see Inputs. The
-  published artifact has to be the pack you actually clustered.
+- **Never rebuild the evidence pack mid-session.** Build it once, then cluster
+  from that one snapshot; see Inputs.
 
 ## Inputs
 
-**The evidence pack already exists. Read it, do not build it.** Stage 1 has
-run before you were invoked, and the prompt gives you the path (in the job,
-`./evidence-pack.json`). Running `mine_reviews.py` yourself re-mines the
-comments over whatever window you happen to pass, which wastes a minute of API
-calls and, far worse, means the pack published as the build artifact is no
-longer the one your proposals came from. That artifact is the record of what
-the team's review history actually said; it has to match.
-
-Generate a pack by hand only when working outside the job, on a window you
-chose deliberately:
+Build the evidence pack once, as your first step, unless the person invoking
+you has already given you one:
 
 ```bash
-python3 .agent/brain/mine_reviews.py --since 2026-11-01 --out /tmp/pack.json
+python3 .agent/brain/mine_reviews.py --out /tmp/pack-$(date +%Y-%m-%d).json
 ```
+
+It takes about a minute and prints a one-line summary. The default window is a
+rolling 90 days; pass `--since` only when the person asked for a specific one.
+
+**Then do not run it again.** One pack per session. Everything you propose has
+to trace back to the same snapshot, so that the comment URLs you cite, the
+counts you report, and the pack a reviewer can open all agree. Re-running it
+mid-session quietly swaps the evidence under your own conclusions.
+
+Keep the pack. Reference its path in the pull request body so a reviewer can
+regenerate or inspect exactly what the proposals came from.
 
 Each finding carries `label` (`accepted`, `rejected`, `unresolved`), the
 `evidence` behind that label, the comment `body`, the thread `replies`, the
@@ -127,7 +130,7 @@ whether any existing rule:
 - has not matched a review comment in two quarters and is not a safety rule.
 
 Propose those for deletion in the same pull request, with the reasoning. PR
-#1520 did this by hand for the June agents; the point of the job is that nobody
+#1520 did this by hand for the June agents; the point of the loop is that nobody
 has to notice next time.
 
 ## Step 6: open the draft pull request
@@ -144,8 +147,9 @@ The body states, in this order:
 4. Clusters now being watched and their counts.
 
 Follow `pull_request_template.md`, as every pull request in this repository
-must. Leave the Jira ticket line pointing at the mining ticket. Do not tick an
-author attestation box.
+must, and ask which Jira ticket to reference rather than inventing one. Do not
+tick an author attestation box: the person running you is the author, and only
+they can say what was verified.
 
 **Only write to the ledger when a rule is promoted, deleted or declined.**
 Clusters still being watched are reported in the pull request body and nowhere
