@@ -7,5 +7,10 @@ from .contract import (
     row_index_for,
     row_number_for,
 )
-from .ingest import IngestError, IngestReport, ingest_handoff
+from .ingest import (
+    IngestError,
+    IngestReport,
+    ingest_handoff,
+    load_payload,
+)
 from .feedback_email import ErrorGroup, FeedbackEmailDraft, build_draft

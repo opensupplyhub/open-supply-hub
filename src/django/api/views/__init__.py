@@ -44,6 +44,7 @@ from .facility.guided_moderation_view import (
     reject_moderated_list,
     remove_error_tag,
 )
+from .facility.list_automation_handoff_view import ingest_list_handoff
 from .facility.facility_match_view_set import FacilityMatchViewSet
 from .facility.facility_parameters import (
     facility_parameters,

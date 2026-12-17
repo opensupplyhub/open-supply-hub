@@ -329,6 +329,11 @@ internal_apis = [
         views.reject_moderated_list,
         name='facility-list-guided-moderation-reject',
     ),
+    path(
+        'api/facility-lists/<int:pk>/list-automation/handoff/',
+        views.ingest_list_handoff,
+        name='facility-list-list-automation-handoff',
+    ),
     path('api/geocoder/', views.get_geocoding, name='get_geocoding'),
 ] + static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)
 

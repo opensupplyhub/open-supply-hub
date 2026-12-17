@@ -32,13 +32,13 @@ from dataclasses import dataclass
 from django.db import transaction
 
 from api.models import (
-    FacilityList,
     FacilityListItem,
     FacilityListItemErrorTag,
     ListErrorTag,
     ListModerationOverride,
 )
 
+from .list_state import decided_reason
 from .locking import lock_list
 
 
@@ -113,13 +113,9 @@ def _check_still_open(facility_list):
     override into the log that is meant to measure how far the automated
     checks can be trusted at the moment a moderator judged the list.
     '''
-    if facility_list is None:
-        return
-    if facility_list.status != FacilityList.PENDING:
-        raise ModerationError(
-            f'This list is already {facility_list.status.lower()}, so its '
-            f'error tags can no longer be changed.'
-        )
+    reason = decided_reason(facility_list)
+    if reason is not None:
+        raise ModerationError(reason)
 
 
 @transaction.atomic

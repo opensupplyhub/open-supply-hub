@@ -35,6 +35,7 @@ Every malformed payload leaves this module as `IngestError`. A caller that
 reports a bad hand-off should not have to catch `KeyError` as well.
 '''
 
+import json
 from dataclasses import dataclass, field as dataclass_field
 
 from django.db import transaction
@@ -46,6 +47,7 @@ from api.models import (
     ListModerationOverride,
 )
 
+from .list_state import decided_reason
 from .locking import lock_list
 from .contract import (
     SEVERITY_FROM_PIPELINE,
@@ -269,6 +271,14 @@ def _tag_rows(rows, resolved, catalog, moderator_keys, report):
             _require(
                 code is not None, f'row {row["row"]}: tag has no code'
             )
+            # A code that is not a string cannot be looked up (an unhashable
+            # one raises) and cannot be sorted alongside the others when the
+            # report names what was skipped. Refusing here keeps every
+            # malformed payload an IngestError, which is what callers catch.
+            _require(
+                isinstance(code, str),
+                f'row {row["row"]}: tag code {code!r} is not a string',
+            )
 
             entry = catalog.get(code)
             if entry is None:
@@ -279,7 +289,13 @@ def _tag_rows(rows, resolved, catalog, moderator_keys, report):
             # severity is only cross-checked. A disagreement is reported
             # rather than raised, because it changes nothing about how the
             # row is treated.
-            translated = SEVERITY_FROM_PIPELINE.get(tag.get('severity'))
+            severity = tag.get('severity')
+            _require(
+                severity is None or isinstance(severity, str),
+                f'row {row["row"]}: tag severity {severity!r} is not a '
+                f'string',
+            )
+            translated = SEVERITY_FROM_PIPELINE.get(severity)
             if translated is None or translated != entry.severity:
                 mismatched.add(code)
 
@@ -322,7 +338,14 @@ def _tag_rows(rows, resolved, catalog, moderator_keys, report):
 @transaction.atomic
 def ingest_handoff(source, payload) -> IngestReport:
     '''Apply `payload` to the list items of `source`. All or nothing.'''
-    lock_list(source)
+    # A decided list is finished with, whether or not a moderator overrode
+    # anything. Agreeing with every automated tag and pressing Approve
+    # writes no override at all, so the moderator check below would let a
+    # redelivered hand-off rewrite the tags of a list whose flagged rows had
+    # already been removed - and a row that newly gained a critical tag
+    # would stay in "to remove" for good, because nothing will remove it.
+    reason = decided_reason(lock_list(source))
+    _require(reason is None, reason or '')
     rows = _validate_payload(source, payload)
     _guard_against_overriding_a_moderator(source)
     resolved = _resolve_items(source, rows)
@@ -348,3 +371,20 @@ def ingest_handoff(source, payload) -> IngestReport:
         )
     report.incomplete_rows = len(incomplete)
     return report
+
+
+def load_payload(path):
+    '''
+    Read a hand-off from a file.
+
+    Lives beside the ingest rather than in the view that calls it, so the
+    command-line path does not drag the whole view layer in with it: a local
+    ingest is what you reach for when the web stack is unhealthy.
+    '''
+    with open(path, encoding='utf-8') as handle:
+        payload = json.load(handle)
+    _require(
+        isinstance(payload, dict),
+        'The hand-off file must hold a JSON object.',
+    )
+    return payload
