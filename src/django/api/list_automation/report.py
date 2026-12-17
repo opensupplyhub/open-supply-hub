@@ -12,7 +12,9 @@ after:
    check, and how often a contributor challenged it and won.
 3. **Is anyone stuck?** Rows held and for how long, requests waiting and
    for how long. A contributor waiting three weeks for an answer is a
-   failure of this system even when every verdict in it was correct.
+   failure of this system even when every verdict in it was correct - and
+   so is one waiting three weeks having never been told to ask, which is
+   why the hold is measured whether or not a request was ever raised.
 
 Everything here is read from append-only evidence - the override log, the
 request log - rather than from current state, because current state is
@@ -151,6 +153,29 @@ def _decisions(since):
     }
 
 
+# A held row is only somebody's backlog while the list it is on can still
+# release it. `list_state` deliberately leaves a rejected or deactivated
+# list holding its rows - publishing them is what the rejection was for -
+# so those rows are held forever by design and no code path will ever
+# release them. Counted with the live backlog they would ratchet it upward
+# with every rejected list until the number no longer meant anything.
+def _reachable(queryset, prefix=''):
+    return queryset.exclude(
+        **{f'{prefix}source__facility_list__status': FacilityList.REJECTED}
+    ).filter(**{f'{prefix}source__is_active': True})
+
+
+def _stranded(queryset, prefix=''):
+    return queryset.filter(
+        Q(**{f'{prefix}source__facility_list__status': FacilityList.REJECTED})
+        | Q(**{f'{prefix}source__is_active': False})
+    )
+
+
+def _days_since(moment, now):
+    return (now - moment).days if moment is not None else None
+
+
 def _waiting():
     '''
     Who is waiting, and how long they have been waiting.
@@ -158,25 +183,49 @@ def _waiting():
     Current state on purpose, unlike everything else here: a backlog is a
     fact about now, and a row released last week is not someone's problem
     today.
+
+    Two numbers for how long, because they answer different questions.
+    `longest_request_wait_days` is how long someone has been waiting for an
+    *answer*, and is null when nobody has asked. `longest_hold_days` is how
+    long a row has been held at all, which is the question this section
+    exists to catch: nothing emails a contributor when their row is held
+    yet, so the common case is a row waiting for weeks with no request
+    against it, and reporting only the request wait would print "nobody has
+    been waiting" in exactly that case. It is measured from the list's
+    upload, because the hold itself is written into `processing_results`
+    rather than a queryable column - an upper bound on the hold, named as
+    one in the caveats rather than passed off as the hold itself.
     '''
     now = timezone.now()
     held = FacilityListItem.objects.filter(
         status=FacilityListItem.ITEM_PENDING
     )
-    open_requests = ListRowReviewRequest.objects.filter(
-        outcome='',
-        facility_list_item__status=FacilityListItem.ITEM_PENDING,
+    live = _reachable(held)
+    stranded = _stranded(held)
+    open_requests = _reachable(
+        ListRowReviewRequest.objects.filter(
+            outcome='',
+            facility_list_item__status=FacilityListItem.ITEM_PENDING,
+        ),
+        prefix='facility_list_item__',
     )
     oldest_request = open_requests.aggregate(at=Min('created_at'))['at']
+    oldest_hold = live.aggregate(
+        at=Min('source__facility_list__created_at')
+    )['at']
     return {
-        'rows_held': held.count(),
-        'lists_with_rows_held': (
-            held.values('source_id').distinct().count()
-        ),
+        'rows_held': live.count(),
+        'lists_with_rows_held': live.values('source_id').distinct().count(),
+        'longest_hold_days': _days_since(oldest_hold, now),
         'requests_waiting': open_requests.count(),
-        'longest_wait_days': (
-            (now - oldest_request).days if oldest_request is not None
-            else None
+        'longest_request_wait_days': _days_since(oldest_request, now),
+        # Held rows nothing can release, reported apart so they are visible
+        # without inflating the backlog. A non-zero figure here is not a
+        # queue to work through; it is rows that will sit like this until
+        # the question of what a rejection does to them is answered.
+        'rows_held_on_closed_lists': stranded.count(),
+        'lists_closed_holding_rows': (
+            stranded.values('source_id').distinct().count()
         ),
     }
 
@@ -276,7 +325,20 @@ def _add_challenges(rows, since):
     for request in requests:
         for code in request.disputed_codes:
             if code not in rows:
-                continue
+                # Purging a catalog entry is supported, and the override
+                # log already survives it by keeping its own copy of the
+                # code. The snapshot on a request is the same kind of
+                # evidence, so it gets the same treatment: dropping it
+                # would quietly lose the challenges against a purged code
+                # while keeping the moderator deletions of it, and
+                # challenges are the half of this that is hardest to
+                # reconstruct from anything else.
+                rows[code] = CodeRow(
+                    code=code,
+                    label='(no longer in the catalog)',
+                    is_critical=False,
+                    is_active=False,
+                )
             rows[code].challenged += 1
             if request.outcome == ListRowReviewRequest.Outcome.RELEASED:
                 rows[code].challenge_upheld += 1
@@ -313,6 +375,17 @@ def _caveats():
         'comparable.',
         'A request raised before the disputed codes were recorded carries '
         'none, so it counts in `requests_waiting` but against no code.',
+        '`longest_hold_days` is measured from when the list was uploaded, '
+        'not from when the row was held: the hold is written into the '
+        'row\'s processing results rather than a column that can be '
+        'queried. It is an upper bound on how long a row has been held, '
+        'and on a list whose checks arrived late it overstates it.',
+        '`rows_held` counts only rows on lists that can still release '
+        'them. A rejected or deactivated list keeps its held rows, and '
+        'nothing releases them, so they are reported separately as '
+        '`rows_held_on_closed_lists` rather than as a backlog anyone can '
+        'work through. How such rows should be resolved is an open '
+        'question, not an oversight in this report.',
         'The decision counts are a cohort of lists uploaded in the window, '
         'not of decisions taken in it. A list is not timestamped when it '
         'is decided, so a list uploaded just before the window and decided '

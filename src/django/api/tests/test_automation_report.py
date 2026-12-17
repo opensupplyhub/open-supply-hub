@@ -14,7 +14,12 @@ from api.list_automation.review_requests import (
     answer_keeping_the_row,
     raise_request,
 )
-from api.models import FacilityList, FacilityListItem, User
+from api.models import (
+    FacilityList,
+    FacilityListItem,
+    ListErrorTag,
+    User,
+)
 
 from .test_list_moderation import GuidedModerationTestBase
 
@@ -229,6 +234,23 @@ class ChallengeTest(ReportBase, TestCase):
         row = self.code_row(build_report(), 'address_po_box')
         self.assertEqual(row.challenged, 1)
 
+    def test_a_challenge_survives_its_code_being_purged(self):
+        '''
+        Purging a catalog entry is supported, and the override log already
+        survives it by keeping its own copy of the code. The snapshot on a
+        request is the same kind of evidence: dropping it would lose the
+        challenges against a purged code while keeping the moderator
+        deletions of it, and leave the halves of one disagreement in
+        disagreement with each other.
+        '''
+        raise_request(self.held, self.user, 'It is a building name.')
+        self.held.error_tags.all().delete()
+        ListErrorTag.objects.filter(code='address_po_box').delete()
+
+        row = self.code_row(build_report(), 'address_po_box')
+        self.assertEqual(row.challenged, 1)
+        self.assertEqual(row.label, '(no longer in the catalog)')
+
     def test_a_request_refused_counts_as_refused(self):
         raise_request(self.held, self.user, 'It is a building name.')
         answer_keeping_the_row(self.held, self.moderator, 'It is a PO box.')
@@ -267,7 +289,7 @@ class WaitingTest(ReportBase, TestCase):
         self.assertEqual(waiting['rows_held'], 1)
         self.assertEqual(waiting['lists_with_rows_held'], 1)
         self.assertEqual(waiting['requests_waiting'], 1)
-        self.assertEqual(waiting['longest_wait_days'], 0)
+        self.assertEqual(waiting['longest_request_wait_days'], 0)
 
     def test_nothing_waiting_reports_no_longest_wait(self):
         self.item(0)
@@ -275,7 +297,80 @@ class WaitingTest(ReportBase, TestCase):
         waiting = build_report().waiting
 
         self.assertEqual(waiting['requests_waiting'], 0)
-        self.assertIsNone(waiting['longest_wait_days'])
+        self.assertIsNone(waiting['longest_request_wait_days'])
+        self.assertIsNone(waiting['longest_hold_days'])
+
+    def test_a_row_held_with_nobody_asking_still_counts_as_a_wait(self):
+        '''
+        The common case, and the one this section exists to catch: nothing
+        emails a contributor when a row is held, so most held rows have no
+        request against them. Reporting only the request wait would print
+        "nobody has been waiting" about a contributor who has been waiting
+        and was never told they could ask.
+        '''
+        held = self.item(0)
+        self.tag(held, self.po_box, field='address')
+        self.approve_without_a_moderator()
+
+        waiting = build_report().waiting
+
+        self.assertEqual(waiting['rows_held'], 1)
+        self.assertEqual(waiting['requests_waiting'], 0)
+        self.assertIsNone(waiting['longest_request_wait_days'])
+        self.assertIsNotNone(waiting['longest_hold_days'])
+
+    def test_a_rejected_list_holds_its_rows_outside_the_backlog(self):
+        '''
+        Nothing releases a held row on a rejected list - publishing it is
+        what the rejection was for. Counted as backlog it would ratchet
+        the number upward with every rejected list, until "rows held" no
+        longer told anyone what there is to work through.
+        '''
+        held = self.item(0)
+        self.tag(held, self.po_box, field='address')
+        self.approve_without_a_moderator()
+        held.refresh_from_db()
+        raise_request(held, self.user, 'It is a building name.')
+        self.facility_list.status = FacilityList.REJECTED
+        self.facility_list.save()
+
+        waiting = build_report().waiting
+
+        self.assertEqual(waiting['rows_held'], 0)
+        self.assertEqual(waiting['lists_with_rows_held'], 0)
+        self.assertEqual(waiting['rows_held_on_closed_lists'], 1)
+        self.assertEqual(waiting['lists_closed_holding_rows'], 1)
+        # And its open request stops climbing with it.
+        self.assertEqual(waiting['requests_waiting'], 0)
+        self.assertIsNone(waiting['longest_request_wait_days'])
+
+    def test_a_deactivated_list_holds_its_rows_outside_the_backlog(self):
+        held = self.item(0)
+        self.tag(held, self.po_box, field='address')
+        self.approve_without_a_moderator()
+        self.source.is_active = False
+        self.source.save()
+
+        waiting = build_report().waiting
+
+        self.assertEqual(waiting['rows_held'], 0)
+        self.assertEqual(waiting['rows_held_on_closed_lists'], 1)
+
+    def test_the_closed_backlog_is_named_in_the_caveats(self):
+        self.assertTrue(
+            any(
+                'rows_held_on_closed_lists' in caveat
+                for caveat in build_report().caveats
+            )
+        )
+
+    def test_the_hold_measure_says_what_it_is_measured_from(self):
+        self.assertTrue(
+            any(
+                'longest_hold_days' in caveat
+                for caveat in build_report().caveats
+            )
+        )
 
     def test_a_request_on_a_released_row_is_not_still_waiting(self):
         held = self.item(0)
