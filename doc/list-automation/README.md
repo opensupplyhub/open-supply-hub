@@ -28,7 +28,8 @@ starts the containers, waits for Django, migrates, and seeds. It is safe to
 run again — on a database that is already seeded it adds another set of
 lists rather than breaking.
 
-It takes about ten minutes the first time, nearly all of it pulling images.
+It takes about ten minutes the first time, nearly all of it pulling images,
+and longer on an Apple Silicon Mac, where the images run under emulation.
 **Do not press Ctrl-C while it runs.** See *When it will not start* below
 if you already have.
 
@@ -182,12 +183,20 @@ address you typed is not one of them:
 ```bash
 ./scripts/manage shell -c "
 from api.models import User
+print('USERS:', User.objects.count())
 for u in User.objects.order_by('id'):
-    print(u.id, u.email, '(superuser)' if u.is_superuser else '')
+    print(' ', u.id, u.email, '(superuser)' if u.is_superuser else '')
 "
 ```
 
-Then give that account a contributor, by the id printed above:
+The count is printed because an empty database prints no accounts and no
+error, which is indistinguishable from output that scrolled. `USERS: 0`
+means the database was dropped — `docker compose down -v` does that — so
+run `./scripts/demo_list_automation` again.
+
+Then give that account a contributor, **by the id printed above** rather
+than by address, since the address is what the failing lookup already
+disagreed with you about:
 
 ```bash
 ./scripts/manage shell -c "
@@ -200,6 +209,28 @@ c, made = Contributor.objects.get_or_create(
 print('created' if made else 'already had one', '->', u.email, '->', c.name)
 "
 ```
+
+Then seed a set onto that account, which is what puts them in `/lists`:
+
+```bash
+./scripts/manage seed_sample_lists --prefix mine \
+    --contributor-email you@example.com
+```
+
+## Messages that look like failures and are not
+
+**`The requested image's platform (linux/amd64) does not match the detected
+host platform (linux/arm64/v8)`** on an Apple Silicon Mac. The image is
+built for amd64 and Docker emulates it. Everything works; it is slower.
+
+**`13 objects could not be automatically imported`**, listing
+`api.Historical…` models, from any `./scripts/manage shell -c` command.
+Django's shell pre-imports your models as a convenience and skips those; it
+has nothing to do with the command you ran, which runs normally after it.
+
+**`staticfiles.W004 ... /usr/local/src/static/static ... does not exist`**.
+A directory only the production image builds. Nothing in this demo serves
+static files through Django.
 
 ## Starting over
 
