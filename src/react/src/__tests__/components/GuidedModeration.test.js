@@ -176,6 +176,7 @@ describe('GuidedModerationSection component', () => {
                     columns={['country', 'name', 'address']}
                     selected={[]}
                     onToggleRow={jest.fn()}
+                    onSort={jest.fn()}
                     {...props}
                 />
             </MemoryRouter>,
@@ -319,5 +320,96 @@ describe('DashboardGuidedModeration page', () => {
         await screen.findByText(/error/i);
 
         expect(screen.queryByText('Rows to remove (1)')).not.toBeInTheDocument();
+    });
+
+    it('shows the two sections as one list when asked', async () => {
+        renderPage();
+        await screen.findByText('Test List');
+
+        fireEvent.click(screen.getByLabelText('Show as one list'));
+
+        expect(screen.getByText('All rows (2)')).toBeInTheDocument();
+        expect(screen.queryByText('Rows to remove (1)')).not.toBeInTheDocument();
+        expect(
+            screen.queryByText('Rows to approve (1)'),
+        ).not.toBeInTheDocument();
+        // Which side a row is on is still visible in the combined list.
+        expect(screen.getByText('To remove')).toBeInTheDocument();
+        expect(screen.getByText('To approve')).toBeInTheDocument();
+    });
+
+    it('goes back to the two sections when the toggle is turned off', async () => {
+        renderPage();
+        await screen.findByText('Test List');
+
+        const toggle = screen.getByLabelText('Show as one list');
+        fireEvent.click(toggle);
+        fireEvent.click(toggle);
+
+        expect(screen.getByText('Rows to remove (1)')).toBeInTheDocument();
+        expect(screen.getByText('Rows to approve (1)')).toBeInTheDocument();
+        expect(screen.queryByText('All rows (2)')).not.toBeInTheDocument();
+    });
+
+    it('offers a sort control on every submitted column', async () => {
+        renderPage();
+        await screen.findByText('Test List');
+
+        ['Row', 'Errors', 'country', 'name', 'address'].forEach(header => {
+            expect(screen.getAllByText(header).length).toBeGreaterThan(0);
+        });
+        // Section only belongs to the combined view.
+        expect(screen.queryByText('Section')).not.toBeInTheDocument();
+    });
+
+    it('reverses the order when a column header is clicked twice', async () => {
+        apiRequest.get.mockResolvedValue({
+            data: {
+                ...payload,
+                counts: { ...payload.counts, total: 4, to_remove: 3 },
+                to_remove: [
+                    row(1, [criticalTag]),
+                    row(3, [criticalTag]),
+                    row(2, [criticalTag]),
+                ],
+            },
+        });
+        renderPage();
+        await screen.findByText('Test List');
+
+        // The first cell of each body row is the checkbox; the second is the
+        // file row number.
+        const rowNumbers = () =>
+            Array.from(document.querySelectorAll('tbody tr')).map(
+                tr => tr.children[1].textContent,
+            );
+
+        expect(rowNumbers()).toEqual(['3', '4', '5', '4']);
+
+        // The page opens sorted by row, so the first click reverses it and
+        // both sections follow the one sort the page holds.
+        fireEvent.click(screen.getAllByText('Row')[0]);
+        expect(rowNumbers()).toEqual(['5', '4', '3', '4']);
+
+        fireEvent.click(screen.getAllByText('Row')[0]);
+        expect(rowNumbers()).toEqual(['3', '4', '5', '4']);
+    });
+
+    it('drops a sort on Section when the combined view is left', async () => {
+        // Leaving the combined view takes the Section column away, so a sort
+        // on it would strand the page with no header to click.
+        renderPage();
+        await screen.findByText('Test List');
+
+        const toggle = screen.getByLabelText('Show as one list');
+        fireEvent.click(toggle);
+        fireEvent.click(screen.getByText('Section'));
+        fireEvent.click(toggle);
+
+        const active = document.querySelectorAll(
+            '[class*="MuiTableSortLabel-active"]',
+        );
+        expect(active.length).toBeGreaterThan(0);
+        active.forEach(el => expect(el.textContent).toBe('Row'));
     });
 });

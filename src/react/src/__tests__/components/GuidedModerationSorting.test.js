@@ -1,0 +1,226 @@
+import {
+    ASC,
+    DESC,
+    SECTION_TO_APPROVE,
+    SECTION_TO_REMOVE,
+    SORT_ERRORS,
+    SORT_ROW,
+    SORT_SECTION,
+    columnSortKey,
+    combineSections,
+    fileRowNumber,
+    nextSort,
+    sortRows,
+} from '../../components/Dashboard/guidedModerationSorting';
+
+const tag = code => ({ code, label: code, is_critical: true, field: '' });
+
+const row = (id, { rowIndex, name, address, tags = [], section } = {}) => ({
+    id,
+    row_index: rowIndex === undefined ? id : rowIndex,
+    columns: {
+        name: name === undefined ? `Facility ${id}` : name,
+        address: address === undefined ? `${id} Test Street` : address,
+    },
+    tags,
+    section,
+});
+
+const ids = rows => rows.map(r => r.id);
+
+describe('fileRowNumber', () => {
+    it('numbers rows as the uploaded file does', () => {
+        // row_index 0 is the first data row, which is row 2 of the file once
+        // the header is counted.
+        expect(fileRowNumber(row(1, { rowIndex: 0 }))).toBe(2);
+        expect(fileRowNumber(row(1, { rowIndex: 7 }))).toBe(9);
+    });
+});
+
+describe('sortRows', () => {
+    it('does not reorder the array it is given', () => {
+        const rows = [row(3), row(1), row(2)];
+
+        sortRows(rows, SORT_ROW, ASC);
+
+        expect(ids(rows)).toEqual([3, 1, 2]);
+    });
+
+    it('sorts by file row number in both directions', () => {
+        const rows = [row(3), row(1), row(2)];
+
+        expect(ids(sortRows(rows, SORT_ROW, ASC))).toEqual([1, 2, 3]);
+        expect(ids(sortRows(rows, SORT_ROW, DESC))).toEqual([3, 2, 1]);
+    });
+
+    it('sorts by a submitted column, ignoring case', () => {
+        const rows = [
+            row(1, { name: 'zephyr mills' }),
+            row(2, { name: 'Apex Textiles' }),
+            row(3, { name: 'Mid Garments' }),
+        ];
+
+        expect(ids(sortRows(rows, columnSortKey('name'), ASC))).toEqual([2, 3, 1]);
+    });
+
+    it('keeps rows with an empty cell rather than dropping them', () => {
+        // A moderator sorting by address is usually hunting the rows that
+        // have no address, so those must sort, not vanish.
+        const rows = [
+            row(1, { address: 'Dhaka' }),
+            row(2, { address: '' }),
+            row(3, { address: 'Chittagong' }),
+        ];
+
+        const sorted = sortRows(rows, columnSortKey('address'), ASC);
+
+        expect(ids(sorted)).toEqual([2, 3, 1]);
+    });
+
+    it('treats a column a row does not carry as empty', () => {
+        const rows = [row(1, { name: 'Apex' }), { ...row(2), columns: {} }];
+
+        expect(ids(sortRows(rows, columnSortKey('name'), ASC))).toEqual([2, 1]);
+    });
+
+    it('sorts by how many errors a row carries', () => {
+        const rows = [
+            row(1, { tags: [tag('pii')] }),
+            row(2, { tags: [] }),
+            row(3, { tags: [tag('pii'), tag('too_long')] }),
+        ];
+
+        expect(ids(sortRows(rows, SORT_ERRORS, ASC))).toEqual([2, 1, 3]);
+        expect(ids(sortRows(rows, SORT_ERRORS, DESC))).toEqual([3, 1, 2]);
+    });
+
+    it('groups rows with the same error count by their first code', () => {
+        const rows = [
+            row(1, { tags: [tag('pii')] }),
+            row(2, { tags: [tag('empty_row')] }),
+            row(3, { tags: [tag('pii')] }),
+        ];
+
+        expect(ids(sortRows(rows, SORT_ERRORS, ASC))).toEqual([2, 1, 3]);
+    });
+
+    it('puts the rows to remove first when sorting by section', () => {
+        const rows = [
+            row(1, { section: SECTION_TO_APPROVE }),
+            row(2, { section: SECTION_TO_REMOVE }),
+            row(3, { section: SECTION_TO_APPROVE }),
+        ];
+
+        expect(ids(sortRows(rows, SORT_SECTION, ASC))).toEqual([2, 1, 3]);
+    });
+
+    it('breaks every tie on the file row number', () => {
+        // Two rows equal on the chosen column must always come out in the
+        // same order: a table that reshuffles equal rows when it re-renders
+        // is one a moderator cannot trust to still show what they ticked.
+        const rows = [
+            row(3, { name: 'Same' }),
+            row(1, { name: 'Same' }),
+            row(2, { name: 'Same' }),
+        ];
+
+        const byName = these => sortRows(these, columnSortKey('name'), ASC);
+
+        expect(ids(byName(rows))).toEqual([1, 2, 3]);
+        expect(ids(byName(byName(rows)))).toEqual([1, 2, 3]);
+    });
+
+    it('compares a numeric column as numbers, not as text', () => {
+        // The backend hands worker counts over as strings, and as text 1000
+        // sorts before 9 - burying the outliers a moderator sorts to find.
+        const rows = [
+            row(1, { name: '1000' }),
+            row(2, { name: '9' }),
+            row(3, { name: '25' }),
+        ];
+
+        expect(ids(sortRows(rows, columnSortKey('name'), ASC))).toEqual([
+            2, 3, 1,
+        ]);
+    });
+
+    it('sorts a whole column as text once one cell is not a number', () => {
+        // Deciding per pair would contradict itself here - "12" before
+        // "about 9" as text, but 9 before 12 as numbers - and leave the
+        // order up to the browser.
+        const rows = [
+            row(1, { name: '12' }),
+            row(2, { name: 'about 9' }),
+            row(3, { name: '9' }),
+        ];
+
+        expect(ids(sortRows(rows, columnSortKey('name'), ASC))).toEqual([
+            1, 3, 2,
+        ]);
+    });
+
+    it('still sorts a numeric column numerically when a cell is blank', () => {
+        const rows = [
+            row(1, { name: '1000' }),
+            row(2, { name: '' }),
+            row(3, { name: '9' }),
+        ];
+
+        expect(ids(sortRows(rows, columnSortKey('name'), ASC))).toEqual([
+            2, 3, 1,
+        ]);
+    });
+
+    it('does not let a submitted column collide with the page own keys', () => {
+        // A contributor may well submit a column called "row" or "section".
+        // Sorting by it must sort by its cells, not by the page's own column
+        // of the same name.
+        const rows = [
+            { ...row(1, { rowIndex: 5 }), columns: { row: 'b' } },
+            { ...row(2, { rowIndex: 1 }), columns: { row: 'a' } },
+        ];
+
+        expect(ids(sortRows(rows, columnSortKey('row'), ASC))).toEqual([2, 1]);
+        expect(ids(sortRows(rows, SORT_ROW, ASC))).toEqual([2, 1]);
+        expect(columnSortKey('row')).not.toBe(SORT_ROW);
+    });
+});
+
+describe('combineSections', () => {
+    it('marks which section each row came from', () => {
+        const combined = combineSections([row(1)], [row(2)]);
+
+        expect(combined.map(r => r.section)).toEqual([
+            SECTION_TO_REMOVE,
+            SECTION_TO_APPROVE,
+        ]);
+    });
+
+    it('does not change the rows it was given', () => {
+        const toRemove = [row(1)];
+
+        combineSections(toRemove, []);
+
+        expect(toRemove[0].section).toBeUndefined();
+    });
+});
+
+describe('nextSort', () => {
+    it('starts a newly chosen column ascending', () => {
+        expect(nextSort(SORT_ROW, DESC, 'name')).toEqual({
+            sortBy: 'name',
+            order: ASC,
+        });
+    });
+
+    it('reverses the column already sorted on', () => {
+        expect(nextSort('name', ASC, 'name')).toEqual({
+            sortBy: 'name',
+            order: DESC,
+        });
+        expect(nextSort('name', DESC, 'name')).toEqual({
+            sortBy: 'name',
+            order: ASC,
+        });
+    });
+});

@@ -43,11 +43,14 @@ MAX_FIELD_LENGTH = 100
 MAX_NOTE_LENGTH = 2000
 
 # Guided moderation renders a whole list at once, because the two sections
-# only mean anything against the whole list. An uploaded list can carry tens
-# of thousands of rows, each with its submitted columns and its tags, so above
-# this the response is refused rather than built: a page that hangs the
-# browser is worse than one that says it cannot open this list yet.
-# Paginating the two sections is the fix, and is not in this prototype.
+# only mean anything against the whole list. The page puts that list in a
+# scrolling box, which settles the layout but not the size: an uploaded list
+# can carry tens of thousands of rows, each with its submitted columns and its
+# tags, and every one of them is serialized into this response and turned into
+# DOM. Above this the response is refused rather than built, because a page
+# that hangs the browser is worse than one that says it cannot open this list
+# yet. Windowing the scrolling box so only the visible rows are rendered is
+# the fix, and is not in this prototype.
 MAX_MODERATION_ROWS = 2000
 
 

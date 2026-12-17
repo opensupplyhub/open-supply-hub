@@ -3,12 +3,21 @@ import { connect } from 'react-redux';
 import { arrayOf, bool, func, number, shape, string } from 'prop-types';
 import Button from '@material-ui/core/Button';
 import CircularProgress from '@material-ui/core/CircularProgress';
+import FormControlLabel from '@material-ui/core/FormControlLabel';
 import MenuItem from '@material-ui/core/MenuItem';
 import Paper from '@material-ui/core/Paper';
 import Select from '@material-ui/core/Select';
+import Switch from '@material-ui/core/Switch';
 import Typography from '@material-ui/core/Typography';
 
 import GuidedModerationSection from './GuidedModerationSection';
+import {
+    ASC,
+    SORT_ROW,
+    SORT_SECTION,
+    combineSections,
+    nextSort,
+} from './guidedModerationSorting';
 import {
     addGuidedModerationTag,
     clearGuidedModeration,
@@ -26,7 +35,17 @@ const TO_APPROVE_DESCRIPTION =
     'Nothing on these rows holds them back. Adding a critical error to a ' +
     'row moves it up to the rows to remove.';
 
+const COMBINED_DESCRIPTION =
+    'Every submitted row, in one list. The Section column says which side a ' +
+    'row is on, and sorting by it brings the rows to remove to the top.';
+
 const styles = Object.freeze({
+    /*
+     * The controls stay with the moderator down the page. In the split view
+     * there are two scrolling boxes stacked, so the page itself still scrolls
+     * and the tag picker would otherwise leave the viewport while they work
+     * through the second section.
+     */
     controls: Object.freeze({
         padding: '16px',
         marginBottom: '24px',
@@ -34,6 +53,9 @@ const styles = Object.freeze({
         alignItems: 'center',
         flexWrap: 'wrap',
         gap: '12px',
+        position: 'sticky',
+        top: 0,
+        zIndex: 3,
     }),
     select: Object.freeze({ minWidth: '260px' }),
     error: Object.freeze({ color: '#b00020', marginBottom: '16px' }),
@@ -61,6 +83,32 @@ const DashboardGuidedModeration = ({
     removeTag,
 }) => {
     const [code, setCode] = useState('');
+    const [combined, setCombined] = useState(false);
+    /*
+     * One sort for the page, not one per table: in the split view a moderator
+     * reading down "to remove" and then "to approve" is comparing the same
+     * thing, so the two tables must be in the same order.
+     */
+    const [sort, setSort] = useState({ sortBy: SORT_ROW, order: ASC });
+
+    const onSort = clicked =>
+        setSort(current => nextSort(current.sortBy, current.order, clicked));
+
+    /*
+     * Leaving the combined view drops the Section column, so a sort on it
+     * would leave the page sorted by a column with no header to click and no
+     * way back. Fall back to the row order the page opens on.
+     */
+    const onToggleCombined = next => {
+        setCombined(next);
+        if (!next) {
+            setSort(current =>
+                current.sortBy === SORT_SECTION
+                    ? { sortBy: SORT_ROW, order: ASC }
+                    : current,
+            );
+        }
+    };
 
     /*
      * `mapDispatchToProps` here takes only `dispatch`, so connect builds it
@@ -153,6 +201,18 @@ const DashboardGuidedModeration = ({
                     Remove tag
                 </Button>
                 <div style={styles.spacer} />
+                <FormControlLabel
+                    control={
+                        <Switch
+                            checked={combined}
+                            onChange={event =>
+                                onToggleCombined(event.target.checked)
+                            }
+                            inputProps={{ 'aria-label': 'Show as one list' }}
+                        />
+                    }
+                    label="Show as one list"
+                />
                 {applying && <CircularProgress size={24} />}
             </Paper>
 
@@ -164,22 +224,45 @@ const DashboardGuidedModeration = ({
                 </Typography>
             )}
 
-            <GuidedModerationSection
-                title="Rows to remove"
-                description={TO_REMOVE_DESCRIPTION}
-                rows={toRemove}
-                columns={columns}
-                selected={selected}
-                onToggleRow={toggleRow}
-            />
-            <GuidedModerationSection
-                title="Rows to approve"
-                description={TO_APPROVE_DESCRIPTION}
-                rows={toApprove}
-                columns={columns}
-                selected={selected}
-                onToggleRow={toggleRow}
-            />
+            {combined ? (
+                <GuidedModerationSection
+                    title="All rows"
+                    description={COMBINED_DESCRIPTION}
+                    rows={combineSections(toRemove, toApprove)}
+                    columns={columns}
+                    selected={selected}
+                    onToggleRow={toggleRow}
+                    sortBy={sort.sortBy}
+                    order={sort.order}
+                    onSort={onSort}
+                    showSection
+                />
+            ) : (
+                <React.Fragment>
+                    <GuidedModerationSection
+                        title="Rows to remove"
+                        description={TO_REMOVE_DESCRIPTION}
+                        rows={toRemove}
+                        columns={columns}
+                        selected={selected}
+                        onToggleRow={toggleRow}
+                        sortBy={sort.sortBy}
+                        order={sort.order}
+                        onSort={onSort}
+                    />
+                    <GuidedModerationSection
+                        title="Rows to approve"
+                        description={TO_APPROVE_DESCRIPTION}
+                        rows={toApprove}
+                        columns={columns}
+                        selected={selected}
+                        onToggleRow={toggleRow}
+                        sortBy={sort.sortBy}
+                        order={sort.order}
+                        onSort={onSort}
+                    />
+                </React.Fragment>
+            )}
         </div>
     );
 };
