@@ -388,3 +388,55 @@ class SeedSampleListsEnvironmentTest(TestCase):
             call_command('seed_sample_lists', stdout=StringIO())
 
         self.assertIn('local database', str(caught.exception))
+
+
+@override_settings(ENVIRONMENT='Local')
+class ComparisonSampleTest(SeedSampleListsTest):
+    '''
+    The sample that exists to be opened two ways.
+
+    Guided review and the plain list page show the same rows; the only
+    difference is whether the automated checks' split is in front of the
+    moderator. That comparison only works on a list a moderator has not
+    decided yet, so this one must be left pending with a real mix on it.
+    '''
+
+    def test_the_comparison_sample_is_seeded(self):
+        call_command('seed_sample_lists')
+
+        names = [facility_list.name for facility_list in self.lists()]
+
+        self.assertIn('Sample 6 - guided review against plain review', names)
+
+    def test_without_auto_approval_every_sample_waits_for_a_moderator(self):
+        '''
+        The flag is the whole difference: no flag, no list is decided, so
+        they all land in the moderation queue.
+        '''
+        call_command('seed_sample_lists')
+
+        statuses = {
+            facility_list.status for facility_list in self.lists()
+        }
+
+        self.assertEqual(statuses, {FacilityList.PENDING})
+
+    def test_the_comparison_sample_has_rows_on_both_sides(self):
+        call_command('seed_sample_lists')
+
+        comparison = next(
+            facility_list for facility_list in self.lists()
+            if facility_list.name.startswith('Sample 6')
+        )
+        items = list(
+            FacilityListItem.objects
+            .filter(source=comparison.source)
+            .prefetch_related('error_tags__error_tag')
+        )
+        flagged = [item for item in items if item.is_flagged]
+
+        self.assertTrue(flagged, 'needs rows a moderator must decide on')
+        self.assertTrue(
+            len(flagged) < len(items),
+            'needs rows that would have gone out on their own',
+        )

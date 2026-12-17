@@ -154,6 +154,17 @@ SAMPLES = (
         'Three unjudged rows, so this one cannot be approved automatically.',
     ),
     (
+        'Sample 6 - guided review against plain review',
+        MIXED,
+        0,
+        'For showing the two review paths side by side. The automated '
+        'checks have run and split it: some rows carry a critical error '
+        'and some are clean. Left for a moderator on purpose, so the same '
+        'list can be opened both ways - guided moderation, which shows '
+        'that split, and the plain list page, which shows the same rows '
+        'with none of it.',
+    ),
+    (
         'Sample 5 - long enough to scroll',
         None,
         0,
@@ -387,6 +398,14 @@ class Command(BaseCommand):
                 f'  /dashboard/guided-moderation/{facility_list.pk}'.ljust(42)
                 + f'{rows} rows, {tagged} tag(s)'
             )
+            # The same list without any of the automation's help. Printed
+            # beside the guided link because the pair is the comparison:
+            # what a moderator sees today, and what they would see with
+            # the checks' split in front of them.
+            self.stdout.write(
+                f'  /lists/{facility_list.pk}'.ljust(42)
+                + 'the same list, plain review'
+            )
             self.stdout.write(f'      {facility_list.name}')
             self.stdout.write(f'      {note}')
             if outcome:
@@ -396,6 +415,13 @@ class Command(BaseCommand):
             'Sign in as a superuser. They are also under Dashboard - View '
             'Contributor Lists, with a Guided link on each.'
         )
+        if not automatic:
+            self.stdout.write(
+                'All of these are PENDING, so they are in the moderation '
+                'queue at /dashboard/lists/?status=PENDING. Open one by '
+                'both links above to show guided review against plain '
+                'review on the same rows.'
+            )
         if automatic:
             self.stdout.write(
                 'The approved ones show their held rows rather than two '
