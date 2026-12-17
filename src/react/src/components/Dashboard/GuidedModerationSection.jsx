@@ -108,12 +108,6 @@ const GuidedModerationSection = ({
                         <Table className={classes.table}>
                             <TableHead>
                                 <TableRow>
-                                    <TableCell
-                                        className={classes.stickyCell}
-                                        scope="col"
-                                    >
-                                        Edit
-                                    </TableCell>
                                     {showSection &&
                                         sortableHeader(SORT_SECTION, 'Section')}
                                     {sortableHeader(SORT_ROW, 'Row')}
@@ -124,6 +118,12 @@ const GuidedModerationSection = ({
                                         ),
                                     )}
                                     {sortableHeader(SORT_ERRORS, 'Errors')}
+                                    <TableCell
+                                        className={classes.stickyCell}
+                                        scope="col"
+                                    >
+                                        Edit
+                                    </TableCell>
                                 </TableRow>
                             </TableHead>
                             <TableBody>
@@ -134,50 +134,6 @@ const GuidedModerationSection = ({
                                         className={classes.clickableRow}
                                         onClick={() => onEditRow(row.id)}
                                     >
-                                        <TableCell>
-                                            {/*
-                                             * The row itself is clickable,
-                                             * but a table row cannot be
-                                             * focused or reached from the
-                                             * keyboard. This button is the
-                                             * control; the row click is a
-                                             * convenience on top of it. It
-                                             * is outlined rather than flat
-                                             * because nothing else in the
-                                             * table is clickable, so a
-                                             * moderator has no reason to
-                                             * guess that a row opens.
-                                             */}
-                                            <Button
-                                                size="small"
-                                                variant="outlined"
-                                                className={classes.editButton}
-                                                onClick={event => {
-                                                    event.stopPropagation();
-                                                    onEditRow(row.id);
-                                                }}
-                                                aria-label={
-                                                    isSelectable(row)
-                                                        ? `Edit the errors on row ${fileRowNumber(
-                                                              row,
-                                                          )}`
-                                                        : `Row ${fileRowNumber(
-                                                              row,
-                                                          )} has already gone out; see its errors`
-                                                }
-                                            >
-                                                {isSelectable(row) && (
-                                                    <AddIcon
-                                                        className={
-                                                            classes.editIcon
-                                                        }
-                                                    />
-                                                )}
-                                                {isSelectable(row)
-                                                    ? 'Edit'
-                                                    : 'View'}
-                                            </Button>
-                                        </TableCell>
                                         {showSection && (
                                             <TableCell>
                                                 <SectionLabel
@@ -225,6 +181,50 @@ const GuidedModerationSection = ({
                                                     finish for this row.
                                                 </Typography>
                                             )}
+                                        </TableCell>
+                                        <TableCell>
+                                            {/*
+                                             * The row itself is clickable,
+                                             * but a table row cannot be
+                                             * focused or reached from the
+                                             * keyboard. This button is the
+                                             * control; the row click is a
+                                             * convenience on top of it. It
+                                             * is outlined rather than flat
+                                             * because nothing else in the
+                                             * table is clickable, so a
+                                             * moderator has no reason to
+                                             * guess that a row opens.
+                                             */}
+                                            <Button
+                                                size="small"
+                                                variant="outlined"
+                                                className={classes.editButton}
+                                                onClick={event => {
+                                                    event.stopPropagation();
+                                                    onEditRow(row.id);
+                                                }}
+                                                aria-label={
+                                                    isSelectable(row)
+                                                        ? `Edit the errors on row ${fileRowNumber(
+                                                              row,
+                                                          )}`
+                                                        : `Row ${fileRowNumber(
+                                                              row,
+                                                          )} has already gone out; see its errors`
+                                                }
+                                            >
+                                                {isSelectable(row) && (
+                                                    <AddIcon
+                                                        className={
+                                                            classes.editIcon
+                                                        }
+                                                    />
+                                                )}
+                                                {isSelectable(row)
+                                                    ? 'Edit'
+                                                    : 'View'}
+                                            </Button>
                                         </TableCell>
                                     </TableRow>
                                 ))}

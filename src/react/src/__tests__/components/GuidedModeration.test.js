@@ -186,6 +186,20 @@ describe('GuidedModerationSection component', () => {
         expect(screen.getByText('Edit', { selector: 'th' })).toBeVisible();
     });
 
+    it('puts the edit button at the end of the row', () => {
+        // After the errors, which are what the moderator reads before
+        // deciding whether to open it.
+        renderSection();
+
+        const headers = Array.from(document.querySelectorAll('thead th'));
+        expect(headers[headers.length - 1]).toHaveTextContent('Edit');
+
+        const cells = Array.from(document.querySelectorAll('tbody tr td'));
+        expect(cells[cells.length - 1]).toContainElement(
+            screen.getByLabelText(/^Edit the errors on row 3/),
+        );
+    });
+
     it('offers no add icon on a row that cannot be changed', () => {
         // The row still opens; what it does not promise is a change.
         renderSection({ rows: [row(1, [criticalTag])], selectableRowIds: [] });
@@ -437,11 +451,11 @@ describe('DashboardGuidedModeration page', () => {
         renderPage();
         await screen.findByText('Test List');
 
-        // The first cell of each body row is the checkbox; the second is the
-        // file row number.
+        // Split view, so no Section cell: the file row number leads each
+        // body row and the Edit button closes it.
         const rowNumbers = () =>
             Array.from(document.querySelectorAll('tbody tr')).map(
-                tr => tr.children[1].textContent,
+                tr => tr.children[0].textContent,
             );
 
         expect(rowNumbers()).toEqual(['3', '4', '5', '4']);
