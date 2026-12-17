@@ -12,9 +12,9 @@ What this must not do, in order of how quietly it would go wrong:
 
 * **Undo a moderator.** Ingest owns only tags it applied (`source=AUTOMATED`)
   and never touches a moderator's. It refuses to run once a moderator has
-  started overriding on this list, and it takes a row lock on the list first,
-  so a moderator committing an override while the ingest is deciding cannot
-  slip past the check.
+  started overriding on this list, and both sides take the same lock first
+  (see `locking.lock_list`), so a moderator committing an override while the
+  ingest is deciding cannot slip past the check.
 
 * **Un-flag a row by accident.** A retired catalog entry keeps the tags
   already applied to rows - that is what `is_active=False` promises - so the
@@ -40,14 +40,13 @@ from dataclasses import dataclass, field as dataclass_field
 from django.db import transaction
 
 from api.models import (
-    FacilityList,
     FacilityListItem,
     FacilityListItemErrorTag,
     ListErrorTag,
     ListModerationOverride,
-    Source,
 )
 
+from .locking import lock_list
 from .contract import (
     SEVERITY_FROM_PIPELINE,
     SUPPORTED_CONTRACT_VERSION,
@@ -94,20 +93,6 @@ def _catalog():
         tag.code: tag
         for tag in ListErrorTag.objects.filter(is_active=True)
     }
-
-
-def _lock_list(source):
-    '''
-    Take a row lock before reading the override table, so the
-    "has a moderator started?" check cannot be overtaken by a moderator
-    committing an override between the check and the writes below.
-    '''
-    if source.facility_list_id is not None:
-        FacilityList.objects.select_for_update().filter(
-            pk=source.facility_list_id
-        ).first()
-    else:
-        Source.objects.select_for_update().filter(pk=source.pk).first()
 
 
 def _validate_payload(source, payload):
@@ -337,7 +322,7 @@ def _tag_rows(rows, resolved, catalog, moderator_keys, report):
 @transaction.atomic
 def ingest_handoff(source, payload) -> IngestReport:
     '''Apply `payload` to the list items of `source`. All or nothing.'''
-    _lock_list(source)
+    lock_list(source)
     rows = _validate_payload(source, payload)
     _guard_against_overriding_a_moderator(source)
     resolved = _resolve_items(source, rows)
