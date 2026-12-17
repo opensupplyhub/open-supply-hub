@@ -84,6 +84,29 @@ rather than as proof of cause. That is why the quality score, the
 three-pull-request bar and a person reading the pull request all sit downstream
 of it.
 
+## What it costs
+
+Three of the four inputs are free. GitHub Actions minutes are free for public
+repositories on standard runners, the GitHub API calls sit well inside the
+authenticated rate limit (about 300 calls for a 90-day window), and stage 1
+runs no model at all. The only real cost is the stage 2 model call.
+
+Sizing it from measured packs: a finding serializes to roughly 1.5KB to 2.6KB,
+so the 150-finding cap puts the evidence pack near 300KB, call it 85,000
+tokens, and the skill plus the brain files it reads bring the working context
+to something like 105,000. Across the 15 to 25 turns a clustering and drafting
+run takes, with prompt caching doing the work it does by default, that lands
+around **two to five dollars a month**. Without caching the same run would be
+closer to eleven, which is the reason the cap exists at all.
+
+Backfilling the full history is 11 quarterly chunks, so **thirty to sixty
+dollars once**.
+
+If that needs to come down, `--max-findings` is the lever, and it is honest
+about it: the run prints how many it dropped and records the number in the
+pack, so a smaller cap never reads as full coverage. Findings are sorted best
+first, so a lower cap drops the weakest.
+
 ## Backfilling
 
 The repository has review comments back to February 2024, around 8,400 of them.

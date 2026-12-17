@@ -339,6 +339,16 @@ def main():
         "--until",
         help="ISO date. Stop at this date, for backfilling in chunks.",
     )
+    parser.add_argument(
+        "--max-findings",
+        type=int,
+        default=150,
+        help=(
+            "Cap on findings written to the pack, best first. Stage 2 pays "
+            "for every one of these, so the tail of weak findings is where "
+            "the money goes. 0 means no cap."
+        ),
+    )
     parser.add_argument("--ledger", default=".agent/brain/ledger.jsonl")
     parser.add_argument(
         "--out", default="-", help="Evidence pack path, or - for stdout"
@@ -430,6 +440,19 @@ def main():
     # Best findings first: stage 2 reads from the top, so if anything has to be
     # left out it should be the weakest rather than the oldest.
     findings.sort(key=lambda f: (-f["quality_score"], f["created_at"]))
+
+    # Report what was dropped rather than letting a silent truncation read as
+    # full coverage.
+    dropped = 0
+    if args.max_findings and len(findings) > args.max_findings:
+        dropped = len(findings) - args.max_findings
+        findings = findings[: args.max_findings]
+        print(
+            f"note: kept the {args.max_findings} best findings, "
+            f"dropped {dropped} weaker ones",
+            file=sys.stderr,
+        )
+
     counts = defaultdict(int)
     quality = defaultdict(int)
     for finding in findings:
@@ -442,6 +465,7 @@ def main():
         "since": since,
         "until": args.until,
         "generated_from_comments": len(comments),
+        "dropped_below_cap": dropped,
         "counts": dict(counts),
         "accepted_by_quality": dict(quality),
         "findings": findings,
