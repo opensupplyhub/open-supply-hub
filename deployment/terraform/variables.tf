@@ -793,6 +793,21 @@ variable "dedupe_hub_live" {
   default = false
 }
 
+variable "similarity_scoring_enabled" {
+  type    = bool
+  default = false
+}
+
+variable "similarity_decision_enabled" {
+  type    = bool
+  default = false
+
+  validation {
+    condition     = !var.similarity_decision_enabled || var.similarity_scoring_enabled
+    error_message = "similarity_decision_enabled requires similarity_scoring_enabled. Dedupe Hub refuses to start on this combination, so catching it at plan time avoids deploying a task that crash-loops with matching stopped."
+  }
+}
+
 variable "dedupe_hub_name" {
 }
 variable "dedupe_hub_version" {

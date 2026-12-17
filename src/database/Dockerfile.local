@@ -8,9 +8,9 @@
 # currently used in AWS.
 FROM postgres:16
 
-ENV POSTGRES_USER=opensupplyhub \
-    POSTGRES_PASSWORD=opensupplyhub \
-    POSTGRES_DB=opensupplyhub
+# POSTGRES_USER, POSTGRES_PASSWORD and POSTGRES_DB are local-development
+# defaults set on the database service in docker-compose.yml, not here:
+# values set with ENV are stored in the image (OSDEV-3767).
 
 
 # Build and install the PostGIS package from scratch to ensure it matches the
