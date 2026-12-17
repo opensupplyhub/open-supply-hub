@@ -1,5 +1,13 @@
 import React from 'react';
-import { arrayOf, bool, func, number, shape, string } from 'prop-types';
+import {
+    arrayOf,
+    bool,
+    func,
+    instanceOf,
+    number,
+    shape,
+    string,
+} from 'prop-types';
 import Checkbox from '@material-ui/core/Checkbox';
 import Chip from '@material-ui/core/Chip';
 import Paper from '@material-ui/core/Paper';
@@ -85,8 +93,9 @@ const GuidedModerationSection = ({
     order,
     onSort,
     showSection,
+    numericColumns,
 }) => {
-    const sorted = sortRows(rows, sortBy, order);
+    const sorted = sortRows(rows, sortBy, order, numericColumns);
 
     const sortableHeader = (key, label) => (
         <TableCell
@@ -216,6 +225,7 @@ GuidedModerationSection.defaultProps = {
     sortBy: SORT_ROW,
     order: ASC,
     showSection: false,
+    numericColumns: null,
 };
 
 GuidedModerationSection.propTypes = {
@@ -245,6 +255,9 @@ GuidedModerationSection.propTypes = {
     order: string,
     onSort: func.isRequired,
     showSection: bool,
+    // A Set of sort keys, from `numericSortColumns` over every row on the
+    // page; null lets the rows handed in decide for themselves.
+    numericColumns: instanceOf(Set),
 };
 
 export default GuidedModerationSection;

@@ -101,6 +101,21 @@ const compareNumeric = (a, b) =>
 const compareText = (a, b) => compare(a.toLowerCase(), b.toLowerCase());
 
 /*
+ * Which columns sort as numbers, decided across every row on the page rather
+ * than inside one section. The split view renders two tables from the same
+ * column headers, and deciding separately would sort the same column as
+ * numbers in one and as text in the other.
+ */
+export const numericSortColumns = (rows, columns) =>
+    new Set(
+        columns
+            .map(columnSortKey)
+            .filter(key =>
+                isNumericColumn(rows.map(row => sortValue(row, key))),
+            ),
+    );
+
+/*
  * Sort a copy, never the array handed in: these rows come from the Redux
  * store, and sorting in place would mutate it.
  *
@@ -108,13 +123,20 @@ const compareText = (a, b) => compare(a.toLowerCase(), b.toLowerCase());
  * are equal on the chosen column always come out in the same order - a table
  * that reshuffles equal rows when it re-renders is one a moderator cannot
  * trust to still be showing what they ticked.
+ *
+ * `numericColumns` comes from `numericSortColumns` over every row on the
+ * page. Without it the rows handed in decide on their own, which is right for
+ * a single table and wrong for one section of two.
  */
-export const sortRows = (rows, sortBy, order) => {
+export const sortRows = (rows, sortBy, order, numericColumns = null) => {
     const direction = order === DESC ? -1 : 1;
-    const values = rows.map(row => sortValue(row, sortBy));
     let comparePrimary = compare;
     if (isColumnSort(sortBy)) {
-        comparePrimary = isNumericColumn(values) ? compareNumeric : compareText;
+        const numeric =
+            numericColumns === null
+                ? isNumericColumn(rows.map(row => sortValue(row, sortBy)))
+                : numericColumns.has(sortBy);
+        comparePrimary = numeric ? compareNumeric : compareText;
     }
 
     return [...rows].sort((a, b) => {

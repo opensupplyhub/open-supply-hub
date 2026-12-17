@@ -10,6 +10,7 @@ import {
     combineSections,
     fileRowNumber,
     nextSort,
+    numericSortColumns,
     sortRows,
 } from '../../components/Dashboard/guidedModerationSorting';
 
@@ -183,6 +184,43 @@ describe('sortRows', () => {
         expect(ids(sortRows(rows, columnSortKey('row'), ASC))).toEqual([2, 1]);
         expect(ids(sortRows(rows, SORT_ROW, ASC))).toEqual([2, 1]);
         expect(columnSortKey('row')).not.toBe(SORT_ROW);
+    });
+});
+
+describe('numericSortColumns', () => {
+    it('names the columns that hold only numbers', () => {
+        const rows = [
+            row(1, { name: 'Apex', address: '12' }),
+            row(2, { name: 'Zephyr', address: '9' }),
+        ];
+
+        const numeric = numericSortColumns(rows, ['name', 'address']);
+
+        expect(numeric.has(columnSortKey('address'))).toBe(true);
+        expect(numeric.has(columnSortKey('name'))).toBe(false);
+    });
+
+    it('lets both sections agree on one rule for a column', () => {
+        // Deciding inside each section would sort the same header as
+        // numbers in one table and as text in the other.
+        const toRemove = [
+            row(1, { name: '12' }),
+            row(2, { name: '9' }),
+        ];
+        const toApprove = [row(3, { name: 'about 9' })];
+        const numeric = numericSortColumns(
+            combineSections(toRemove, toApprove),
+            ['name'],
+        );
+
+        expect(numeric.has(columnSortKey('name'))).toBe(false);
+        // Left to itself the "to remove" table would have sorted numerically.
+        expect(ids(sortRows(toRemove, columnSortKey('name'), ASC))).toEqual([
+            2, 1,
+        ]);
+        expect(
+            ids(sortRows(toRemove, columnSortKey('name'), ASC, numeric)),
+        ).toEqual([1, 2]);
     });
 });
 
