@@ -19,7 +19,11 @@ bug finds a new class of problem, add it here.
    Over **2,000**: say so first and suggest where to split (backend /
    frontend, migration / code, refactor / feature).
 3. Walk only the sections below that the diff touches.
-4. **Run Claude Code's built-in review** on the same target: invoke the
+4. **Reconcile the description against the diff.** See
+   [Does the description still match the branch?](#does-the-description-still-match-the-branch)
+   below. Reading the description for context is not the same as checking it
+   is still true.
+5. **Run Claude Code's built-in review** on the same target: invoke the
    built-in `code-review` skill (`/code-review <PR number or branch>`, or
    `/code-review` alone for the current diff). Don't pass the `max` or
    `ultra` levels, or `--comment` / `--fix`, unless the user asks. It catches
@@ -27,19 +31,60 @@ bug finds a new class of problem, add it here.
    with yours: drop duplicates, and hold its findings to the same bar below,
    dropping any without a concrete failure scenario. Outside Claude Code (no
    built-in `/code-review`), skip this step and say so in the report.
-5. For every finding, give:
+6. For every finding, give:
    - the file and line,
    - a **concrete failure scenario** (inputs or sequence → wrong result),
    - the fix, and
    - **the test that would have caught it**.
 
    No scenario, no finding.
-6. Label each finding **blocking** or **nit**, blocking first. Mark a finding
+7. Label each finding **blocking** or **nit**, blocking first. Mark a finding
    **sensitive** if it comes from section 9 (security and privacy) or
    section 14 (SOC 2), or if describing it would point at a way to attack or
    misuse the system. Then say what you checked and found sound, and whether
    the built-in `/code-review` ran, so the author knows what was covered, and note the `HEAD` commit you
    reviewed.
+
+## Does the description still match the branch?
+
+Descriptions get written early and drift as the branch changes. The reader
+can't see the drift, so they act on the description instead of the code: a
+reviewer skips a file the body says is untouched, or an operator runs a test
+recipe that silently does nothing. Check the body against the diff, not just
+for context.
+
+Walk these, and skip any the body doesn't claim:
+
+- **Files and modules named in the body exist on the branch.** A body that
+  describes `foo/bar.py` after a rename or a squash sends the reviewer looking
+  for code that isn't there. Check each path with `git ls-tree`.
+- **"X is not changed" holds.** Claims like "nothing existing is changed" or
+  "the build and the template are untouched" are the easiest to disprove and
+  the most costly to get wrong: they tell a reviewer not to look. Check each
+  one against `git diff --name-only origin/<base>...HEAD`.
+- **Stated test counts match what the suite collects.** Counts usually predate
+  a merge from the base branch. Collect and compare rather than trusting the
+  number.
+- **Commands, payloads and events in a "How to test" section are valid
+  against the code they drive.** Check switch names against the code that
+  reads them, and value types against how that code parses them. A setting
+  read with an `isinstance(value, bool)` guard ignores `"true"` as a string
+  and falls back to the deployed default, so the operator exercises the old
+  path and gets no signal why.
+- **References to other pull requests reflect current merge state.** "Conflicts
+  with #43" and "as #43 does" are both stale once #43 is merged into the
+  branch.
+- **Named classes, functions and endpoints are the ones the code reaches.**
+  Naming a lighter serializer than the endpoint actually uses hides the real
+  response size from everyone reading the body.
+
+Report these as **nit** by default. Report as **blocking** when acting on the
+description would make someone do the wrong thing, such as a test recipe that
+no-ops, or an "untouched" claim over a file the diff changes.
+
+The bar is the same as every other finding: quote the line in the body, name
+the file or command that disproves it, and say what the reader would do wrong.
+No scenario, no finding.
 
 ## Is the review current?
 
@@ -277,6 +322,12 @@ The repository is public, so anything posted on the PR is public.
 Follow the [release-notes](../release-notes/SKILL.md) skill. Check that
 migration numbers match the files, and that a rebase didn't bring in conflict
 markers or drop other PRs' entries.
+
+Also check the entry against what the branch does, the same way as the PR
+body above: an entry written at the start of the work describes the first
+approach, not the one that shipped. If the branch gained or dropped
+user-visible behavior after the entry was written, the entry is wrong in the
+release notes, where it outlives the pull request.
 
 ## 14. SOC 2 compliance
 
