@@ -172,6 +172,29 @@ describe('GuidedModerationSection component', () => {
         expect(screen.getByText('Facility 1')).toBeInTheDocument();
     });
 
+    it('shows on the row that there is something to open', () => {
+        /*
+         * Nothing else in the table is clickable, so a row that only
+         * changed the cursor on hover read as a plain table - which is how
+         * the first moderator to use it read it.
+         */
+        renderSection();
+
+        const edit = screen.getByLabelText(/^Edit the errors on row 3/);
+        expect(edit).toHaveTextContent('Edit');
+        expect(edit.querySelector('svg')).not.toBeNull();
+        expect(screen.getByText('Edit', { selector: 'th' })).toBeVisible();
+    });
+
+    it('offers no add icon on a row that cannot be changed', () => {
+        // The row still opens; what it does not promise is a change.
+        renderSection({ rows: [row(1, [criticalTag])], selectableRowIds: [] });
+
+        const view = screen.getByLabelText(/^Row 3 has already gone out/);
+        expect(view).toHaveTextContent('View');
+        expect(view.querySelector('svg')).toBeNull();
+    });
+
     it('names the error tags on a row', () => {
         renderSection();
 

@@ -215,13 +215,15 @@ approve* — including row 9, whose spelling note is a suggestion rather than
 a blocker, and row 10, which is marked in the row itself as not fully
 checked.
 
-**Move a row down.** Click row 3 (the PO box). The row opens, showing what
-the contributor submitted and the errors found on it. Press **Remove**
+**Move a row down.** Press **+ Edit** on row 3 (the PO box), or click
+anywhere on the row. It opens, showing what the contributor submitted and
+the errors found on it. Press **Remove**
 beside *PO Box address*. The row moves to *Rows to approve* and the counts
 change. You have just overruled the automated check, and that is recorded.
 
 **Move a row up.** Open a clean row, choose a critical error under *Add an
-error* and press **Add**. It moves to *Rows to remove*.
+error* and press **Add**. A row that has already gone out offers **View**
+instead of **+ Edit**, and opens read-only. It moves to *Rows to remove*.
 
 **The row decides, not a control.** There is no button that moves a row
 between the sections, because nothing about a row is a moderator's opinion

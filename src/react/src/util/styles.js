@@ -2113,6 +2113,8 @@ export const makeEditRowTagsDialogStyles = Object.freeze({
 export const makeGuidedModerationSectionStyles = Object.freeze({
     section: Object.freeze({ marginBottom: '32px' }),
     clickableRow: Object.freeze({ cursor: 'pointer' }),
+    editButton: Object.freeze({ whiteSpace: 'nowrap' }),
+    editIcon: Object.freeze({ fontSize: '18px', marginRight: '4px' }),
     heading: Object.freeze({ marginBottom: '8px' }),
     empty: Object.freeze({ padding: '16px', fontStyle: 'italic' }),
     criticalChip: Object.freeze({ marginRight: '4px' }),

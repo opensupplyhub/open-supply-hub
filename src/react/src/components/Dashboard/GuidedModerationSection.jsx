@@ -11,6 +11,7 @@ import {
     string,
 } from 'prop-types';
 import Button from '@material-ui/core/Button';
+import AddIcon from '@material-ui/icons/Add';
 import Chip from '@material-ui/core/Chip';
 import Paper from '@material-ui/core/Paper';
 import Table from '@material-ui/core/Table';
@@ -108,9 +109,11 @@ const GuidedModerationSection = ({
                             <TableHead>
                                 <TableRow>
                                     <TableCell
-                                        padding="checkbox"
                                         className={classes.stickyCell}
-                                    />
+                                        scope="col"
+                                    >
+                                        Edit
+                                    </TableCell>
                                     {showSection &&
                                         sortableHeader(SORT_SECTION, 'Section')}
                                     {sortableHeader(SORT_ROW, 'Row')}
@@ -131,17 +134,24 @@ const GuidedModerationSection = ({
                                         className={classes.clickableRow}
                                         onClick={() => onEditRow(row.id)}
                                     >
-                                        <TableCell padding="checkbox">
+                                        <TableCell>
                                             {/*
                                              * The row itself is clickable,
                                              * but a table row cannot be
                                              * focused or reached from the
                                              * keyboard. This button is the
                                              * control; the row click is a
-                                             * convenience on top of it.
+                                             * convenience on top of it. It
+                                             * is outlined rather than flat
+                                             * because nothing else in the
+                                             * table is clickable, so a
+                                             * moderator has no reason to
+                                             * guess that a row opens.
                                              */}
                                             <Button
                                                 size="small"
+                                                variant="outlined"
+                                                className={classes.editButton}
                                                 onClick={event => {
                                                     event.stopPropagation();
                                                     onEditRow(row.id);
@@ -156,6 +166,13 @@ const GuidedModerationSection = ({
                                                           )} has already gone out; see its errors`
                                                 }
                                             >
+                                                {isSelectable(row) && (
+                                                    <AddIcon
+                                                        className={
+                                                            classes.editIcon
+                                                        }
+                                                    />
+                                                )}
                                                 {isSelectable(row)
                                                     ? 'Edit'
                                                     : 'View'}
