@@ -35,6 +35,8 @@ from django.utils import timezone
 from api.constants import ProcessingAction
 from api.models import FacilityListItem
 
+from .review_requests import close_for
+
 # Where a row can go into pending from. A row further down the pipeline has
 # already been loaded, and one in an error status never will be.
 RELEASABLE_FROM = (FacilityListItem.PARSED,)
@@ -74,6 +76,12 @@ def reconcile(items, moderator=None):
     and so is one released from pending - a contributor asking why their row
     took two days to appear is answered from that history.
 
+    A released row's open request, if it had one, is closed here. This is
+    the one place a row leaves the hold, so closing them anywhere else
+    would mean some release path eventually forgot to - and a request
+    queued against a row already on OS Hub asks a moderator to decide
+    something that has been decided.
+
     Returns a `PendingReport`. Releasing a row does not itself load it: it
     returns the row to `PARSED`, and the caller decides when to hand the
     released rows to geocoding, because that must happen after the
@@ -109,6 +117,8 @@ def reconcile(items, moderator=None):
             continue
 
         unchanged += 1
+
+    close_for(released, moderator=moderator)
 
     return PendingReport(
         made_pending=made_pending, released=released, unchanged=unchanged

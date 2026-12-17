@@ -39,6 +39,7 @@ from contricleaner.constants import (
     UNSUPPORTED_FILE_TYPE_MESSAGE,
 )
 from api.exceptions import ServiceUnavailableException
+from api.list_automation.review_requests import withdraw_for
 from ...facility_history import create_dissociate_match_change_reason
 from ...mail import (
     send_facility_list_rejection_email,
@@ -756,6 +757,12 @@ class FacilityListViewSet(ModelViewSet):
                 })
                 facility_list_item.status = FacilityListItem.ITEM_REMOVED
                 facility_list_item.save()
+                # A removed row is final, so a request asking a moderator
+                # to look at it can never be answered either way. Closed
+                # here because this path takes a row out of the hold
+                # without going through `pending.reconcile`, which is where
+                # every other exit closes its request.
+                withdraw_for([facility_list_item.pk])
 
             else:
                 # Call `save` in a loop rather than use `update` to make sure
