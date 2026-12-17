@@ -2068,7 +2068,13 @@ export const makeDashboardGuidedModerationStyles = Object.freeze({
      * for, so it has to be read before them rather than squeezed between
      * two controls.
      */
-    tagHelp: Object.freeze({ flexBasis: '100%' }),
+    tagHelp: Object.freeze({ flexBasis: '100%', fontSize: '1rem' }),
+    /*
+     * MUI v3's body1 is 0.875rem, a size for a label beside a control.
+     * These are paragraphs a moderator reads once and then acts on - what
+     * the list is, and what approving will do - so they are set at 1rem.
+     */
+    prose: Object.freeze({ fontSize: '1rem' }),
     decision: Object.freeze({
         padding: '16px',
         marginBottom: '24px',
@@ -2078,7 +2084,7 @@ export const makeDashboardGuidedModerationStyles = Object.freeze({
         gap: '12px',
     }),
     error: Object.freeze({ color: COLOURS.RED, marginBottom: '16px' }),
-    summary: Object.freeze({ marginBottom: '16px' }),
+    summary: Object.freeze({ marginBottom: '16px', fontSize: '1rem' }),
     spacer: Object.freeze({ flexGrow: 1 }),
 });
 
@@ -2109,8 +2115,13 @@ export const makeEditRowTagsDialogStyles = Object.freeze({
     rule: Object.freeze({
         color: COLOURS.MEDIUM_GREY,
         margin: '12px 0',
+        fontSize: '1rem',
     }),
-    warning: Object.freeze({ color: COLOURS.AMBER_800, marginBottom: '8px' }),
+    warning: Object.freeze({
+        color: COLOURS.AMBER_800,
+        marginBottom: '8px',
+        fontSize: '1rem',
+    }),
     add: Object.freeze({
         display: 'flex',
         alignItems: 'center',
@@ -2127,6 +2138,8 @@ export const makeGuidedModerationSectionStyles = Object.freeze({
     editButton: Object.freeze({ whiteSpace: 'nowrap' }),
     editIcon: Object.freeze({ fontSize: '18px', marginRight: '4px' }),
     heading: Object.freeze({ marginBottom: '8px' }),
+    // Prose under the heading, read before the table it describes.
+    description: Object.freeze({ marginBottom: '8px', fontSize: '1rem' }),
     empty: Object.freeze({ padding: '16px', fontStyle: 'italic' }),
     criticalChip: Object.freeze({ marginRight: '4px' }),
     suggestionChip: Object.freeze({ marginRight: '4px', opacity: 0.65 }),

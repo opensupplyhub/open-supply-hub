@@ -97,7 +97,7 @@ const GuidedModerationSection = ({
             <Typography variant="title" className={classes.heading}>
                 {`${title} (${rows.length})`}
             </Typography>
-            <Typography variant="body1" className={classes.heading}>
+            <Typography variant="body1" className={classes.description}>
                 {description}
             </Typography>
             <Paper>

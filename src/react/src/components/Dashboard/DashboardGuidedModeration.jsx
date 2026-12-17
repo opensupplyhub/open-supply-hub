@@ -332,14 +332,20 @@ const DashboardGuidedModeration = ({
 
             <Paper className={classes.decision}>
                 {stillReleasing ? (
-                    <Typography>{RELEASING_HELP}</Typography>
+                    <Typography className={classes.prose}>
+                        {RELEASING_HELP}
+                    </Typography>
                 ) : null}
                 {decided && !stillReleasing ? (
-                    <Typography>{decidedMessage(decision, list)}</Typography>
+                    <Typography className={classes.prose}>
+                        {decidedMessage(decision, list)}
+                    </Typography>
                 ) : null}
                 {!decided && (
                     <React.Fragment>
-                        <Typography>{DECIDE_HELP}</Typography>
+                        <Typography className={classes.prose}>
+                            {DECIDE_HELP}
+                        </Typography>
                         <div className={classes.spacer} />
                         {/*
                          * Not while a tag action is in flight: the draft is
