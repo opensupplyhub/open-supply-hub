@@ -38,8 +38,11 @@ you has already given you one:
 python3 .agent/brain/mine_reviews.py --out /tmp/pack-$(date +%Y-%m-%d).json
 ```
 
-It takes about a minute and prints a one-line summary. The default window is a
-rolling 90 days; pass `--since` only when the person asked for a specific one.
+**Expect it to take about five minutes** over the default rolling 90 days,
+most of it spent comparing each comment's anchor commit against its pull
+request head. It is not stuck; let it finish. It prints a one-line summary and
+warns if it dropped findings below the cap. Pass `--since` only when the person
+asked for a specific window, and tell them the wait is normal.
 
 **Then do not run it again.** One pack per session. Everything you propose has
 to trace back to the same snapshot, so that the comment URLs you cite, the
