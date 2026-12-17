@@ -9,21 +9,39 @@ export const SECTION_TO_APPROVE = 'to_approve';
 /*
  * Not a section the server knows about: it splits a list in two, by the
  * critical errors on each row. This is the page drawing the rows whose
- * checks did not finish out of "to approve", because "no critical error"
- * means nothing on a row nothing finished judging.
- *
- * A row with a critical error stays under "to remove" even when its checks
- * did not finish: the error was found before they stopped, and it is
- * decisive on its own.
+ * checks did not finish out of both of them, because "the checks did not
+ * finish" is the first thing true of such a row - what the server found on
+ * it, or did not find, is a statement from a pass that never ended.
  */
 export const SECTION_UNFINISHED = 'unfinished';
 
 export const checksDidNotFinish = row => !!row.automated_check_incomplete;
 
-export const splitUnfinished = toApprove => ({
-    unfinished: toApprove.filter(checksDidNotFinish),
-    approved: toApprove.filter(row => !checksDidNotFinish(row)),
-});
+export const hasCriticalError = row => row.tags.some(tag => tag.is_critical);
+
+/*
+ * Draw every unfinished row out of the server's two sections. The order
+ * they come back in is the order the arrays were read, not an order the
+ * page keeps: the section sorts its own rows, by file row number unless a
+ * moderator picks another column.
+ *
+ * `removedOnApprove` is how many of them still come off when the list is
+ * approved. The page says the number out loud under "rows to remove",
+ * because that section no longer holds every row that comes off and a
+ * moderator counting it would otherwise be counting short.
+ */
+export const splitUnfinished = (toRemove, toApprove) => {
+    const unfinishedCritical = toRemove.filter(checksDidNotFinish);
+    return {
+        unfinished: [
+            ...unfinishedCritical,
+            ...toApprove.filter(checksDidNotFinish),
+        ],
+        remaining: toRemove.filter(row => !checksDidNotFinish(row)),
+        approved: toApprove.filter(row => !checksDidNotFinish(row)),
+        removedOnApprove: unfinishedCritical.length,
+    };
+};
 
 export const ASC = 'asc';
 export const DESC = 'desc';
@@ -188,10 +206,13 @@ export const sortRows = (rows, sortBy, order, numericColumns = null) => {
  * the combined table can say so and sort on it.
  */
 export const combineSections = (toRemove, toApprove) => {
-    const { unfinished, approved } = splitUnfinished(toApprove);
+    const { unfinished, remaining, approved } = splitUnfinished(
+        toRemove,
+        toApprove,
+    );
     return [
         ...unfinished.map(row => ({ ...row, section: SECTION_UNFINISHED })),
-        ...toRemove.map(row => ({ ...row, section: SECTION_TO_REMOVE })),
+        ...remaining.map(row => ({ ...row, section: SECTION_TO_REMOVE })),
         ...approved.map(row => ({ ...row, section: SECTION_TO_APPROVE })),
     ];
 };

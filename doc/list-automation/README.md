@@ -62,10 +62,11 @@ list — it would look right and prove nothing.
 
 **Guided moderation**, the v1 flow, at
 `/dashboard/guided-moderation/<list id>` for any list id the seeder
-printed. A submitted list arrives split into sections: the rows an
-automated check found a serious problem in, the rows it did not, and — when
-the checks did not finish on some rows — those, first, because they are the
-only group the checks cannot speak for.
+printed. A submitted list arrives split into sections. When the checks did not
+finish on some rows, those come first and hold every such row, whatever
+else was found on it — they are the only group the checks cannot speak
+for. Then the rows an automated check found a serious problem in, then the
+rows it did not.
 
 Press **+ Edit** at the end of a row to open it. You see what the
 contributor submitted, every error found on the row, and the controls to

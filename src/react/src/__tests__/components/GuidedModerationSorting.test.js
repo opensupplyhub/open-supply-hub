@@ -240,21 +240,35 @@ describe('numericSortColumns', () => {
 });
 
 describe('splitUnfinished', () => {
-    it('draws the unjudged rows out of the ones to approve', () => {
-        const { unfinished, approved } = splitUnfinished([
-            row(1),
-            row(2, { automated_check_incomplete: true }),
-        ]);
+    it('draws the unjudged rows out of both sections', () => {
+        const { unfinished, remaining, approved } = splitUnfinished(
+            [row(1), row(2, { automated_check_incomplete: true })],
+            [row(3), row(4, { automated_check_incomplete: true })],
+        );
 
-        expect(ids(unfinished)).toEqual([2]);
-        expect(ids(approved)).toEqual([1]);
+        // The critical one first: it is the one approving still removes.
+        expect(ids(unfinished)).toEqual([2, 4]);
+        expect(ids(remaining)).toEqual([1]);
+        expect(ids(approved)).toEqual([3]);
+    });
+
+    it('counts the unjudged rows that approving still removes', () => {
+        const { removedOnApprove } = splitUnfinished(
+            [row(1), row(2, { automated_check_incomplete: true })],
+            [row(3, { automated_check_incomplete: true })],
+        );
+
+        expect(removedOnApprove).toEqual(1);
     });
 
     it('leaves nothing unfinished when every row was judged', () => {
-        const { unfinished, approved } = splitUnfinished([row(1), row(2)]);
+        const { unfinished, remaining, approved, removedOnApprove } =
+            splitUnfinished([row(1)], [row(2), row(3)]);
 
         expect(unfinished).toEqual([]);
-        expect(ids(approved)).toEqual([1, 2]);
+        expect(ids(remaining)).toEqual([1]);
+        expect(ids(approved)).toEqual([2, 3]);
+        expect(removedOnApprove).toEqual(0);
     });
 });
 
@@ -281,14 +295,18 @@ describe('combineSections', () => {
         ]);
     });
 
-    it('keeps an unjudged row with a critical error under "to remove"', () => {
-        // The error was found before the checks stopped; it decides alone.
+    it('draws an unjudged row out of "to remove" as well', () => {
+        /*
+         * Whatever else is true of the row was said by a pass that never
+         * ended, so that is what the page leads with. What approving does
+         * to it is said on the row itself.
+         */
         const combined = combineSections(
             [row(1, { automated_check_incomplete: true })],
             [],
         );
 
-        expect(combined.map(r => r.section)).toEqual([SECTION_TO_REMOVE]);
+        expect(combined.map(r => r.section)).toEqual([SECTION_UNFINISHED]);
     });
 
     it('does not change the rows it was given', () => {

@@ -213,9 +213,14 @@ Sign in as the moderator, then either:
 on opens with a third section above the other two, **Checks did not
 finish**. These rows may well carry errors - the deterministic rules report
 as they go, and it is the judgment pass that can fail to come back - so
-what is listed on them is real and what is missing is unknown. A row with a
-critical error is not here: it is under *Rows to remove*, where the error
-that was found decides. Sample 4 is the list to open for this.
+what is listed on them is real and what is missing is unknown.
+
+Every unfinished row is here, including the ones carrying a critical error:
+whatever else is true of such a row was said by a pass that never ended, so
+that is what the page leads with. Those rows still come off the list when
+you approve it, and each one says so on itself; *Rows to remove* says how
+many of them there are, because its own count no longer covers them. Sample
+4 is the list to open for this.
 
 **The two sections.** The list opens split. Six rows sit in *Rows to
 remove*, each because of a specific critical error. Four sit in *Rows to

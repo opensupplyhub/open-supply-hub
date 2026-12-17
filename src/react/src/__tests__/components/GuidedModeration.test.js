@@ -43,6 +43,17 @@ const criticalTag = {
     source: 'AUTOMATED',
 };
 
+// Worth telling a contributor about, but not enough to hold a row back.
+const suggestionTag = {
+    id: 2,
+    code: 'name_all_caps',
+    label: 'Name in capitals',
+    is_critical: false,
+    field: 'name',
+    note: '',
+    source: 'AUTOMATED',
+};
+
 const payload = {
     list: { id: 7, name: 'Test List', status: 'PENDING', contributor: 'Acme' },
     columns: ['country', 'name', 'address'],
@@ -186,16 +197,30 @@ describe('GuidedModerationSection component', () => {
         expect(screen.getByText('Edit', { selector: 'th' })).toBeVisible();
     });
 
-    it('says what an unfinished row with errors still means', () => {
+    it('says an unfinished row with a critical error still comes off', () => {
         /*
-         * Such a row sits among the errors, because approving removes the
-         * rows the server holds a critical error for whatever section the
-         * page draws them in. Unexplained it reads as a row filed wrong.
+         * It is drawn out of "to remove" and read above it, so what
+         * approving does to it is said on the row and nowhere else.
          */
         renderSection({
             rows: [
                 {
                     ...row(1, [criticalTag]),
+                    automated_check_incomplete: true,
+                },
+            ],
+        });
+
+        expect(
+            screen.getByText(/still removes this row/),
+        ).toBeInTheDocument();
+    });
+
+    it('says an unfinished row with a lesser error may have more', () => {
+        renderSection({
+            rows: [
+                {
+                    ...row(1, [suggestionTag]),
                     automated_check_incomplete: true,
                 },
             ],
@@ -346,7 +371,9 @@ describe('DashboardGuidedModeration page', () => {
         expect(await screen.findByText('Rows to remove (1)')).toBeInTheDocument();
         expect(screen.getByText('Rows to approve (1)')).toBeInTheDocument();
         expect(
-            screen.getByText(/2 rows from Acme\. 1 to remove, 1 to approve\./),
+            screen.getByText(
+                /2 rows from Acme\. 0 where the checks did not finish, 1 to remove, 1 to approve\./,
+            ),
         ).toBeInTheDocument();
     });
 
@@ -440,10 +467,10 @@ describe('DashboardGuidedModeration page', () => {
         ).toBeLessThan(order.indexOf(screen.getByText(/^Rows to remove/)));
     });
 
-    it('leaves a critical row under "to remove" though it is unfinished', async () => {
+    it('draws a critical row out of "to remove" when it is unfinished', async () => {
         /*
-         * The error was found before the checks stopped and decides on its
-         * own, so moving it would hide a row that must come off the list.
+         * Checks that did not finish take precedence: whatever else is true
+         * of the row was said by a pass that never ended.
          */
         apiRequest.get.mockResolvedValue({
             data: {
@@ -460,10 +487,33 @@ describe('DashboardGuidedModeration page', () => {
         renderPage();
         await screen.findByText('Test List');
 
-        expect(screen.getByText('Rows to remove (1)')).toBeVisible();
+        expect(screen.getByText('Checks did not finish (1)')).toBeVisible();
+        expect(screen.getByText('Rows to remove (0)')).toBeVisible();
+    });
+
+    it('counts the unfinished rows that approving still removes', async () => {
+        /*
+         * "Rows to remove" no longer lists everything that comes off, so a
+         * moderator reading its count must be told what is missing from it.
+         */
+        apiRequest.get.mockResolvedValue({
+            data: {
+                ...payload,
+                to_remove: [
+                    {
+                        ...row(1, [criticalTag]),
+                        automated_check_incomplete: true,
+                    },
+                ],
+                to_approve: [row(2)],
+            },
+        });
+        renderPage();
+        await screen.findByText('Test List');
+
         expect(
-            screen.queryByText(/^Checks did not finish/),
-        ).not.toBeInTheDocument();
+            screen.getByText(/1 row\(s\) under "Checks did not finish"/),
+        ).toBeVisible();
     });
 
     it('says nothing about unfinished checks when every row was judged', async () => {

@@ -33,8 +33,35 @@ import {
     SORT_SECTION,
     columnSortKey,
     fileRowNumber,
+    hasCriticalError,
     sortRows,
 } from './guidedModerationSorting';
+
+/*
+ * What an unfinished row says about itself. The three cases are different
+ * facts, not shades of one: a critical error found before the checks
+ * stopped still decides the row, a non-critical one is real but partial,
+ * and nothing found at all says nothing either way.
+ */
+const incompleteNote = row => {
+    if (hasCriticalError(row)) {
+        return (
+            'Automated checks did not finish, but the critical error ' +
+            'shown was found before they stopped - approving the list ' +
+            'still removes this row.'
+        );
+    }
+    if (row.tags.length > 0) {
+        return (
+            'Automated checks did not finish. What is listed was found ' +
+            'before they stopped; there may be more.'
+        );
+    }
+    return (
+        'Automated checks did not finish for this row, and found nothing ' +
+        'before they stopped.'
+    );
+};
 
 const SECTION_LABELS = Object.freeze({
     [SECTION_UNFINISHED]: 'Checks did not finish',
@@ -158,38 +185,42 @@ const GuidedModerationSection = ({
                                             </TableCell>
                                         ))}
                                         <TableCell>
-                                            {row.tags.map(tag => (
-                                                <Chip
-                                                    key={`${tag.code}-${tag.field}`}
-                                                    label={
-                                                        tag.field
-                                                            ? `${tag.label} (${tag.field})`
-                                                            : tag.label
-                                                    }
-                                                    color={
-                                                        tag.is_critical
-                                                            ? 'secondary'
-                                                            : 'default'
-                                                    }
-                                                    className={
-                                                        tag.is_critical
-                                                            ? classes.criticalChip
-                                                            : classes.suggestionChip
-                                                    }
-                                                />
-                                            ))}
+                                            <div className={classes.tagList}>
+                                                {row.tags.map(tag => (
+                                                    <Chip
+                                                        key={`${tag.code}-${tag.field}`}
+                                                        label={
+                                                            tag.field
+                                                                ? `${tag.label} (${tag.field})`
+                                                                : tag.label
+                                                        }
+                                                        color={
+                                                            tag.is_critical
+                                                                ? 'secondary'
+                                                                : 'default'
+                                                        }
+                                                        className={
+                                                            tag.is_critical
+                                                                ? classes.criticalChip
+                                                                : classes.suggestionChip
+                                                        }
+                                                    />
+                                                ))}
+                                            </div>
                                             {row.automated_check_incomplete && (
                                                 /*
-                                                 * A row can be unfinished
-                                                 * and still sit here among
-                                                 * the errors: the rules
-                                                 * report as they go, and
-                                                 * it is the judgment pass
-                                                 * that may not come back.
-                                                 * Said beside the errors,
-                                                 * or it reads as a row
-                                                 * filed in the wrong
-                                                 * section.
+                                                 * An unfinished row is
+                                                 * drawn out of both
+                                                 * sections, so it is read
+                                                 * away from the ones
+                                                 * saying what happens to
+                                                 * them. A critical error
+                                                 * found before the checks
+                                                 * stopped still takes the
+                                                 * row off on approve, and
+                                                 * that is said on the row
+                                                 * itself rather than left
+                                                 * to the section above it.
                                                  */
                                                 <Typography
                                                     variant="caption"
@@ -197,9 +228,7 @@ const GuidedModerationSection = ({
                                                         classes.incomplete
                                                     }
                                                 >
-                                                    {row.tags.length > 0
-                                                        ? `Automated checks did not finish. What is listed was found before they stopped; there may be more.`
-                                                        : `Automated checks did not finish for this row, and found nothing before they stopped.`}
+                                                    {incompleteNote(row)}
                                                 </Typography>
                                             )}
                                         </TableCell>

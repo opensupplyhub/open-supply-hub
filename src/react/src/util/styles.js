@@ -2151,8 +2151,33 @@ export const makeGuidedModerationSectionStyles = Object.freeze({
     // Prose under the heading, read before the table it describes.
     description: Object.freeze({ marginBottom: '8px', fontSize: '1rem' }),
     empty: Object.freeze({ padding: '16px', fontStyle: 'italic' }),
-    criticalChip: Object.freeze({ marginRight: '4px' }),
-    suggestionChip: Object.freeze({ marginRight: '4px', opacity: 0.65 }),
+    /*
+     * A row can carry several errors, and a Chip is taller than the line it
+     * sits on: laid out as inline boxes they ride over each other when they
+     * wrap, so the cell lays them out as a wrapping flex row instead.
+     */
+    tagList: Object.freeze({
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+    }),
+    /*
+     * Two errors of the same kind sit side by side, so each needs an edge of
+     * its own: the gap alone reads as one long chip. The critical ones are
+     * filled, so theirs is the page's own background rather than a colour
+     * that would fight the fill; the suggestion-only ones are outlined
+     * instead of faded, which took their text down with their background.
+     */
+    criticalChip: Object.freeze({
+        margin: '3px 8px 3px 0',
+        border: `1px solid ${COLOURS.WHITE}`,
+    }),
+    suggestionChip: Object.freeze({
+        margin: '3px 8px 3px 0',
+        backgroundColor: COLOURS.LIGHTEST_GREY,
+        border: `1px solid ${COLOURS.LIGHT_BORDER_GREY}`,
+        color: COLOURS.DARK_GREY,
+    }),
     incomplete: Object.freeze({ fontStyle: 'italic' }),
     /*
      * The whole list goes on one page, so the box scrolls rather than the

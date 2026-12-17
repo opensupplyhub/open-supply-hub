@@ -40,20 +40,24 @@ import {
     keepRowWaiting,
 } from '../../actions/guidedModeration';
 
-/*
- * The last sentence is here because a row can be unfinished and still
- * belong in this section, which reads as a row filed in the wrong place.
- * Moving it would be worse than confusing: approving the list removes the
- * rows the server holds a critical error for, whatever section the page
- * draws them in, so a row shown above as merely unjudged would vanish on
- * approve with nothing on the page having said it would.
- */
 const TO_REMOVE_DESCRIPTION =
     'These rows carry an error serious enough that they should not go on ' +
     'Open Supply Hub until it is fixed. Clearing every such error on a row ' +
-    'moves it down to the rows to approve. A row here whose checks did not ' +
-    'finish is still a row to remove: the error was found before they ' +
-    'stopped, and it is enough on its own.';
+    'moves it down to the rows to approve.';
+
+/*
+ * Approving removes every row the server holds a critical error for,
+ * whatever section this page draws it in - and the unfinished rows are now
+ * drawn above rather than here. So this section no longer lists everything
+ * that comes off, and a moderator reading its count would be counting
+ * short. The missing ones are named here rather than left to be discovered
+ * after the fact.
+ */
+const alsoRemovedNote = count =>
+    count === 0
+        ? ''
+        : ` ${count} row(s) under "Checks did not finish" above also carry ` +
+          'a critical error, so approving removes those too.';
 
 const TO_APPROVE_DESCRIPTION =
     'Nothing on these rows holds them back. Adding a critical error to a ' +
@@ -61,18 +65,19 @@ const TO_APPROVE_DESCRIPTION =
 
 /*
  * First on the page, because it is the only group the automated checks
- * cannot speak for. A row here may well carry errors: the deterministic
- * rules ran and reported what they found, and it is the judgment pass that
- * never came back - so what is listed is real, and what is missing is
- * unknown. A row with a critical error is not here; it is under "to
- * remove", where the error that was found decides.
+ * cannot speak for, and it takes precedence over the other two: whatever
+ * else is true of one of these rows was said by a pass that never ended.
+ * A row here may well carry errors - the deterministic rules ran and
+ * reported what they found, and it is the judgment pass that did not come
+ * back - so what is listed is real, and what is missing is unknown.
  */
 const UNFINISHED_DESCRIPTION =
-    'The automated checks did not finish on these rows. Any errors shown ' +
-    'were found before they stopped, so they are real - but nothing ' +
-    'finished judging these rows, and an empty list here is not a clean ' +
-    'row. Read each one. Approving the list loads them along with the ' +
-    'rows to approve, so tag any that should not go up.';
+    'The automated checks did not finish on these rows, so nothing has ' +
+    'judged them all the way through. Any errors shown were found before ' +
+    'the checks stopped, so they are real - but an empty list here is not ' +
+    'a clean row. Read each one. A row here carrying a critical error is ' +
+    'still removed when you approve the list; the rest are loaded along ' +
+    'with the rows to approve, so tag any that should not go up.';
 
 /*
  * A moderator presses Approve even when nothing is being removed: with lists
@@ -117,8 +122,16 @@ const RELEASING_HELP =
  * While a list is releasing, "to remove" and "to approve" no longer describe
  * what will happen to a row: nothing more is removed, and the clean rows have
  * already gone. The sections still hold the same rows for the same reason -
- * a critical error - so they are described by that instead.
+ * a critical error - so they are described by that instead. The same goes
+ * for an unfinished row carrying one: it is being held, not taken off.
  */
+const RELEASING_UNFINISHED_DESCRIPTION =
+    'The automated checks did not finish on these rows, so nothing has ' +
+    'judged them all the way through. Any errors shown were found before ' +
+    'the checks stopped, so they are real - but an empty list here is not ' +
+    'a clean row. A row here carrying a critical error is being held back ' +
+    'from Open Supply Hub until it is cleared; the rest have gone out.';
+
 const RELEASING_TO_REMOVE_DESCRIPTION =
     'These rows carry a critical error. Any that are still waiting are held ' +
     'back from Open Supply Hub until it is cleared.';
@@ -334,7 +347,12 @@ const DashboardGuidedModeration = ({
      * derived from the critical errors on a row, and whether the checks
      * finished is a different question about the same row.
      */
-    const { unfinished, approved } = splitUnfinished(toApprove);
+    const {
+        unfinished,
+        remaining,
+        approved,
+        removedOnApprove,
+    } = splitUnfinished(toRemove, toApprove);
     /*
      * Looked up every render rather than stored: a tag change replaces
      * these arrays, and the dialog has to show what the server now says is
@@ -349,17 +367,31 @@ const DashboardGuidedModeration = ({
         <div>
             <Typography variant="headline">{list.name}</Typography>
             <Typography variant="body1" className={classes.summary}>
+                {/*
+                 * The page's own three numbers, not the server's two: the
+                 * server counts a row by its critical errors alone, and
+                 * the page draws the unfinished ones out of both of its
+                 * sections. A summary saying "2 to remove" over a section
+                 * headed "Rows to remove (1)" is a summary of a different
+                 * page.
+                 */}
                 {`${counts.total} rows from ${
                     list.contributor || 'an unknown contributor'
-                }. ${counts.to_remove} to remove, ${
-                    counts.to_approve
-                } to approve.`}
+                }. ${unfinished.length} where the checks did not finish, ${
+                    remaining.length
+                } to remove, ${approved.length} to approve.`}
                 {stillReleasing &&
                     ` ${counts.waiting || 0} row(s) are still waiting for
                       their contributor. ${RELEASING_SUMMARY}`}
-                {counts.incomplete_checks > 0 &&
-                    ` ${counts.incomplete_checks} row(s) were not fully
-                      checked.`}
+                {/*
+                 * A releasing list sends only its held rows, so the rows
+                 * on the page are not the whole list and the whole-list
+                 * figure is worth saying on its own.
+                 */}
+                {counts.shown < counts.total &&
+                    counts.incomplete_checks > 0 &&
+                    ` ${counts.incomplete_checks} row(s) in the whole list
+                      were not fully checked.`}
             </Typography>
 
             <Paper className={classes.decision}>
@@ -511,7 +543,11 @@ const DashboardGuidedModeration = ({
                     {unfinished.length > 0 && (
                         <GuidedModerationSection
                             title="Checks did not finish"
-                            description={UNFINISHED_DESCRIPTION}
+                            description={
+                                stillReleasing
+                                    ? RELEASING_UNFINISHED_DESCRIPTION
+                                    : UNFINISHED_DESCRIPTION
+                            }
                             rows={unfinished}
                             columns={columns}
                             selectableRowIds={selectableRowIds}
@@ -531,9 +567,10 @@ const DashboardGuidedModeration = ({
                         description={
                             stillReleasing
                                 ? RELEASING_TO_REMOVE_DESCRIPTION
-                                : TO_REMOVE_DESCRIPTION
+                                : TO_REMOVE_DESCRIPTION +
+                                  alsoRemovedNote(removedOnApprove)
                         }
-                        rows={toRemove}
+                        rows={remaining}
                         columns={columns}
                         selectableRowIds={selectableRowIds}
                         onEditRow={setEditingRowId}
