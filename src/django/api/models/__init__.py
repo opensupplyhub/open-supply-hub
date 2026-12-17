@@ -82,6 +82,7 @@ from .extended_field import (
   ExtendedField,
   HistoricalExtendedField
 )
+from .list_error_tag import ListErrorTag
 from .nonstandard_field import NonstandardField
 from .partner_field import PartnerField
 from .isic_crosswalk_entry import IsicCrosswalkEntry
