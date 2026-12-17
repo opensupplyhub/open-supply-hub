@@ -334,6 +334,27 @@ internal_apis = [
         views.ingest_list_handoff,
         name='facility-list-list-automation-handoff',
     ),
+    path(
+        'api/facility-lists/<int:pk>/guided-moderation/review-requests/',
+        views.row_review_queue,
+        name='facility-list-row-review-queue',
+    ),
+    path(
+        'api/facility-lists/<int:pk>/guided-moderation/review-requests/'
+        'keep/',
+        views.keep_row_waiting,
+        name='facility-list-keep-row-waiting',
+    ),
+    path(
+        'api/facility-lists/<int:pk>/held-rows/',
+        views.held_rows,
+        name='facility-list-held-rows',
+    ),
+    path(
+        'api/facility-lists/<int:pk>/held-rows/request-review/',
+        views.request_row_review,
+        name='facility-list-request-row-review',
+    ),
     path('api/geocoder/', views.get_geocoding, name='get_geocoding'),
 ] + static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)
 
