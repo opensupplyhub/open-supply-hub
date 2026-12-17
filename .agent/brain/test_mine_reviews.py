@@ -163,10 +163,30 @@ class ScoreFinding(unittest.TestCase):
         self.assertEqual(tier, "weak")
 
     def test_tiers_follow_the_thresholds(self):
-        self.assertEqual(self.score("x")[2], "weak")
-        self.assertEqual(
-            miner.score_finding("x", [], "MEMBER")[2], "weak"
-        )
+        # Assert each boundary, so moving a threshold breaks this. Checking
+        # one arbitrary score passes no matter what the thresholds become.
+        self.assertEqual(miner.tier_for(miner.STRONG + 1), "strong")
+        self.assertEqual(miner.tier_for(miner.STRONG), "strong")
+        self.assertEqual(miner.tier_for(miner.STRONG - 1), "useful")
+        self.assertEqual(miner.tier_for(miner.USEFUL), "useful")
+        self.assertEqual(miner.tier_for(miner.USEFUL - 1), "weak")
+        self.assertEqual(miner.tier_for(0), "weak")
+
+    def test_thresholds_are_ordered(self):
+        self.assertGreater(miner.STRONG, miner.USEFUL)
+
+
+class IsoDay(unittest.TestCase):
+    def test_accepts_a_real_date(self):
+        self.assertEqual(miner.iso_day("2026-11-09"), "2026-11-09")
+
+    def test_rejects_a_nonsense_date(self):
+        # Windows are compared as strings, so an unvalidated bad date matches
+        # nothing and the run reports zero findings, which reads exactly like
+        # a quiet month. It has to fail instead.
+        for bad in ("banana1234", "2026-13-01", "2026-11-9", "11-09-2026"):
+            with self.assertRaises(miner.argparse.ArgumentTypeError):
+                miner.iso_day(bad)
 
 
 class LabelThread(unittest.TestCase):

@@ -161,13 +161,16 @@ def score_finding(text, replies, association):
         signals.append("hedged")
 
     score = max(score, 0)
+    return score, signals, tier_for(score)
+
+
+def tier_for(score):
+    """Band a score. Separate from scoring so the thresholds are testable."""
     if score >= STRONG:
-        tier = "strong"
-    elif score >= USEFUL:
-        tier = "useful"
-    else:
-        tier = "weak"
-    return score, signals, tier
+        return "strong"
+    if score >= USEFUL:
+        return "useful"
+    return "weak"
 
 
 def is_finding(text):
@@ -183,21 +186,38 @@ def is_finding(text):
     )
 
 
-def gh_api(path, paginate=False):
+def iso_day(value):
+    """Accept only YYYY-MM-DD, and say so loudly otherwise.
+
+    Windows are compared as strings against the API's ISO timestamps, so a
+    malformed date does not raise: it simply matches nothing, and the run
+    reports zero findings exactly as a genuinely quiet month would. Rejecting
+    it here keeps "the window was wrong" from looking like "there was nothing
+    to learn".
+    """
+    try:
+        parsed = datetime.strptime(value, "%Y-%m-%d")
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"expected a date as YYYY-MM-DD, got {value!r}"
+        )
+    # strptime accepts an unpadded day, but "2026-11-9" sorts after
+    # "2026-11-09T..." and would quietly cut the window short, so insist on
+    # the padded form it round-trips to.
+    if parsed.strftime("%Y-%m-%d") != value:
+        raise argparse.ArgumentTypeError(
+            f"expected a zero-padded date as YYYY-MM-DD, got {value!r}"
+        )
+    return value
+
+
+def gh_api(path):
     """Call the GitHub REST API through the gh CLI and return parsed JSON."""
-    cmd = ["gh", "api", "-H", "Accept: application/vnd.github+json"]
-    if paginate:
-        cmd.append("--paginate")
-        cmd.append("--slurp")
-    cmd.append(path)
+    cmd = ["gh", "api", "-H", "Accept: application/vnd.github+json", path]
     result = subprocess.run(cmd, capture_output=True, text=True)
     if result.returncode != 0:
         raise RuntimeError(f"gh api {path} failed: {result.stderr.strip()}")
-    payload = json.loads(result.stdout or "[]")
-    # --slurp wraps each page in a list, so flatten one level.
-    if paginate and payload and isinstance(payload[0], list):
-        return [item for page in payload for item in page]
-    return payload
+    return json.loads(result.stdout or "[]")
 
 
 def pr_number(comment):
@@ -333,11 +353,13 @@ def main():
     parser.add_argument("--repo", default="opensupplyhub/open-supply-hub")
     parser.add_argument(
         "--since",
-        help="ISO date. Defaults to the ledger watermark, or 90 days back.",
+        type=iso_day,
+        help="YYYY-MM-DD. Defaults to the ledger watermark, or 90 days back.",
     )
     parser.add_argument(
         "--until",
-        help="ISO date. Stop at this date, for backfilling in chunks.",
+        type=iso_day,
+        help="YYYY-MM-DD. Stop at this date, for backfilling in chunks.",
     )
     parser.add_argument(
         "--max-findings",
