@@ -15,7 +15,6 @@ otherwise put back the tags they had deleted and leave the override log
 describing decisions that no longer hold.
 '''
 
-from django.db import transaction
 from oar.settings import DEBUG
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
@@ -30,8 +29,7 @@ from api.list_automation.auto_approval import (
     is_enabled,
 )
 from api.list_automation.list_state import still_releasing
-from api.list_automation.locking import lock_list
-from api.list_automation.pending import pending_queryset, reconcile
+from api.list_automation.pending import release_fixed_rows
 from api.models import FacilityList, Source
 from api.permissions import IsSuperuser
 from api.list_automation.feature import require_enabled
@@ -182,7 +180,9 @@ def _auto_approve(facility_list, source, checked_rows):
         # ingest has rewritten the tags; reconciling turns a row that no
         # longer carries a critical error back into one geocoding will
         # pick up.
-        released = _release_fixed_rows(facility_list, source)
+        released = release_fixed_rows(
+            facility_list, source, submit=None if DEBUG else submit_jobs
+        )
         return {
             'ran': False,
             'reason': 'This list was already approved.',
@@ -205,29 +205,3 @@ def _auto_approve(facility_list, source, checked_rows):
         'pending_rows': result.pending_rows,
         'rows_released': 0,
     }
-
-
-@transaction.atomic
-def _release_fixed_rows(facility_list, source):
-    '''
-    Let go of pending rows the contributor has fixed.
-
-    The released rows go back to `PARSED`, which is what geocoding picks
-    rows up by, and the list is handed to the worker on commit so it is not
-    started while they are still uncommitted.
-
-    Only the pending rows are reconciled, never the whole list. The rows
-    that are not pending are already out with the geocode and match worker,
-    which writes each row back after it runs; holding one here would be a
-    write that worker then overwrites from its own copy, and the row would
-    go out anyway having looked held in between. A row that has gone out and
-    should not have is a moderator's to deal with, not something to take
-    back from under a running job.
-    '''
-    lock_list(source)
-    report = reconcile(pending_queryset(source))
-
-    if report.released and not DEBUG:
-        transaction.on_commit(lambda: submit_jobs(facility_list))
-
-    return len(report.released)

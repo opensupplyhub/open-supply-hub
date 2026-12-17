@@ -144,17 +144,26 @@ def _check_list_id(source, list_id):
     )
 
 
-def _resolve_items(source, rows):
+def _resolve_items(source, rows, scope=None):
     '''Map every payload row to a list item, or refuse.
 
     Both directions are checked. A payload row with no item means the two are
-    out of step; an item with no payload row means the run did not cover the
-    whole list. Either way the tags would describe a different list.
+    out of step; an item with no payload row means the run did not cover what
+    it was supposed to. Either way the tags would describe a different list.
+
+    `scope` is the set of `row_index` a partial run was asked to cover - a
+    recheck of the rows that had no verdict. With one, both checks are made
+    against that set instead of the whole list: a payload row outside it is
+    refused as firmly as one belonging to another list, because the rows
+    outside the scope keep tags this run never looked at and writing to them
+    would replace a verdict with nothing.
     '''
+    rows_on_list = FacilityListItem.objects.filter(source=source)
+    if scope is not None:
+        rows_on_list = rows_on_list.filter(row_index__in=scope)
     items = {
         item.row_index: item
-        for item in FacilityListItem.objects
-        .filter(source=source).only('id', 'row_index')
+        for item in rows_on_list.only('id', 'row_index')
     }
 
     resolved, missing, seen_rows = {}, [], set()
@@ -181,19 +190,23 @@ def _resolve_items(source, rows):
     # Not `_require`: these messages read the collection, and that helper
     # builds its message whether or not the condition holds.
     if missing:
+        where = 'this run was asked for' if scope is not None else 'this list'
         raise IngestError(
             f'{len(missing)} payload row(s) have no matching list item '
             f'(first: row {missing[0]}, which would be row_index '
             f'{row_index_for(missing[0])}); the payload does not belong to '
-            f'this list, or the two disagree about row numbering'
+            f'{where}, or the two disagree about row numbering'
         )
 
     uncovered = set(items) - {item.row_index for item in resolved.values()}
     if uncovered:
+        what = (
+            'the rows it was asked for' if scope is not None
+            else 'the whole list'
+        )
         raise IngestError(
             f'{len(uncovered)} list item(s) are not in the payload (first '
-            f'row_index: {min(uncovered)}); the run did not cover the whole '
-            f'list'
+            f'row_index: {min(uncovered)}); the run did not cover {what}'
         )
     return resolved
 
@@ -252,7 +265,7 @@ def _existing_moderator_keys(source):
     }
 
 
-def _clear_owned_tags(source):
+def _clear_owned_tags(source, item_ids=None):
     '''
     Remove the tags this ingest owns, so a re-run after the contributor fixed
     a row does not leave the old tag behind.
@@ -262,12 +275,21 @@ def _clear_owned_tags(source):
     promises tags already applied keep resolving, so clearing them here would
     silently un-flag every row carrying a code that was retired after the
     first ingest.
+
+    `item_ids` narrows it to the rows a partial run covered. Without that
+    narrowing a recheck of three rows would clear the automated tags of every
+    other row on the list and write back only its own three, which would
+    silently un-flag the rest - the single worst thing this file could do,
+    since it looks exactly like a clean list.
     '''
-    removed, _ = FacilityListItemErrorTag.objects.filter(
+    owned = FacilityListItemErrorTag.objects.filter(
         facility_list_item__source=source,
         source=FacilityListItemErrorTag.Source.AUTOMATED,
         error_tag__is_active=True,
-    ).delete()
+    )
+    if item_ids is not None:
+        owned = owned.filter(facility_list_item_id__in=item_ids)
+    removed, _ = owned.delete()
     return removed
 
 
@@ -371,8 +393,16 @@ def _tag_rows(rows, resolved, catalog, moderator_keys, deleted_keys, report):
 
 
 @transaction.atomic
-def ingest_handoff(source, payload) -> IngestReport:
-    '''Apply `payload` to the list items of `source`. All or nothing.'''
+def ingest_handoff(source, payload, scope=None) -> IngestReport:
+    '''
+    Apply `payload` to the list items of `source`. All or nothing.
+
+    `scope` is a set of `row_index` when this is a partial run - a recheck of
+    the rows that came back without a verdict. The payload must then cover
+    exactly those rows, and nothing outside them is read or written: their
+    tags, their `automated_check_incomplete`, and no other row's. A full
+    hand-off passes no scope and covers the whole list, as before.
+    '''
     # A list that has been decided and has no rows still waiting is finished
     # with, whether or not a moderator overrode anything: agreeing with every
     # automated tag and pressing Approve writes no override at all, so the
@@ -386,7 +416,7 @@ def ingest_handoff(source, payload) -> IngestReport:
     reason = closed_reason(lock_list(source), source)
     _require(reason is None, reason or '')
     rows = _validate_payload(source, payload)
-    resolved = _resolve_items(source, rows)
+    resolved = _resolve_items(source, rows, scope)
 
     report = IngestReport(rows=len(rows))
     moderator_keys = _existing_moderator_keys(source)
@@ -395,15 +425,22 @@ def ingest_handoff(source, payload) -> IngestReport:
         rows, resolved, _catalog(), moderator_keys, deleted_keys, report
     )
 
-    report.tags_removed = _clear_owned_tags(source)
+    # The rows this run is answerable for. `None` outside a partial run, so
+    # the clear and the flag reset cover the list, which is what a full
+    # hand-off means.
+    covered = (
+        None if scope is None else [item.pk for item in resolved.values()]
+    )
+    report.tags_removed = _clear_owned_tags(source, covered)
     FacilityListItemErrorTag.objects.bulk_create(
         to_create, batch_size=BATCH_SIZE
     )
     report.tags_created = len(to_create)
 
-    FacilityListItem.objects.filter(source=source).update(
-        automated_check_incomplete=False
-    )
+    cleared = FacilityListItem.objects.filter(source=source)
+    if covered is not None:
+        cleared = cleared.filter(pk__in=covered)
+    cleared.update(automated_check_incomplete=False)
     if incomplete:
         FacilityListItem.objects.filter(pk__in=incomplete).update(
             automated_check_incomplete=True

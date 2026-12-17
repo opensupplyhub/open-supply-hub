@@ -30,11 +30,13 @@ Rows this module will not touch:
 
 from dataclasses import dataclass
 
+from django.db import transaction
 from django.utils import timezone
 
 from api.constants import ProcessingAction
 from api.models import FacilityListItem
 
+from .locking import lock_list
 from .review_requests import close_for
 
 # Where a row can go into pending from. A row further down the pipeline has
@@ -158,3 +160,37 @@ def pending_queryset(source):
     return FacilityListItem.objects.filter(
         source=source, status=FacilityListItem.ITEM_PENDING
     ).order_by('row_index')
+
+
+@transaction.atomic
+def release_fixed_rows(facility_list, source, submit=None):
+    '''
+    Let go of pending rows whose critical errors have been resolved.
+
+    Every door that rewrites the tags of an approved list has to call this,
+    or a row the checks have just cleared keeps its hold with nothing left
+    to lift it. Two doors do: the hand-off, when a re-run arrives for a list
+    already approved, and a recheck of the rows nothing finished judging.
+
+    The released rows go back to `PARSED`, which is what geocoding picks
+    rows up by, and `submit` is called with the list on commit - not before,
+    so the worker is not started while the released rows are uncommitted.
+    Callers pass `None` where there is no worker to hand them to.
+
+    Only the pending rows are reconciled, never the whole list. The rows
+    that are not pending are already out with the geocode and match worker,
+    which writes each row back after it runs; holding one here would be a
+    write that worker then overwrites from its own copy, and the row would
+    go out anyway having looked held in between. A row that has gone out and
+    should not have is a moderator's to deal with, not something to take
+    back from under a running job.
+
+    Returns how many rows were released.
+    '''
+    lock_list(source)
+    report = reconcile(pending_queryset(source))
+
+    if report.released and submit is not None:
+        transaction.on_commit(lambda: submit(facility_list))
+
+    return len(report.released)

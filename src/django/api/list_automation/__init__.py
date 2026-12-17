@@ -18,4 +18,13 @@ from .pending import (
     PendingReport,
     pending_queryset,
     reconcile,
+    release_fixed_rows,
+)
+from .recheck import (
+    RecheckError,
+    apply_recheck,
+    latest_recheck,
+    open_recheck,
+    request_recheck,
+    rows_without_a_verdict,
 )
