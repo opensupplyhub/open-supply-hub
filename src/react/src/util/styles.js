@@ -2016,6 +2016,11 @@ export const makeAutomationReportCodeTableStyles = Object.freeze({
 
 export const makeRowReviewQueueStyles = Object.freeze({
     section: Object.freeze({ marginBottom: '32px' }),
+    // The same sizes as the tables below it, which it shares a page with.
+    table: Object.freeze({
+        '& td': Object.freeze({ fontSize: '0.9375rem' }),
+        '& th': Object.freeze({ fontSize: '0.875rem' }),
+    }),
     heading: Object.freeze({ marginBottom: '8px' }),
     empty: Object.freeze({ padding: '16px', fontStyle: 'italic' }),
     message: Object.freeze({
@@ -2078,7 +2083,13 @@ export const makeDashboardGuidedModerationStyles = Object.freeze({
 });
 
 export const makeEditRowTagsDialogStyles = Object.freeze({
-    values: Object.freeze({ marginBottom: '16px' }),
+    values: Object.freeze({
+        marginBottom: '16px',
+        // On the children, not the box: Typography sets its own size, so a
+        // size on the parent alone changes nothing. The submitted values
+        // are what the decision is made on.
+        '& p': Object.freeze({ fontSize: '0.9375rem' }),
+    }),
     label: Object.freeze({ color: COLOURS.MEDIUM_GREY }),
     heading: Object.freeze({ marginTop: '8px' }),
     empty: Object.freeze({ fontStyle: 'italic' }),
@@ -2138,6 +2149,14 @@ export const makeGuidedModerationSectionStyles = Object.freeze({
     table: Object.freeze({
         borderCollapse: 'separate',
         borderSpacing: 0,
+        /*
+         * MUI v3 sets body cells to 0.8125rem and header cells to 0.75rem,
+         * sizes meant for a table skimmed for one value. Every cell of
+         * these is read: a moderator judges a row by the name and address
+         * in it, so they are set to the size the rest of the page uses.
+         */
+        '& td': Object.freeze({ fontSize: '0.9375rem' }),
+        '& th': Object.freeze({ fontSize: '0.875rem' }),
     }),
     /*
      * Sticky goes on each header cell, not on the row: a row's background

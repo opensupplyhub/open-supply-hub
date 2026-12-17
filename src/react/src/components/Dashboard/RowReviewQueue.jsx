@@ -110,7 +110,7 @@ const RowReviewQueue = ({
                         })()}
                     </Typography>
                 ) : (
-                    <Table>
+                    <Table className={classes.table}>
                         <TableHead>
                             <TableRow>
                                 <TableCell>Row</TableCell>
