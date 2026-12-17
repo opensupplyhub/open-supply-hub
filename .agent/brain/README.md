@@ -137,5 +137,37 @@ stops runs overlapping or leaving a gap.
 
 ## Requirements
 
-The stage 2 step needs an `ANTHROPIC_API_KEY` repository secret. Without it,
-stage 1 still runs and uploads the evidence pack as a build artifact.
+Stage 2 calls Claude through **Bedrock**, so its spend lands on the AWS bill
+beside the SLC submission quality check, under the same invocation alarm and
+cost budget, rather than through a separate vendor account. No long-lived API
+key is involved.
+
+`claude-code-action` accepts only OIDC for Bedrock, not the static
+`AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` the deploy workflows carry, so
+the workflow mints a short-lived OIDC token and assumes a dedicated role.
+
+Three things have to exist before the first run, none of which this branch
+applies on its own:
+
+1. **The OIDC provider and role.** `deployment/terraform/github_oidc.tf`
+   defines both, gated on `manage_github_oidc_provider`. The provider is
+   account-wide, so set that true in exactly one environment per AWS account,
+   the same ownership pattern as `manage_bedrock_cost_budget`. Trust is pinned
+   to this repository's default branch rather than a repository-wide wildcard.
+2. **The `AWS_BEDROCK_ROLE_TO_ASSUME` secret**, holding the ARN of the role
+   that Terraform creates.
+3. **Budget headroom.** The account-level Bedrock budget defaults to $25 a
+   month and today covers the submission quality check alone. This job adds
+   roughly $2 to $5, so raise the limit or the 80% alert will start firing on
+   the combined total.
+
+The model is pinned to the `eu.anthropic.claude-opus-5` inference profile in
+eu-west-1, granted in `github_oidc.tf` and named in the workflow. **Keep those
+two in sync**: an ungranted model is denied, and the same mismatch already
+fails invisibly for the submission quality check.
+
+One thing to confirm on the first real run rather than assume: Bedrock supports
+explicit `cache_control` breakpoints but not automatic prompt caching, and the
+cost estimate above assumes caching engages. If it does not, a run costs closer
+to $12 than $3, which is most of the budget. Check
+`cache_read_input_tokens` on the first run before trusting the monthly figure.
