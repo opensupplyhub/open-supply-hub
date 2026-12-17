@@ -20,10 +20,18 @@ class Migration(migrations.Migration):
     """
 
     dependencies = [
-        ('api', '0247_add_list_row_review_request'),
+        ('api', '0300_add_list_row_review_request'),
     ]
 
     operations = [
+        # Every schema change in this file runs under the same 5 s
+        # `lock_timeout` the repository requires, so a migration that cannot
+        # take its lock quickly fails instead of queueing behind a long read
+        # and blocking every writer behind it in turn.
+        migrations.RunSQL(
+            sql="SET LOCAL lock_timeout = '5s';",
+            reverse_sql=migrations.RunSQL.noop,
+        ),
         migrations.AddField(
             model_name="listrowreviewrequest",
             name="disputed_codes",

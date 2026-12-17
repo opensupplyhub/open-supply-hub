@@ -16,10 +16,18 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('api', '0244_add_list_feedback_email'),
+        ('api', '0297_add_list_feedback_email'),
     ]
 
     operations = [
+        # Every schema change in this file runs under the same 5 s
+        # `lock_timeout` the repository requires, so a migration that cannot
+        # take its lock quickly fails instead of queueing behind a long read
+        # and blocking every writer behind it in turn.
+        migrations.RunSQL(
+            sql="SET LOCAL lock_timeout = '5s';",
+            reverse_sql=migrations.RunSQL.noop,
+        ),
         migrations.AlterField(
             model_name='facilitylistitem',
             name='status',

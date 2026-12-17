@@ -27,7 +27,7 @@ def delete_switch(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('api', '0245_add_item_pending_status'),
+        ('api', '0298_add_item_pending_status'),
         ('waffle', '0001_initial'),
     ]
 
