@@ -100,7 +100,7 @@ Reviewers add `Ready to MERGE` once a PR is approved. Never add or remove it you
 
 - When the user says a PR is finished or asks for a review, and it has neither `Ready for Review` nor `Ready to MERGE`, remind them to add `Ready for Review`.
 - When a PR with `Ready to MERGE` goes back to `In Development` or `ICE BOX` (for example, to push more changes), tell the user to ask the reviewer to remove `Ready to MERGE`, so new commits don't look approved.
-- If a PR has none of these four labels, tell the user and ask which one to add.
+- If a PR has none of these four labels, tell the user and ask which of `In Development`, `Ready for Review` or `ICE BOX` to add. Never offer `Ready to MERGE`.
 
 IMPORTANT: When the user asks to add, update, or write a release notes entry, always use the [release-notes](.agent/skills/release-notes/SKILL.md) skill.
 
