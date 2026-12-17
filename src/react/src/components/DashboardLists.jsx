@@ -95,6 +95,23 @@ const selectStyles = {
     }),
 };
 
+/*
+ * Whether the contributor list is still worth asking for.
+ *
+ * `!error` is load-bearing, not caution. A failed fetch leaves `data`
+ * empty and flips `fetching` back to false, and `fetching` is one of the
+ * dependencies of the effect that calls this - so without the error check
+ * the effect re-runs on the failure, finds the same empty data, and
+ * fetches again. Forever, as fast as the request round trips, re-rendering
+ * the page every cycle. That was the flicker, and it only appeared when
+ * the API was failing, which is why it came and went.
+ *
+ * One attempt is right here anyway: the contributor list does not change
+ * while the page is open, and a failure is on screen for the moderator.
+ */
+export const shouldFetchContributors = contributors =>
+    !contributors.data.length && !contributors.fetching && !contributors.error;
+
 function DashboardLists({
     dashboardLists: {
         contributor,
@@ -122,8 +139,20 @@ function DashboardLists({
     );
 
     useEffect(() => {
-        // If contributors have not been initialized, fetch them
-        if (!contributors.data.length && !contributors.fetching) {
+        /*
+         * If contributors have not been initialized, fetch them.
+         *
+         * `!contributors.error` is load-bearing, not caution. A failed
+         * fetch leaves `data` empty and flips `fetching` back to false,
+         * and `fetching` is one of this effect's dependencies - so
+         * without it the effect re-runs on the failure, finds the same
+         * empty data, and fetches again, forever. The page renders on
+         * every cycle, which is what the flicker was. One attempt is
+         * right here anyway: the contributor list does not change while
+         * the page is open, and the error is on screen for the moderator
+         * to act on.
+         */
+        if (shouldFetchContributors(contributors)) {
             fetchContributors();
         }
 
@@ -140,11 +169,16 @@ function DashboardLists({
                 contributors.data.find(c => c.value === contributorID),
             );
         }
+        /*
+         * The whole `contributors` slice, not three of its fields: it holds
+         * exactly `data`, `fetching` and `error`, and the reducer replaces
+         * the object whenever any of them changes, so this is the same
+         * trigger set spelled in one term the linter can also see through.
+         */
     }, [
         contributor,
         contributorID,
-        contributors.data,
-        contributors.fetching,
+        contributors,
         fetchContributors,
         setContributor,
     ]);
