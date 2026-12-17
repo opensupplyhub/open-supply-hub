@@ -125,6 +125,61 @@ payload a finished list-cleaning run would produce and puts it through the
 real ingest, so what you are looking at is the path that would ship rather
 than a shortcut around it.
 
+### Five lists to work through
+
+One list shows the page works; a queue of them is what a moderator meets,
+and the shapes that matter are not all in one list.
+
+```bash
+./scripts/manage seed_sample_lists
+```
+
+That creates five submitted lists, already checked and waiting, and prints a
+link to each:
+
+| List | What it is for |
+| --- | --- |
+| Sample 1 - nothing to remove | Approve still has to be clicked when the to-remove section is empty |
+| Sample 2 - one of every problem | Every tag the stand-in rules can find, one per row |
+| Sample 3 - a realistic mix | Mostly fine, a few rows to decide on - the ordinary case |
+| Sample 4 - the checks did not finish | Three unjudged rows, so this one cannot be approved automatically |
+| Sample 5 - long enough to scroll | 45 rows with the problems spread through them, for sorting and the scrolling box |
+
+They belong to the contributor `seed_guided_moderation_demo` creates, so run
+that first; `--contributor-email` points them at another account. `--prefix`
+puts a word in front of every name, which is how you tell one run from
+another on a database you have seeded before.
+
+### Moderating a list of your own
+
+One fixed list is a demonstration, not a trial. To moderate a list you
+uploaded yourself, or one already in your local database, run the stand-in
+checks over it:
+
+```bash
+./scripts/manage check_list_locally <list id>
+```
+
+It reads the list's own rows, applies a set of deterministic rules, and puts
+the result through the same ingest. Afterwards the list opens in guided
+moderation like any other. Find the id under **Dashboard → View Contributor
+Lists**, or in the URL of the list's own page.
+
+Useful flags: `--incomplete-rows N` marks the first N rows as rows the checks
+did not finish, which is what stops a list being approved automatically; and
+`--write <path>` writes the hand-off to a file instead of applying it, so you
+can edit the verdicts by hand and feed the result to `ingest_list_handoff`.
+Running it again replaces its own tags and leaves a moderator's alone.
+
+**These rules are a stand-in, not the pipeline.** They catch what is obvious
+from the text - a PO box, a missing name or address, a blank row, a phone
+number or email in a published column, a name in a non-Roman script, several
+addresses in one cell, a name repeated across rows - and nothing that needs a
+model. A row they leave clean is only clean of those. The command refuses to
+run unless `DJANGO_ENV` is `Local`, because on a real database these verdicts
+would be indistinguishable from the pipeline's and a contributor would be
+asked to fix things no check found.
+
 ## 4. Open the page
 
 Sign in as the moderator, then either:
