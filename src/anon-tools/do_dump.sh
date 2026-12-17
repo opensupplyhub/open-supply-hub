@@ -11,8 +11,12 @@ echo "[info] Selected ENVIRONMENT: $ENV_TAG"
 # workflow opens on the runner before starting this container (run with
 # --network host), so localhost:5433 is already forwarded to
 # database.service.osh.internal:5432 through the bastion.
+# DATABASE_* come from `docker run -e` at runtime, never from the image
+# (OSDEV-3767). The password is only needed in ~/.pgpass, so drop it from the
+# environment the rest of the script and its child processes see.
 echo "localhost:5433:$DATABASE_NAME:$DATABASE_USERNAME:$DATABASE_PASSWORD" > ~/.pgpass
 chmod 600 ~/.pgpass
+unset DATABASE_PASSWORD
 
 # Session Manager closes sessions that carry no data for longer than the
 # account's idle timeout (20 minutes by default). Long pg_dump phases can be
@@ -83,7 +87,18 @@ if [ -z "$ENTRYPOINT_BIN" ]; then
   fi
 fi
 
-"$ENTRYPOINT_BIN" -c 'shared_buffers=2048MB' -c 'max_connections=10' &
+# The postgres image refuses to initialise without POSTGRES_PASSWORD, which
+# used to be a fixed value baked into the image (OSDEV-3767). Generate a fresh
+# one per run instead: the scripts below connect over localhost, which the
+# image's pg_hba.conf trusts, so nothing needs to know it. The container runs
+# with --network host, so also listen on localhost only: the restored dump is
+# not yet anonymized and must not be reachable from the runner's network.
+if [ -z "${POSTGRES_PASSWORD:-}" ]; then
+  POSTGRES_PASSWORD="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+fi
+export POSTGRES_PASSWORD
+
+"$ENTRYPOINT_BIN" -c 'listen_addresses=localhost' -c 'shared_buffers=2048MB' -c 'max_connections=10' &
 
 # Wait for local Postgres on 5432 to be ready.
 max_tries=30
@@ -178,9 +193,8 @@ ls -la /dumps || true
 
 echo "[info] Uploading anonymized dump to S3"
 S3_KEY="s3://oshub-dumps-anonymized/${DUMP_BASE}_anon.dump"
-AWS_ACCESS_KEY_ID=$AWS_ACCESS_KEY_ID_TEST \
-AWS_SECRET_ACCESS_KEY=$AWS_SECRET_ACCESS_KEY_TEST \
-AWS_DEFAULT_REGION=$AWS_DEFAULT_REGION_TEST \
-  aws s3 cp --only-show-errors "$ANON_DUMP_PATH" "$S3_KEY"
+# Uses the standard AWS_* variables passed with `docker run -e`: the Test
+# account credentials that own the bucket, and nothing for Production.
+aws s3 cp --only-show-errors "$ANON_DUMP_PATH" "$S3_KEY"
 
 echo "[info] Uploaded: $S3_KEY"

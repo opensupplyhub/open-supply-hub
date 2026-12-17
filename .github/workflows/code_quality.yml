@@ -777,6 +777,93 @@ jobs:
         run: |
           docker run --rm -v "${PWD}:/repo" zricethezav/gitleaks:v8.30.1 \
               detect --source /repo --no-git --redact --config /repo/.gitleaks.toml
+      - name: Check Dockerfiles for secret-like ARG and ENV
+        # Build arguments and ENV values are stored in the image and shown by
+        # `docker history`, so credentials must be passed at runtime instead
+        # (`docker run -e`, ECS secrets). Fails on any ARG or ENV variable
+        # whose name looks like a secret (OSDEV-3767). Each declaration is
+        # parsed whole, so every variable is checked: several on one line,
+        # on continuation lines, and in `ARG a b` lists.
+        run: |
+          python3 - <<'PY'
+          import re
+          import shlex
+          import subprocess
+          import sys
+
+          SECRET_NAME = re.compile(r'SECRET|PASSWORD|PASSWD|TOKEN|KEY', re.IGNORECASE)
+          INSTRUCTION = re.compile(r'^\s*(ARG|ENV)\s+(.*)$', re.IGNORECASE | re.DOTALL)
+          ESCAPE_DIRECTIVE = re.compile(r'^#\s*escape\s*=\s*(\S)\s*$', re.IGNORECASE)
+
+
+          def instructions(text):
+              """Yield (line number, logical line) for each instruction, with
+              continuation lines joined and comment lines inside them dropped,
+              the way the Dockerfile parser reads them."""
+              lines = text.splitlines()
+              escape = '\\'
+              for line in lines:
+                  directive = ESCAPE_DIRECTIVE.match(line)
+                  if directive:
+                      escape = directive.group(1)
+                  elif not line.startswith('#'):
+                      break
+              parts, start = [], None
+              for number, line in enumerate(lines, 1):
+                  stripped = line.strip()
+                  if not stripped or stripped.startswith('#'):
+                      continue
+                  if start is None:
+                      start = number
+                  if line.rstrip().endswith(escape):
+                      parts.append(line.rstrip()[:-1])
+                      continue
+                  parts.append(line)
+                  yield start, ' '.join(parts)
+                  parts, start = [], None
+              if parts:
+                  yield start, ' '.join(parts)
+
+
+          def declared_names(keyword, arguments):
+              try:
+                  tokens = shlex.split(arguments, comments=False, posix=True)
+              except ValueError:
+                  tokens = arguments.split()
+              if not tokens:
+                  return []
+              if keyword == 'ENV' and '=' not in tokens[0]:
+                  # Legacy form `ENV NAME value with spaces`: one variable.
+                  return [tokens[0]]
+              return [token.split('=', 1)[0] for token in tokens]
+
+
+          def main():
+              files = subprocess.run(
+                  ['git', 'ls-files', '-z', '--', '*Dockerfile*'],
+                  check=True, capture_output=True, text=True,
+              ).stdout.split('\0')
+              found = 0
+              for path in filter(None, files):
+                  with open(path, encoding='utf-8') as dockerfile:
+                      text = dockerfile.read()
+                  for number, instruction in instructions(text):
+                      match = INSTRUCTION.match(instruction)
+                      if not match:
+                          continue
+                      keyword = match.group(1).upper()
+                      for name in declared_names(keyword, match.group(2)):
+                          if SECRET_NAME.search(name):
+                              found += 1
+                              print(f'::error file={path},line={number}::'
+                                    f'{keyword} {name} looks like a secret. Pass it '
+                                    'at runtime instead (docker run -e, ECS secrets).')
+              if found:
+                  sys.exit(1)
+
+
+          main()
+          PY
 
   run-migration-linter:
     needs: detect-changes
