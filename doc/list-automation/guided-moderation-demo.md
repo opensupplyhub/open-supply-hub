@@ -70,7 +70,31 @@ Drop `--with-v2` for v1 only. With it, the command **turns the
 [v2: automation](#v2-automation) for what that changes.
 
 Because it creates a superuser whose password it prints, the command
-refuses to run unless `DJANGO_ENV` is `Local`.
+refuses to run unless `DJANGO_ENV` is `Local`. The moderator and the
+contributor must be different addresses, and the contributor cannot be an
+existing superuser: a superuser reads any list, so one account playing both
+parts would walk the contributor pages without ever exercising the
+ownership checks.
+
+### Turning the feature on
+
+The whole feature sits behind the **inactive** `enable_guided_moderation`
+waffle switch. While it is off, every endpoint here answers 404 and none of
+the UI appears — no dashboard entry, no Moderate column, no rows-waiting
+button, and `/lists/<id>/held-rows` falls through to the not-found page. The
+seed command turns it on for you. To do it by hand, go to Django admin →
+Waffle → Switches, or:
+
+```bash
+./scripts/manage shell -c "
+from waffle.models import Switch
+Switch.objects.update_or_create(
+    name='enable_guided_moderation', defaults={'active': True}
+)"
+```
+
+Turn it off again the same way, with `'active': False`, and the site is
+exactly as it was before this work.
 
 Useful flags: `--name` names the list, `--contributor-email` and
 `--moderator-email` choose the accounts, and `--password` sets the
@@ -119,9 +143,9 @@ approve* — including row 9, whose spelling note is a suggestion rather than
 a blocker, and row 10, which is marked in the row itself as not fully
 checked.
 
-**Move a row down.** Tick row 3 (the PO box), choose *PO Box address* from
-the picker and press **Remove tag**. The row moves to *Rows to approve* and
-the counts change. You have just overruled the automated check, and that is
+**Move a row down.** Tick row 3 (the PO box), choose *Address is a PO box
+(critical)* from the picker and press **Remove tag**. The row moves to *Rows
+to approve* and the counts change. You have just overruled the automated check, and that is
 recorded.
 
 **Move a row up.** Tick a clean row, choose a critical tag and press **Add
@@ -152,6 +176,13 @@ nothing.
 
 Note that **Approve is what loads the rows** — a list left undecided never
 reaches the site — so you press it even when there is nothing to remove.
+
+Locally, "loads" stops one step short of the site. Approving hands the list
+to AWS Batch for geocoding and matching, and with `DEBUG` on there is no
+Batch to hand it to, so the rows stay `PARSED` and nothing appears on the
+map. The same is true of releasing a held row. What the walkthrough shows
+is the decision and everything that follows from it in the database, not
+the rows going live.
 
 **Confirm.** The page reports what it did, including whether an email went
 out and to whom, and stops offering the buttons. In development the email
@@ -217,10 +248,15 @@ whole list to a moderator — "never looked at" must not read as "clean".
 
 Open the list in guided moderation. It is approved, but not finished: the
 page says so, counts the rows still waiting, and names the sections after
-what holds a row rather than what will happen to it. Checkboxes are offered
-only on the held rows; the rows that have gone out are shown without a
-working one. Clear the last critical error on a held row and it is
-released onto Open Supply Hub.
+what holds a row rather than what will happen to it. Only the held rows are
+shown: the rest went out when the list was approved and nothing on this
+page can act on them, and sending them anyway is what made a list over the
+2,000-row cap unopenable at the one moment a moderator needed it. The
+summary still counts the whole list.
+
+Clear the last critical error on a held row and it is released — locally
+that means back to `PARSED` and handed on, which under `DEBUG` goes
+nowhere, as above.
 
 ## Speak to human
 
@@ -234,8 +270,18 @@ both start with something in them. Ask about another to see the loop from
 the beginning.
 
 The page leads with what they would not otherwise guess: the rows were not
-deleted, they are still theirs to fix, and fixing one publishes it without
-anyone approving the list again. Each row says what to change in the
+deleted and are still theirs to correct, and a corrected row goes up the
+next time the automated checks run over the list, without anyone approving
+the list again.
+
+**It does not offer them a way to correct one.** There is no contributor
+path in this repository that edits a held row or re-runs its checks: the
+hand-off endpoint is superuser-only, and no pipeline run calls it yet. What
+a contributor can do from here is ask a person to look at a row. To finish
+the loop in the walkthrough, go back to the moderator and either answer the
+request or delete the error tag, which is what actually releases the row.
+
+Each row says what to change in the
 wording written for contributors rather than an internal code. A row held
 because its checks did not finish carries no tag and says so, and says it
 is not something they did. A row held with nothing listed to act on — a tag
@@ -291,17 +337,18 @@ docker compose exec django python manage.py test \
   api.tests.test_seed_guided_moderation_demo api.tests.test_feedback_email \
   api.tests.test_list_automation_handoff_api api.tests.test_pending_rows \
   api.tests.test_auto_approval api.tests.test_row_review_requests \
-  api.tests.test_held_rows_api api.tests.test_automation_report
+  api.tests.test_held_rows_api api.tests.test_automation_report \
+  api.tests.test_list_decision api.tests.test_guided_moderation_switch
 
 docker compose exec react yarn test --watchAll=false \
-  --testPathPattern "GuidedModeration|RowReviewQueue|HeldRows|heldRows|AutomationReport"
+  --testPathPattern "GuidedModeration|RowReviewQueue|HeldRows|heldRows|AutomationReport|KeepRow|guidedModeration"
 ```
 
-That is 319 Django tests and 156 Jest tests.
+That is 377 Django tests and 175 Jest tests.
 
 The pre-existing `api.tests.test_facility_list_item` and
 `api.tests.test_facility_list_view` are worth running too, since this work
-touches both — 340 in total with them.
+touches both — 398 in total with them.
 
 ## What this prototype does not do
 
@@ -317,7 +364,21 @@ touches both — 340 in total with them.
   `./scripts/manage ingest_list_handoff` are the only callers.
 - **The page does not paginate.** It renders a whole list at once, because
   the two sections only mean anything against the whole list, and so it
-  refuses lists over 2,000 rows rather than hanging the browser.
+  refuses lists over 2,000 rows rather than hanging the browser. A list
+  that is releasing sends only the rows it is still holding, so the cap
+  measures what is on screen rather than what the list once held.
+- **A failed hand-off to the worker cannot be retried on its own.** Both
+  approval and the release of a held row commit the decision and then hand
+  the list to AWS Batch on commit. If that hand-off raises — no enabled
+  queue, say — the decision stands, the email may not go, and nothing has
+  been submitted; deciding again is refused, because the list is already
+  decided. Recovering needs a durable dispatch record that is cleared only
+  on a successful submission, which is not built here.
+- **A contributor cannot correct a held row from the site.** The held-rows
+  page shows what is holding a row and lets them ask a person; there is no
+  edit, and nothing a contributor can reach re-runs the checks. A
+  corrected row is released by the next hand-off an operator posts, or by
+  a moderator deleting the error.
 - **The critical list is still the pipeline's.** `is_critical` starts as a
   copy of the pipeline's own must-fix split. v1 requires it to cover every
   error a moderator removes a row for today, which is a data change — an
