@@ -57,6 +57,15 @@ const facilityListItemsStyles = Object.freeze({
         alignContent: 'center',
         alignItems: 'center',
     }),
+    /*
+     * The title keeps the room the buttons do not need, and gives room back
+     * as they need more. Without the zero minimum it would refuse to go
+     * narrower than its longest word and push the buttons off the page.
+     */
+    titleColumnStyles: Object.freeze({
+        flex: '1 1 auto',
+        minWidth: 0,
+    }),
     titleStyles: Object.freeze({
         overflowWrap: 'anywhere',
     }),
@@ -83,12 +92,29 @@ const facilityListItemsStyles = Object.freeze({
         display: 'flex',
         justifyContent: 'center',
         alignItems: 'center',
+        /*
+         * Wraps, because the number of buttons here is not fixed. A v2
+         * list adds a fourth - "N rows waiting" - to a row that was laid
+         * out for three, and without this the extra one runs out of the
+         * header rather than dropping to a second line. Each button
+         * carries its own left margin, so the row gap is set here to keep
+         * the two lines from touching when it does wrap.
+         */
+        flexWrap: 'wrap',
+        rowGap: '8px',
     }),
     buttonGroupWithErrorStyles: Object.freeze({
         display: 'flex',
         flexDirection: 'column',
         justifyContent: 'center',
         alignContent: 'center',
+        /*
+         * Shrinkable, so the buttons inside are allowed to wrap. Left at
+         * its natural width it would hold the whole row on one line and
+         * run out of the header instead.
+         */
+        flex: '0 1 auto',
+        minWidth: 0,
     }),
     buttonLinkStyles: Object.freeze({
         marginLeft: '20px',
@@ -261,7 +287,7 @@ const FacilityListItems = ({
     const listHeader = (
         <>
             <div style={facilityListItemsStyles.headerStyles}>
-                <div>
+                <div style={facilityListItemsStyles.titleColumnStyles}>
                     <h2 style={facilityListItemsStyles.titleStyles}>
                         {list.name || list.id}
                     </h2>
