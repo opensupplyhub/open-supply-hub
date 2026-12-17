@@ -88,6 +88,20 @@ IMPORTANT: Before creating a PR, always check whether `doc/release/RELEASE-NOTES
 
 IMPORTANT: Before creating a PR, check whether the [oshub-code-review](.agent/skills/oshub-code-review/SKILL.md) skill has run in this chat since the last code change. If it hasn't, tell the user, run it, show the findings in the chat, and ask whether to fix them first. If they open the PR with findings still open, post them to the PR as inline review comments right after `gh pr create`, except security and SOC 2 findings, which go only on the PR's AI Prompt Log page in Confluence. The skill's "Before and after opening a pull request" section has the steps.
 
+IMPORTANT: Every PR needs a status label so reviewers know whether it is ready for them. Before creating a PR, ask the user which of these labels applies:
+
+- `In Development` — work is still in progress (also use this for draft PRs).
+- `Ready for Review` — the work is done and the PR is waiting for a reviewer.
+- `ICE BOX` — a big idea or exploration that isn't ready to enter review cycles.
+
+Add it right after `gh pr create`, as its own step: `gh pr edit <number> --add-label "<label>"`. Don't pass `--label` to `gh pr create`: if the label step fails there, the command reports an error even though the PR was opened. If adding the label fails (for example, the user has no triage access to the repository), don't retry: tell the user which label to ask a maintainer to add, and carry on with the other steps that follow `gh pr create`.
+
+Reviewers add `Ready to MERGE` once a PR is approved. Never add or remove it yourself, and count it as a valid status. Otherwise a PR carries exactly one of the labels above: when its status changes, remove the old label (`--remove-label`) as you add the new one. To check a PR's status, read its labels with `gh pr view <number> --json labels`:
+
+- When the user says a PR is finished or asks for a review, and it has neither `Ready for Review` nor `Ready to MERGE`, remind them to add `Ready for Review`.
+- When a PR with `Ready to MERGE` goes back to `In Development` or `ICE BOX` (for example, to push more changes), tell the user to ask the reviewer to remove `Ready to MERGE`, so new commits don't look approved.
+- If a PR has none of these four labels, tell the user and ask which one to add.
+
 IMPORTANT: When the user asks to add, update, or write a release notes entry, always use the [release-notes](.agent/skills/release-notes/SKILL.md) skill.
 
 ## Public repository hygiene
