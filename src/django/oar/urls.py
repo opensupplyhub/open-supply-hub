@@ -296,6 +296,80 @@ internal_apis = [
     ),
     path('api/admin-facility-lists/', views.AdminFacilityListView.as_view(),
          name='admin-facility-lists'),
+    # Moderator-only, so registered here rather than in `public_apis`: that
+    # list is what the unauthenticated OpenAPI schema at /api/docs/ is built
+    # from, and these paths describe internal moderation workings.
+    path(
+        'api/facility-lists/<int:pk>/guided-moderation/',
+        views.guided_moderation,
+        name='facility-list-guided-moderation',
+    ),
+    path(
+        'api/facility-lists/<int:pk>/guided-moderation/add-tag/',
+        views.add_error_tag,
+        name='facility-list-guided-moderation-add-tag',
+    ),
+    path(
+        'api/facility-lists/<int:pk>/guided-moderation/remove-tag/',
+        views.remove_error_tag,
+        name='facility-list-guided-moderation-remove-tag',
+    ),
+    path(
+        'api/facility-lists/<int:pk>/guided-moderation/feedback-email/',
+        views.feedback_email_draft,
+        name='facility-list-guided-moderation-feedback-email',
+    ),
+    path(
+        'api/facility-lists/<int:pk>/guided-moderation/approve/',
+        views.approve_moderated_list,
+        name='facility-list-guided-moderation-approve',
+    ),
+    path(
+        'api/facility-lists/<int:pk>/guided-moderation/reject/',
+        views.reject_moderated_list,
+        name='facility-list-guided-moderation-reject',
+    ),
+    path(
+        'api/facility-lists/<int:pk>/list-automation/handoff/',
+        views.ingest_list_handoff,
+        name='facility-list-list-automation-handoff',
+    ),
+    path(
+        'api/facility-lists/<int:pk>/guided-moderation/recheck/',
+        views.request_row_recheck,
+        name='facility-list-request-row-recheck',
+    ),
+    path(
+        'api/facility-lists/<int:pk>/list-automation/recheck/<uuid:token>/',
+        views.ingest_recheck_result,
+        name='facility-list-ingest-recheck-result',
+    ),
+    path(
+        'api/facility-lists/<int:pk>/guided-moderation/review-requests/',
+        views.row_review_queue,
+        name='facility-list-row-review-queue',
+    ),
+    path(
+        'api/facility-lists/<int:pk>/guided-moderation/review-requests/'
+        'keep/',
+        views.keep_row_waiting,
+        name='facility-list-keep-row-waiting',
+    ),
+    path(
+        'api/facility-lists/<int:pk>/held-rows/',
+        views.held_rows,
+        name='facility-list-held-rows',
+    ),
+    path(
+        'api/facility-lists/<int:pk>/held-rows/request-review/',
+        views.request_row_review,
+        name='facility-list-request-row-review',
+    ),
+    path(
+        'api/list-automation/report/',
+        views.automation_report,
+        name='list-automation-report',
+    ),
     path('api/geocoder/', views.get_geocoding, name='get_geocoding'),
 ] + static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)
 

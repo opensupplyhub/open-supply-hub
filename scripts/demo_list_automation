@@ -1,0 +1,87 @@
+#!/bin/bash
+
+# Exit immediately if a command exits with a non-zero status.
+set -e
+
+function usage() {
+    echo -e \
+    "Usage: $(basename "$0")" \
+    "\nThis script brings up a local environment with the list automation" \
+    "\nprototype seeded and ready to demo: the containers, the migrations," \
+    "\ntwo demo accounts, and twelve lists in every state the feature has." \
+    "\nIt is safe to run more than once." \
+    "\n" \
+    "\nIt only works against a local database. The seeders it calls refuse" \
+    "\nto run unless DJANGO_ENV is Local, because they create accounts with" \
+    "\na password printed to the terminal."
+}
+
+# The django container holds a bind mount of src/django. A .pyc written
+# into it by an interrupted start survives `docker compose down` and boots
+# the next container into "EOFError: marshal data too short", which reads
+# like a broken checkout rather than a stale file. Clearing them costs a
+# second and removes the one failure that has stopped a demo dead.
+function clear_stale_bytecode() {
+    find src/django -name '__pycache__' -type d -prune -exec rm -rf {} +
+    find src/django -name '*.pyc' -delete
+}
+
+# `docker compose up -d` returns as soon as the containers are started, not
+# when Django can answer. Running the seeders before then fails on the
+# database, so wait for a command that needs both.
+function wait_for_django() {
+    local attempt=1
+    while [ "${attempt}" -le 30 ]; do
+        if docker compose run --rm --entrypoint python django \
+            manage.py showmigrations api --plan > /dev/null 2>&1; then
+            return 0
+        fi
+        echo "  waiting for the database (${attempt}/30)..."
+        sleep 5
+        attempt=$((attempt + 1))
+    done
+    echo "Django did not come up. Check 'docker compose logs django'." >&2
+    return 1
+}
+
+if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
+    if [ "${1:-}" = "--help" ]; then
+        usage
+    else
+        if [ ! -f .env ]; then
+            echo "Creating .env from .env.sample..."
+            cp .env.sample .env
+        fi
+
+        echo "Clearing stale Python bytecode..."
+        clear_stale_bytecode
+
+        echo "Starting the containers (the first run pulls images)..."
+        docker compose up -d --remove-orphans
+
+        echo "Waiting for Django..."
+        wait_for_django
+
+        echo "Applying migrations..."
+        ./scripts/manage migrate
+
+        # Creates both demo accounts, the v1 list and the v2 list, and turns
+        # the guided moderation switch on. The sample seeders below need the
+        # contributor it makes, so it has to run first.
+        echo "Seeding the demo accounts and the two walkthrough lists..."
+        ./scripts/manage seed_guided_moderation_demo --with-v2
+
+        echo "Seeding five lists to moderate by hand..."
+        ./scripts/manage seed_sample_lists --prefix v1
+
+        # A second set of the same five shapes, approved without a moderator,
+        # so both halves of the feature can be opened side by side.
+        echo "Seeding five lists that approve themselves..."
+        ./scripts/manage seed_sample_lists --prefix v2 --auto-approve
+
+        echo ""
+        echo "Ready. Open http://localhost:6543 and sign in."
+        echo ""
+        ./scripts/manage show_demo_lists
+    fi
+fi

@@ -27,6 +27,14 @@ class FacilityListItem(models.Model):
     DELETED = 'DELETED'
     ITEM_REMOVED = 'ITEM_REMOVED'
 
+    # A row the automated checks flagged on a list that was approved without
+    # a moderator. It is not on OS Hub and it has not been removed: it is
+    # waiting for its contributor to fix it. Deliberately not `ITEM_REMOVED`,
+    # which is final and says a moderator took the row out, and deliberately
+    # not `PARSED`, which is what geocoding picks rows up by - a pending row
+    # must not be loaded while the error that flagged it is still there.
+    ITEM_PENDING = 'ITEM_PENDING'
+
     # NEW_FACILITY is a meta status. If the `status` of a `FacilityListItem` is
     # `MATCHED` or `CONFIRMED_MATCH` and the `facility` was `created_from` the
     # `FacilityListItem` then the item represents a new facility.
@@ -53,7 +61,8 @@ class FacilityListItem(models.Model):
         (ERROR_GEOCODING, ERROR_GEOCODING),
         (ERROR_MATCHING, ERROR_MATCHING),
         (DELETED, DELETED),
-        (ITEM_REMOVED, ITEM_REMOVED)
+        (ITEM_REMOVED, ITEM_REMOVED),
+        (ITEM_PENDING, ITEM_PENDING)
     )
 
     ERROR_STATUSES = [ERROR, ERROR_PARSING, ERROR_GEOCODING, ERROR_MATCHING,
@@ -246,6 +255,58 @@ class FacilityListItem(models.Model):
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    # Set when this row's batch never came back from the judgment pass, so
+    # only the deterministic rules layer looked at it. Deliberately separate
+    # from the error tags: it is not a fault in the contributor's data, it is
+    # the absence of a verdict, so it must not read as an error a contributor
+    # is asked to fix. Guided moderation surfaces it, and v2 must refuse to
+    # auto-approve a row carrying it.
+    automated_check_incomplete = models.BooleanField(
+        null=False,
+        default=False,
+        help_text=('True if the automated checks did not fully run on this '
+                   'row, so its verdict is incomplete.')
+    )
+
+    # Guided moderation splits a submitted list into exactly these two
+    # sections. They are derived from the row's current critical error tags,
+    # never stored, so adding or deleting a tag moves the row with no second
+    # field to keep in step.
+    SECTION_TO_REMOVE = 'TO_REMOVE'
+    SECTION_TO_APPROVE = 'TO_APPROVE'
+
+    @property
+    def critical_error_tags(self):
+        '''
+        The row's currently applied tags that count as critical errors.
+
+        Reads `self.error_tags.all()` rather than filtering in the database so
+        that a caller which has already prefetched the tags (guided moderation
+        renders a whole list at once) does not issue a query per row. The
+        trade-off is that an un-prefetched caller loads every tag on the row
+        to find the critical ones, which is bounded by the number of distinct
+        error codes and so is small.
+        '''
+        return [
+            tag for tag in self.error_tags.all()
+            if tag.error_tag.is_critical
+        ]
+
+    @property
+    def is_flagged(self):
+        '''
+        True when the row still carries at least one critical error, i.e. it
+        must not go on OS Hub as it stands.
+        '''
+        return len(self.critical_error_tags) > 0
+
+    @property
+    def moderation_section(self):
+        return (
+            self.SECTION_TO_REMOVE if self.is_flagged
+            else self.SECTION_TO_APPROVE
+        )
 
     @property
     def has_active_complete_match(self):

@@ -353,6 +353,11 @@ export const contributeRoute = '/contribute';
 export const multipleLocationRoute = '/contribute/multiple-locations';
 export const listsRoute = '/lists';
 export const facilityListItemsRoute = '/lists/:listID';
+/*
+ * Must be registered before `facilityListItemsRoute`, which is not exact and
+ * would otherwise swallow it.
+ */
+export const heldRowsRoute = '/lists/:listID/held-rows';
 export const facilitiesRoute = '/facilities';
 // Earth Genome candidate review page (OSDEV-3755); flagged and login-gated.
 export const candidatesRoute = '/candidates';
@@ -392,6 +397,10 @@ export const dashboardApiBlockRoute = '/dashboard/apiblocks/:blockId';
 export const dashboardClaimsRoute = '/dashboard/claims';
 export const dashboardClaimsV2Route = '/dashboard/claims-v2';
 export const dashboardModerationQueueRoute = '/dashboard/moderation-queue';
+export const dashboardGuidedModerationRoute =
+    '/dashboard/guided-moderation/:listID';
+export const dashboardAutomationReportRoute =
+    '/dashboard/list-automation-report';
 export const dashboardContributionRecordRoute =
     '/dashboard/moderation-queue/:moderationID';
 export const dashboardDeleteFacilityRoute = '/dashboard/deletefacility';
@@ -484,6 +493,9 @@ export const facilityListItemStatusChoicesEnum = Object.freeze({
     REMOVED: 'REMOVED', // This is not a status that appears in the database
     DUPLICATE: 'DUPLICATE',
     ITEM_REMOVED: 'ITEM_REMOVED',
+    // A row a critical error is holding back, waiting for its contributor
+    // to fix it. Not on OS Hub, and not removed either.
+    ITEM_PENDING: 'ITEM_PENDING',
 });
 
 export const facilityListItemErrorStatuses = Object.freeze([
@@ -640,6 +652,13 @@ export const RELAXED_CLAIM_ELIGIBILITY = 'relaxed_claim_eligibility';
 export const ENABLE_PRODUCTION_LOCATION_PAGE =
     'enable_production_location_page';
 export const ENABLE_MODERATION_PAUSE_INFO = 'enable_moderation_pause_info';
+/*
+ * Guided moderation: the moderator's page for a submitted list, the
+ * contributor's held rows, and the report on what the automated checks are
+ * doing. Off, none of those pages is reachable and nothing links to them,
+ * so a moderator sees and reaches exactly what they do today.
+ */
+export const ENABLE_GUIDED_MODERATION = 'enable_guided_moderation';
 export const ENABLE_CLAIMS_V2_DASHBOARD = 'enable_claims_v2_dashboard';
 export const ENABLE_CLAIM_NAME_ADDRESS_EDIT = 'enable_claim_name_address_edit';
 // "Send them a link to claim" on unclaimed production location profiles.

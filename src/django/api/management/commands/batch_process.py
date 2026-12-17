@@ -12,6 +12,7 @@ from api.models import (
 )
 from api.processing import (parse_production_location_list,
                             geocode_facility_list_item,
+                            ItemPendingException,
                             ItemRemovedException)
 from api.mail import notify_facility_list_complete
 from api.kafka_producer import produce_message_match_process
@@ -143,6 +144,13 @@ class Command(BaseCommand):
                 result['failure'] += 1
             except ItemRemovedException:
                 self.stderr.write(self.style.WARNING('Skipping removed item'))
+                result['warning'] += 1
+            except ItemPendingException:
+                self.stderr.write(
+                    self.style.WARNING(
+                        'Skipping item held back by the automated checks'
+                    )
+                )
                 result['warning'] += 1
 
         # Print successes

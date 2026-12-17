@@ -24,6 +24,7 @@ import RequireAuthNotice from './RequireAuthNotice';
 import {
     createPaginationOptionsFromQueryString,
     createParamsFromQueryString,
+    makeHeldRowsLink,
     replaceListParsingErrorMessages,
 } from '../util/util';
 import COLOURS from '../util/COLOURS';
@@ -41,8 +42,10 @@ import {
     facilityListItemStatusChoicesEnum,
     dashboardListsRoute,
     matchResponsibilityEnum,
+    ENABLE_GUIDED_MODERATION,
 } from '../util/constants';
 import { facilityListPropType } from '../util/propTypes';
+import FeatureFlag from './FeatureFlag';
 
 const facilityListItemsStyles = Object.freeze({
     headerStyles: Object.freeze({
@@ -230,6 +233,31 @@ const FacilityListItems = ({
 
     const handleGoToMainPage = () => history.push(mapRoute);
 
+    /*
+     * The only way into the held-rows page. A v2 list is approved without a
+     * moderator, so its contributor is never told a decision was made: they
+     * open their list, see rows that never went up, and without this have
+     * nothing to click. The count is the one on the list itself, so the
+     * button appears exactly when there is something behind it.
+     */
+    const rowsWaiting =
+        (list.status_counts || {})[
+            facilityListItemStatusChoicesEnum.ITEM_PENDING
+        ] || 0;
+
+    const heldRowsButton = rowsWaiting > 0 && (
+        <FeatureFlag flag={ENABLE_GUIDED_MODERATION}>
+            <Button
+                variant="outlined"
+                component={Link}
+                to={makeHeldRowsLink(list.id)}
+                style={facilityListItemsStyles.buttonStyles}
+            >
+                {`${rowsWaiting} row${rowsWaiting === 1 ? '' : 's'} waiting`}
+            </Button>
+        </FeatureFlag>
+    );
+
     const listHeader = (
         <>
             <div style={facilityListItemsStyles.headerStyles}>
@@ -247,6 +275,7 @@ const FacilityListItems = ({
                 <div style={facilityListItemsStyles.buttonGroupWithErrorStyles}>
                     {csvDownloadErrorMessage}
                     <div style={facilityListItemsStyles.buttonGroupStyles}>
+                        {heldRowsButton}
                         {csvDownloadButton}
                         {originalCsvDownloadButton}
                         <Button

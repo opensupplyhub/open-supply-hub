@@ -36,6 +36,17 @@ class ItemRemovedException(Exception):
     pass
 
 
+class ItemPendingException(Exception):
+    '''
+    This row is being held back by the automated checks.
+
+    Not an error: the row is waiting for its contributor to fix it, and the
+    list it belongs to is handed to the worker again each time rows are
+    released. Without this the hold would read as a geocode failure every
+    round, which is how a held row would come to look like a broken one.
+    '''
+
+
 @transaction.atomic
 def parse_production_location_list(location_list: FacilityList):
     parsing_started = str(timezone.now())
@@ -82,6 +93,8 @@ def geocode_facility_list_item(item):
         raise ValueError('Argument must be a FacilityListItem')
     if item.status == FacilityListItem.ITEM_REMOVED:
         raise ItemRemovedException()
+    if item.status == FacilityListItem.ITEM_PENDING:
+        raise ItemPendingException()
     if item.status != FacilityListItem.PARSED:
         raise ValueError('Items to be geocoded must be in the PARSED status')
     try:

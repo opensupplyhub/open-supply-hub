@@ -21,6 +21,12 @@ class ProcessingAction:
     ITEM_REMOVED = 'item_removed'
     UNDO_MERGE = 'undo_merge'
     REASSIGN_EXTENDED_FIELDS = 'reassign_extended_fields'
+    # A row held back from OS Hub by a critical error, and the moment that
+    # error was resolved and it was let go. Written into the row's own
+    # processing results, which is where a contributor asking why their row
+    # took two days to appear is answered from.
+    ITEM_PENDING = 'item_pending'
+    ITEM_RELEASED = 'item_released'
 
 
 class FacilitiesQueryParams:

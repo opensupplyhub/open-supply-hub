@@ -988,3 +988,20 @@ def send_ddl_reach_paid_limit_email(url, email):
         [email],
         html_message=html_template.render(dictionary)
     )
+
+
+def send_guided_moderation_feedback_email(recipient, subject, body):
+    '''
+    Send the feedback email a moderator wrote on the guided moderation page.
+
+    No template: the subject and body are the moderator's own text, already
+    read and edited by them. Rendering them through a template would either
+    wrap wording they thought was final or, worse, let list content reach a
+    template context, so the text is sent exactly as it was approved.
+    '''
+    send_mail(
+        subject,
+        body,
+        settings.DATA_FROM_EMAIL,
+        [recipient],
+    )

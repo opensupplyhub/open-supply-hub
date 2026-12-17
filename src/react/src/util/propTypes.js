@@ -41,6 +41,7 @@ import {
     RELAXED_CLAIM_ELIGIBILITY,
     EARTH_GENOME_CANDIDATES,
     CLAIM_LIVE_CHECK,
+    ENABLE_GUIDED_MODERATION,
 } from './constants';
 
 export const registrationFormValuesPropType = shape({
@@ -392,6 +393,7 @@ export const featureFlagPropType = oneOf([
     RELAXED_CLAIM_ELIGIBILITY,
     EARTH_GENOME_CANDIDATES,
     CLAIM_LIVE_CHECK,
+    ENABLE_GUIDED_MODERATION,
 ]);
 
 export const facilityClaimsListPropType = arrayOf(

@@ -178,6 +178,42 @@ export const makeSingleFacilityListItemsURL = id =>
 export const createRemoveFacilityListItemURL = listID =>
     `/api/facility-lists/${listID}/remove/`;
 
+export const makeGuidedModerationLink = listID =>
+    `/dashboard/guided-moderation/${listID}`;
+
+export const makeGuidedModerationURL = listID =>
+    `/api/facility-lists/${listID}/guided-moderation/`;
+export const makeGuidedModerationAddTagURL = listID =>
+    `/api/facility-lists/${listID}/guided-moderation/add-tag/`;
+export const makeGuidedModerationRemoveTagURL = listID =>
+    `/api/facility-lists/${listID}/guided-moderation/remove-tag/`;
+/*
+ * The draft is asked for per decision: approving and rejecting cannot
+ * truthfully say the same thing, so the email the moderator reads is the one
+ * for the button they are about to press.
+ */
+export const makeGuidedModerationEmailURL = (listID, decision) =>
+    `/api/facility-lists/${listID}/guided-moderation/feedback-email/` +
+    `?decision=${decision}`;
+export const makeGuidedModerationApproveURL = listID =>
+    `/api/facility-lists/${listID}/guided-moderation/approve/`;
+export const makeGuidedModerationRejectURL = listID =>
+    `/api/facility-lists/${listID}/guided-moderation/reject/`;
+export const makeGuidedModerationRecheckURL = listID =>
+    `/api/facility-lists/${listID}/guided-moderation/recheck/`;
+export const makeHeldRowsLink = listID => `/lists/${listID}/held-rows`;
+export const makeHeldRowsURL = listID =>
+    `/api/facility-lists/${listID}/held-rows/`;
+export const makeRequestRowReviewURL = listID =>
+    `/api/facility-lists/${listID}/held-rows/request-review/`;
+
+export const makeAutomationReportURL = windowDays =>
+    `/api/list-automation/report/?window_days=${windowDays}`;
+export const makeRowReviewQueueURL = listID =>
+    `/api/facility-lists/${listID}/guided-moderation/review-requests/`;
+export const makeKeepRowWaitingURL = listID =>
+    `/api/facility-lists/${listID}/guided-moderation/review-requests/keep/`;
+
 export const makeApproveFacilityListURL = listID =>
     `/api/facility-lists/${listID}/approve/`;
 

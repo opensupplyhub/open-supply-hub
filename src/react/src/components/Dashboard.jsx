@@ -17,6 +17,8 @@ import DashboardApiBlock from './DashboardApiBlock';
 import DashboardLinkToOsId from './DashboardLinkToOsId';
 import DashboardGeocoder from './DashboardGeocoder';
 import DashboardModerationQueue from './Dashboard/DashboardModerationQueue';
+import DashboardGuidedModeration from './Dashboard/DashboardGuidedModeration';
+import DashboardAutomationReport from './Dashboard/DashboardAutomationReport';
 import DashboardContributionRecord from './Dashboard/DashboardContributionRecord';
 import ClaimsV2Dashboard from './ClaimsV2/ClaimsV2Dashboard';
 import FeatureFlag from './FeatureFlag';
@@ -27,6 +29,7 @@ import { checkWhetherUserHasDashboardAccess } from '../util/util';
 
 import {
     CLAIM_A_FACILITY,
+    ENABLE_GUIDED_MODERATION,
     ENABLE_CLAIMS_V2_DASHBOARD,
     OARFont,
     dashboardRoute,
@@ -45,6 +48,8 @@ import {
     dashboardLinkOsIdRoute,
     dashboardModerationQueueRoute,
     dashboardContributionRecordRoute,
+    dashboardGuidedModerationRoute,
+    dashboardAutomationReportRoute,
 } from '../util/constants';
 
 import AppGrid from './AppGrid';
@@ -88,6 +93,17 @@ const makeClickableDashboardLinkFn = (screenTitle, secondaryLink) => () => (
         {secondaryLink && makeClickableSecondaryLink(secondaryLink)}
         {` / ${screenTitle}`}
     </span>
+);
+
+/*
+ * Guided moderation is one feature across several routes, so the four of
+ * them gate the same way: the page itself answers as a missing route, and
+ * the breadcrumb above it renders nothing rather than a second 404.
+ */
+const whenGuidedModerationIsOn = (render, alternative = null) => props => (
+    <FeatureFlag flag={ENABLE_GUIDED_MODERATION} alternative={alternative}>
+        {render(props)}
+    </FeatureFlag>
 );
 
 function Dashboard({
@@ -140,6 +156,11 @@ function Dashboard({
             <Link to={dashboardActivityReportsRoute}>View Status Reports</Link>
             <Link to={dashboardLinkOsIdRoute}>Link to New OS ID</Link>
             <Link to={dashboardGeocoderRoute}>Geocode</Link>
+            <FeatureFlag flag={ENABLE_GUIDED_MODERATION}>
+                <Link to={dashboardAutomationReportRoute}>
+                    What the Automated Checks Are Doing
+                </Link>
+            </FeatureFlag>
         </div>
     );
 
@@ -303,6 +324,29 @@ function Dashboard({
                                         },
                                     )}
                                 />
+                                <Route
+                                    exact
+                                    path={dashboardAutomationReportRoute}
+                                    render={whenGuidedModerationIsOn(
+                                        makeClickableDashboardLinkFn(
+                                            'List Automation Report',
+                                        ),
+                                    )}
+                                />
+                                <Route
+                                    exact
+                                    path={dashboardGuidedModerationRoute}
+                                    render={whenGuidedModerationIsOn(
+                                        makeClickableDashboardLinkFn(
+                                            'Guided Moderation',
+                                            {
+                                                route: dashboardListsRoute,
+                                                screenTitle:
+                                                    'Contributor Lists',
+                                            },
+                                        ),
+                                    )}
+                                />
                             </Switch>
                         }
                     >
@@ -341,6 +385,26 @@ function Dashboard({
                                 exact
                                 path={dashboardContributionRecordRoute}
                                 component={DashboardContributionRecord}
+                            />
+                            <Route
+                                exact
+                                path={dashboardAutomationReportRoute}
+                                render={whenGuidedModerationIsOn(
+                                    props => (
+                                        <DashboardAutomationReport {...props} />
+                                    ),
+                                    <RouteNotFound />,
+                                )}
+                            />
+                            <Route
+                                exact
+                                path={dashboardGuidedModerationRoute}
+                                render={whenGuidedModerationIsOn(
+                                    props => (
+                                        <DashboardGuidedModeration {...props} />
+                                    ),
+                                    <RouteNotFound />,
+                                )}
                             />
                             <Route
                                 exact
