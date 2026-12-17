@@ -147,19 +147,9 @@ data "aws_secretsmanager_secret" "stripe_secret_key" {
   name  = var.stripe_secret_key_secret_name
 }
 
-data "aws_secretsmanager_secret_version" "stripe_secret_key" {
-  count     = var.stripe_secret_key_secret_name != "" ? 1 : 0
-  secret_id = data.aws_secretsmanager_secret.stripe_secret_key[0].id
-}
-
 data "aws_secretsmanager_secret" "stripe_webhook_secret" {
   count = var.stripe_webhook_secret_secret_name != "" ? 1 : 0
   name  = var.stripe_webhook_secret_secret_name
-}
-
-data "aws_secretsmanager_secret_version" "stripe_webhook_secret" {
-  count     = var.stripe_webhook_secret_secret_name != "" ? 1 : 0
-  secret_id = data.aws_secretsmanager_secret.stripe_webhook_secret[0].id
 }
 
 data "aws_secretsmanager_secret" "dark_visitors_token" {
@@ -167,19 +157,9 @@ data "aws_secretsmanager_secret" "dark_visitors_token" {
   name  = var.dark_visitors_token_secret_name
 }
 
-data "aws_secretsmanager_secret_version" "dark_visitors_token" {
-  count     = var.dark_visitors_token_secret_name != "" ? 1 : 0
-  secret_id = data.aws_secretsmanager_secret.dark_visitors_token[0].id
-}
-
 data "aws_secretsmanager_secret" "dark_visitors_project_key" {
   count = var.dark_visitors_project_key_secret_name != "" ? 1 : 0
   name  = var.dark_visitors_project_key_secret_name
-}
-
-data "aws_secretsmanager_secret_version" "dark_visitors_project_key" {
-  count     = var.dark_visitors_project_key_secret_name != "" ? 1 : 0
-  secret_id = data.aws_secretsmanager_secret.dark_visitors_project_key[0].id
 }
 
 data "aws_secretsmanager_secret" "dromo_license_key" {
@@ -527,16 +507,12 @@ locals {
   # the ARN.
   hubspot_api_key_arn = var.hubspot_api_key_secret_name != "" ? data.aws_secretsmanager_secret.hubspot_api_key[0].arn : ""
 
-  stripe_secret_key     = var.stripe_secret_key_secret_name != "" ? data.aws_secretsmanager_secret_version.stripe_secret_key[0].secret_string : var.stripe_secret_key
   stripe_secret_key_arn = var.stripe_secret_key_secret_name != "" ? data.aws_secretsmanager_secret.stripe_secret_key[0].arn : ""
 
-  stripe_webhook_secret     = var.stripe_webhook_secret_secret_name != "" ? data.aws_secretsmanager_secret_version.stripe_webhook_secret[0].secret_string : var.stripe_webhook_secret
   stripe_webhook_secret_arn = var.stripe_webhook_secret_secret_name != "" ? data.aws_secretsmanager_secret.stripe_webhook_secret[0].arn : ""
 
-  dark_visitors_token     = var.dark_visitors_token_secret_name != "" ? data.aws_secretsmanager_secret_version.dark_visitors_token[0].secret_string : var.dark_visitors_token
   dark_visitors_token_arn = var.dark_visitors_token_secret_name != "" ? data.aws_secretsmanager_secret.dark_visitors_token[0].arn : ""
 
-  dark_visitors_project_key     = var.dark_visitors_project_key_secret_name != "" ? data.aws_secretsmanager_secret_version.dark_visitors_project_key[0].secret_string : var.dark_visitors_project_key
   dark_visitors_project_key_arn = var.dark_visitors_project_key_secret_name != "" ? data.aws_secretsmanager_secret.dark_visitors_project_key[0].arn : ""
 
   dromo_license_key     = var.dromo_license_key_secret_name != "" ? data.aws_secretsmanager_secret_version.dromo_license_key[0].secret_string : var.dromo_license_key
@@ -606,6 +582,10 @@ locals {
     local.oar_client_key_arn,
     local.hubspot_api_key_arn,
     local.rollbar_server_side_access_token_arn,
+    local.stripe_secret_key_arn,
+    local.stripe_webhook_secret_arn,
+    local.dark_visitors_token_arn,
+    local.dark_visitors_project_key_arn,
     local.email_anonymization_secret_arn,
     local.anonymized_database_password_arn,
     local.anonymized_database_name_arn,

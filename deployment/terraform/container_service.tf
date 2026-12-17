@@ -170,10 +170,10 @@ data "template_file" "app" {
     hubspot_subscription_id                       = var.hubspot_subscription_id
     rollbar_server_side_access_token_arn          = local.rollbar_server_side_access_token_arn
     rollbar_client_side_access_token              = local.rollbar_client_side_access_token
-    stripe_secret_key                             = local.stripe_secret_key
-    stripe_webhook_secret                         = local.stripe_webhook_secret
-    dark_visitors_project_key                     = local.dark_visitors_project_key
-    dark_visitors_token                           = local.dark_visitors_token
+    stripe_secret_key_arn                         = local.stripe_secret_key_arn
+    stripe_webhook_secret_arn                     = local.stripe_webhook_secret_arn
+    dark_visitors_project_key_arn                 = local.dark_visitors_project_key_arn
+    dark_visitors_token_arn                       = local.dark_visitors_token_arn
     dromo_license_key                             = local.dromo_license_key
     external_domain                               = local.domain_name
     app_port                                      = var.app_port

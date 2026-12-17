@@ -1235,39 +1235,9 @@ variable "craft_cms_origin_domain" {
 
 # Stripe variables
 
-variable "stripe_secret_key" {
-  type        = string
-  default     = ""
-  sensitive   = true
-  description = "Stripe secret key for payment processing"
-}
-
-variable "stripe_webhook_secret" {
-  type        = string
-  default     = ""
-  sensitive   = true
-  description = "Stripe webhook secret for payment processing"
-}
-
 variable "stripe_price_id" {
   type        = string
   description = "Stripe price ID for subscription plans"
-  sensitive   = true
-}
-
-# Dark visitors variables
-
-variable "dark_visitors_project_key" {
-  type        = string
-  default     = ""
-  description = "Dark Visitors project key"
-  sensitive   = true
-}
-
-variable "dark_visitors_token" {
-  type        = string
-  default     = ""
-  description = "Dark Visitors token"
   sensitive   = true
 }
 
