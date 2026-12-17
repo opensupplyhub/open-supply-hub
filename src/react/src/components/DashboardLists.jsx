@@ -18,6 +18,7 @@ import TableRow from '@material-ui/core/TableRow';
 
 import FacilityListsTooltipTableCell from './FacilityListsTooltipTableCell';
 import ShowOnly from './ShowOnly';
+import FeatureFlag from './FeatureFlag';
 
 import {
     fetchDashboardListContributors,
@@ -31,6 +32,7 @@ import {
     matchResponsibilityChoices,
     rowsPerPageOptions,
     facilityListStatusChoices,
+    ENABLE_GUIDED_MODERATION,
 } from '../util/constants';
 
 import {
@@ -294,7 +296,9 @@ function DashboardLists({
                         <TableCell padding="dense">Error</TableCell>
                         <TableCell padding="dense">Potential Match</TableCell>
                         <TableCell padding="dense">Active</TableCell>
-                        <TableCell padding="dense">Moderate</TableCell>
+                        <FeatureFlag flag={ENABLE_GUIDED_MODERATION}>
+                            <TableCell padding="dense">Moderate</TableCell>
+                        </FeatureFlag>
                     </TableRow>
                 </TableHead>
                 <TableBody>
@@ -357,19 +361,23 @@ function DashboardLists({
                             <TableCell padding="dense">
                                 {list.is_active ? 'Active' : 'Inactive'}
                             </TableCell>
-                            <TableCell padding="dense">
-                                {/*
-                                 * The row itself navigates to the list
-                                 * detail page, so this link stops the
-                                 * click reaching it.
-                                 */}
-                                <Link
-                                    to={makeGuidedModerationLink(list.id)}
-                                    onClick={event => event.stopPropagation()}
-                                >
-                                    Guided
-                                </Link>
-                            </TableCell>
+                            <FeatureFlag flag={ENABLE_GUIDED_MODERATION}>
+                                <TableCell padding="dense">
+                                    {/*
+                                     * The row itself navigates to the list
+                                     * detail page, so this link stops the
+                                     * click reaching it.
+                                     */}
+                                    <Link
+                                        to={makeGuidedModerationLink(list.id)}
+                                        onClick={event =>
+                                            event.stopPropagation()
+                                        }
+                                    >
+                                        Guided
+                                    </Link>
+                                </TableCell>
+                            </FeatureFlag>
                         </TableRow>
                     ))}
                     <ShowOnly when={when.contributorHasNoLists}>

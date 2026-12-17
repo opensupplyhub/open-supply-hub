@@ -26,6 +26,7 @@ from api.list_automation.review_requests import (
 )
 from api.models import FacilityList, FacilityListItem, Source
 from api.permissions import IsRegisteredAndConfirmed
+from api.list_automation.feature import require_enabled
 
 # A contributor reads this page to see what is holding their list up, so it
 # is bounded the same way guided moderation is: a list whose held rows do
@@ -166,6 +167,7 @@ def held_rows(request, pk):
     The rows of this list that are waiting, each with what is holding it
     and whether a moderator has already been asked about it.
     '''
+    require_enabled()
     facility_list, source = _list_for_contributor(request, pk)
 
     items = list(
@@ -209,6 +211,7 @@ def request_row_review(request, pk):
     not an appeal that suspends the verdict, and the row goes on OS Hub
     only once the tag holding it is gone.
     '''
+    require_enabled()
     _, source = _list_for_contributor(request, pk)
 
     if not isinstance(request.data, dict):

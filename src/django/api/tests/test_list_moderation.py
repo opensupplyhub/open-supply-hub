@@ -1,5 +1,7 @@
 from django.test import TestCase
+from waffle.testutils import override_switch
 
+from api.list_automation.feature import SWITCH as GUIDED_MODERATION_SWITCH
 from api.list_automation.moderation import (
     ModerationError,
     add_tag,
@@ -21,6 +23,15 @@ from api.models import (
 
 class GuidedModerationTestBase(TestCase):
     def setUp(self):
+        # Guided moderation ships behind a switch and every endpoint under
+        # it answers 404 while that switch is off. These tests are about
+        # what the feature does once it is on; that it is unreachable while
+        # it is off is `test_guided_moderation_switch`, which turns this
+        # off again deliberately.
+        switch = override_switch(GUIDED_MODERATION_SWITCH, active=True)
+        switch.enable()
+        self.addCleanup(switch.disable)
+
         self.user = User.objects.create(email='contributor@example.com')
         self.contributor = Contributor.objects.create(
             admin=self.user,

@@ -42,8 +42,10 @@ import {
     facilityListItemStatusChoicesEnum,
     dashboardListsRoute,
     matchResponsibilityEnum,
+    ENABLE_GUIDED_MODERATION,
 } from '../util/constants';
 import { facilityListPropType } from '../util/propTypes';
+import FeatureFlag from './FeatureFlag';
 
 const facilityListItemsStyles = Object.freeze({
     headerStyles: Object.freeze({
@@ -244,14 +246,16 @@ const FacilityListItems = ({
         ] || 0;
 
     const heldRowsButton = rowsWaiting > 0 && (
-        <Button
-            variant="outlined"
-            component={Link}
-            to={makeHeldRowsLink(list.id)}
-            style={facilityListItemsStyles.buttonStyles}
-        >
-            {`${rowsWaiting} row${rowsWaiting === 1 ? '' : 's'} waiting`}
-        </Button>
+        <FeatureFlag flag={ENABLE_GUIDED_MODERATION}>
+            <Button
+                variant="outlined"
+                component={Link}
+                to={makeHeldRowsLink(list.id)}
+                style={facilityListItemsStyles.buttonStyles}
+            >
+                {`${rowsWaiting} row${rowsWaiting === 1 ? '' : 's'} waiting`}
+            </Button>
+        </FeatureFlag>
     );
 
     const listHeader = (

@@ -29,6 +29,7 @@ import { checkWhetherUserHasDashboardAccess } from '../util/util';
 
 import {
     CLAIM_A_FACILITY,
+    ENABLE_GUIDED_MODERATION,
     ENABLE_CLAIMS_V2_DASHBOARD,
     OARFont,
     dashboardRoute,
@@ -94,6 +95,17 @@ const makeClickableDashboardLinkFn = (screenTitle, secondaryLink) => () => (
     </span>
 );
 
+/*
+ * Guided moderation is one feature across several routes, so the four of
+ * them gate the same way: the page itself answers as a missing route, and
+ * the breadcrumb above it renders nothing rather than a second 404.
+ */
+const whenGuidedModerationIsOn = (render, alternative = null) => props => (
+    <FeatureFlag flag={ENABLE_GUIDED_MODERATION} alternative={alternative}>
+        {render(props)}
+    </FeatureFlag>
+);
+
 function Dashboard({
     userWithAccessHasSignedIn,
     fetchingSessionSignIn,
@@ -144,9 +156,11 @@ function Dashboard({
             <Link to={dashboardActivityReportsRoute}>View Status Reports</Link>
             <Link to={dashboardLinkOsIdRoute}>Link to New OS ID</Link>
             <Link to={dashboardGeocoderRoute}>Geocode</Link>
-            <Link to={dashboardAutomationReportRoute}>
-                What the Automated Checks Are Doing
-            </Link>
+            <FeatureFlag flag={ENABLE_GUIDED_MODERATION}>
+                <Link to={dashboardAutomationReportRoute}>
+                    What the Automated Checks Are Doing
+                </Link>
+            </FeatureFlag>
         </div>
     );
 
@@ -313,19 +327,24 @@ function Dashboard({
                                 <Route
                                     exact
                                     path={dashboardAutomationReportRoute}
-                                    render={makeClickableDashboardLinkFn(
-                                        'List Automation Report',
+                                    render={whenGuidedModerationIsOn(
+                                        makeClickableDashboardLinkFn(
+                                            'List Automation Report',
+                                        ),
                                     )}
                                 />
                                 <Route
                                     exact
                                     path={dashboardGuidedModerationRoute}
-                                    render={makeClickableDashboardLinkFn(
-                                        'Guided Moderation',
-                                        {
-                                            route: dashboardListsRoute,
-                                            screenTitle: 'Contributor Lists',
-                                        },
+                                    render={whenGuidedModerationIsOn(
+                                        makeClickableDashboardLinkFn(
+                                            'Guided Moderation',
+                                            {
+                                                route: dashboardListsRoute,
+                                                screenTitle:
+                                                    'Contributor Lists',
+                                            },
+                                        ),
                                     )}
                                 />
                             </Switch>
@@ -370,12 +389,22 @@ function Dashboard({
                             <Route
                                 exact
                                 path={dashboardAutomationReportRoute}
-                                component={DashboardAutomationReport}
+                                render={whenGuidedModerationIsOn(
+                                    props => (
+                                        <DashboardAutomationReport {...props} />
+                                    ),
+                                    <RouteNotFound />,
+                                )}
                             />
                             <Route
                                 exact
                                 path={dashboardGuidedModerationRoute}
-                                component={DashboardGuidedModeration}
+                                render={whenGuidedModerationIsOn(
+                                    props => (
+                                        <DashboardGuidedModeration {...props} />
+                                    ),
+                                    <RouteNotFound />,
+                                )}
                             />
                             <Route
                                 exact

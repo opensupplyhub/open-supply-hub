@@ -652,6 +652,13 @@ export const RELAXED_CLAIM_ELIGIBILITY = 'relaxed_claim_eligibility';
 export const ENABLE_PRODUCTION_LOCATION_PAGE =
     'enable_production_location_page';
 export const ENABLE_MODERATION_PAUSE_INFO = 'enable_moderation_pause_info';
+/*
+ * Guided moderation: the moderator's page for a submitted list, the
+ * contributor's held rows, and the report on what the automated checks are
+ * doing. Off, none of those pages is reachable and nothing links to them,
+ * so a moderator sees and reaches exactly what they do today.
+ */
+export const ENABLE_GUIDED_MODERATION = 'enable_guided_moderation';
 export const ENABLE_CLAIMS_V2_DASHBOARD = 'enable_claims_v2_dashboard';
 export const ENABLE_CLAIM_NAME_ADDRESS_EDIT = 'enable_claim_name_address_edit';
 // "Send them a link to claim" on unclaimed production location profiles.

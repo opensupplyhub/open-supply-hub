@@ -91,6 +91,7 @@ import {
     ENABLE_PRODUCTION_LOCATION_PAGE,
     ENABLE_IDENTITY_RESOLVER,
     EARTH_GENOME_CANDIDATES,
+    ENABLE_GUIDED_MODERATION,
 } from './util/constants';
 
 // Pre-wrapping components outside of Routes to prevent redundant re-renders on component mount
@@ -320,7 +321,14 @@ class Routes extends Component {
                                 <Route
                                     exact
                                     path={heldRowsRoute}
-                                    component={HeldRows}
+                                    render={props => (
+                                        <FeatureFlag
+                                            flag={ENABLE_GUIDED_MODERATION}
+                                            alternative={<RouteNotFound />}
+                                        >
+                                            <HeldRows {...props} />
+                                        </FeatureFlag>
+                                    )}
                                 />
                                 <Route
                                     path={facilityListItemsRoute}

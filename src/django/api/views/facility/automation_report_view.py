@@ -16,6 +16,7 @@ from api.list_automation.report import (
     build_report,
 )
 from api.permissions import IsSuperuser
+from api.list_automation.feature import require_enabled
 
 # A year. Long enough for a seasonal comparison, and bounded because the
 # window is the one thing a caller controls and an unbounded one is a
@@ -37,6 +38,7 @@ def automation_report(request):
     rather than a footnote - several of these numbers are easy to read as
     an accuracy rate they are not.
     '''
+    require_enabled()
     raw = request.query_params.get('window_days')
     if raw is None:
         window_days = DEFAULT_WINDOW_DAYS
