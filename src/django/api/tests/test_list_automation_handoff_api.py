@@ -6,9 +6,12 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.urls import reverse
 from rest_framework.test import APITestCase
+from waffle.testutils import override_switch
 
+from api.list_automation.auto_approval import SWITCH
 from api.models import (
     FacilityList,
+    FacilityListItem,
     FacilityListItemErrorTag,
     ListModerationOverride,
     User,
@@ -259,6 +262,148 @@ class HandoffApiTest(APITestCase, GuidedModerationTestBase):
         self.assertEqual(response.json()['rows_without_a_verdict'], 1)
         self.first.refresh_from_db()
         self.assertTrue(self.first.automated_check_incomplete)
+
+
+class AutoApprovalThroughHandoffTest(APITestCase, GuidedModerationTestBase):
+    '''
+    The v2 path end to end: the checks finish, the clean rows load, the
+    flagged ones wait, the contributor fixes them and the next run lets
+    them go.
+    '''
+
+    def setUp(self):
+        super().setUp()
+        self.superuser_email = 'superuser@example.com'
+        self.superuser_password = 'superuser'
+        User.objects.create_superuser(
+            self.superuser_email, self.superuser_password
+        )
+        self.first = self.item(0)
+        self.second = self.item(1)
+        self.url = reverse(
+            'facility-list-list-automation-handoff',
+            args=[self.facility_list.pk],
+        )
+        self.client.login(
+            email=self.superuser_email, password=self.superuser_password
+        )
+
+    def post(self, rows):
+        with self.captureOnCommitCallbacks(execute=True):
+            return self.client.post(
+                self.url,
+                payload(rows, list_id=self.facility_list.pk),
+                format='json',
+            )
+
+    def test_the_switch_off_leaves_the_list_to_a_moderator(self):
+        response = self.post([prow(2, [ptag('address_po_box')]), prow(3)])
+
+        self.assertFalse(response.json()['auto_approval']['ran'])
+        self.facility_list.refresh_from_db()
+        self.assertEqual(self.facility_list.status, FacilityList.PENDING)
+
+    @override_switch(SWITCH, active=True)
+    def test_a_run_approves_the_list_without_a_moderator(self):
+        response = self.post([prow(2, [ptag('address_po_box')]), prow(3)])
+
+        auto = response.json()['auto_approval']
+        self.assertTrue(auto['ran'])
+        self.assertEqual(auto['pending_rows'], 1)
+        self.assertEqual(auto['approved_rows'], 1)
+        self.facility_list.refresh_from_db()
+        self.assertEqual(self.facility_list.status, FacilityList.APPROVED)
+        self.first.refresh_from_db()
+        self.assertEqual(self.first.status, FacilityListItem.ITEM_PENDING)
+
+    @override_switch(SWITCH, active=True)
+    def test_a_later_run_releases_a_row_the_contributor_fixed(self):
+        # Step 4: the contributor fixes the pending row, the checks run
+        # again, and the fixed row is approved. Under the first version of
+        # the "already decided" guard this second run was refused and the
+        # row could never be released.
+        self.post([prow(2, [ptag('address_po_box')]), prow(3)])
+
+        response = self.post([prow(2), prow(3)])
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['auto_approval']['rows_released'], 1)
+        self.first.refresh_from_db()
+        self.assertEqual(self.first.status, FacilityListItem.PARSED)
+
+    @override_switch(SWITCH, active=True)
+    def test_a_row_that_is_still_broken_keeps_waiting(self):
+        self.post([prow(2, [ptag('address_po_box')]), prow(3)])
+
+        response = self.post([prow(2, [ptag('address_po_box')]), prow(3)])
+
+        self.assertEqual(response.json()['auto_approval']['rows_released'], 0)
+        self.first.refresh_from_db()
+        self.assertEqual(self.first.status, FacilityListItem.ITEM_PENDING)
+
+    @override_switch(SWITCH, active=True)
+    def test_a_list_with_an_unjudged_row_still_needs_a_moderator(self):
+        response = self.post([prow(2, needs_review=True), prow(3)])
+
+        auto = response.json()['auto_approval']
+        self.assertFalse(auto['ran'])
+        self.assertIn('no verdict', auto['reason'])
+        self.facility_list.refresh_from_db()
+        self.assertEqual(self.facility_list.status, FacilityList.PENDING)
+
+    @override_switch(SWITCH, active=True)
+    def test_a_finished_list_takes_no_further_run(self):
+        # Every row went out, so there is nothing left waiting.
+        self.post([prow(2), prow(3)])
+
+        response = self.post([prow(2, [ptag('address_po_box')]), prow(3)])
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_turning_the_switch_off_does_not_strand_the_waiting_rows(self):
+        # The switch has to be a kill-switch. Accepting this run with it off
+        # would rewrite the tags - clearing the one holding the row - while
+        # the code that releases a row never runs, leaving it held for good
+        # with nothing left that could let it go.
+        with override_switch(SWITCH, active=True):
+            self.post([prow(2, [ptag('address_po_box')]), prow(3)])
+
+        response = self.post([prow(2), prow(3)])
+
+        self.assertEqual(response.status_code, 409)
+        self.assertIn('turned off', response.json()['detail'])
+        self.first.refresh_from_db()
+        self.assertEqual(self.first.status, FacilityListItem.ITEM_PENDING)
+        self.assertTrue(self.first.is_flagged)
+
+    @override_switch(SWITCH, active=True)
+    def test_a_rejected_list_does_not_release_its_waiting_rows(self):
+        # The contributor's data was refused. Releasing a row now would put
+        # on OS Hub exactly what the rejection kept off it.
+        self.post([prow(2, [ptag('address_po_box')]), prow(3)])
+        self.facility_list.refresh_from_db()
+        self.facility_list.status = FacilityList.REJECTED
+        self.facility_list.save()
+
+        response = self.post([prow(2), prow(3)])
+
+        self.assertEqual(response.status_code, 400)
+        self.first.refresh_from_db()
+        self.assertEqual(self.first.status, FacilityListItem.ITEM_PENDING)
+
+    @override_switch(SWITCH, active=True)
+    def test_a_deactivated_list_does_not_release_its_waiting_rows(self):
+        # Same for a list the contributor withdrew themselves.
+        self.post([prow(2, [ptag('address_po_box')]), prow(3)])
+        self.source.refresh_from_db()
+        self.source.is_active = False
+        self.source.save()
+
+        response = self.post([prow(2), prow(3)])
+
+        self.assertEqual(response.status_code, 400)
+        self.first.refresh_from_db()
+        self.assertEqual(self.first.status, FacilityListItem.ITEM_PENDING)
 
 
 class IngestHandoffCommandTest(GuidedModerationTestBase):

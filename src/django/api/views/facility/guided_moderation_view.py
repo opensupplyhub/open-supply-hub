@@ -245,6 +245,15 @@ def _override_request(request, pk, apply):
     try:
         with transaction.atomic():
             result = apply(source, item_ids, code, request.user)
+            # A moderator clearing the last critical error from a held row is
+            # what releases it, so the list has to be handed on for the row to
+            # reach OS Hub. On commit, like every other hand-off: a worker
+            # started while the release was uncommitted would read the row as
+            # still held and skip it.
+            if result.released and not DEBUG:
+                transaction.on_commit(
+                    lambda: submit_jobs(facility_list)
+                )
     except ModerationError as exc:
         return Response(
             {'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST
@@ -257,6 +266,7 @@ def _override_request(request, pk, apply):
     return Response({
         'changed': result.changed,
         'unchanged': result.unchanged,
+        'released': result.released,
         'counts': {
             'total': len(items),
             'to_remove': len(to_remove),
