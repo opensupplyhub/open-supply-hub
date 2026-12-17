@@ -13,6 +13,7 @@ import BackToSearch from '../Sidebar/BackToSearch/BackToSearch';
 import NavBar from '../Sidebar/NavBar/NavBar';
 import SupplyChain from '../Sidebar/SupplyChain/SupplyChain';
 import ContributeFields from '../Sidebar/ContributeFields/ContributeFields';
+import ProfileCompletenessCard from '../Sidebar/ProfileCompletenessCard/ProfileCompletenessCard';
 import ProductionLocationDetailsContent from '../ProductionLocationDetailsContent/ProductionLocationDetailsContent';
 
 import {
@@ -149,6 +150,7 @@ function ProductionLocationDetailsContainer({
                         <div className={classes.navBar}>
                             <NavBar />
                         </div>
+                        <ProfileCompletenessCard />
                         <ContributeFields osId={osID} />
                         <SupplyChain />
                     </Grid>

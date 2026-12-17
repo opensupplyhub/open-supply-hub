@@ -23,6 +23,8 @@ import { getCandidateFromFacilityPayload } from '../../../util/candidates';
 
 import productionLocationDetailsContentStyles from './styles';
 import OsIdBadge from '../Heading/OsIdBadge/OsIdBadge';
+import ProfileCompletenessSections from '../ProfileCompleteness/ProfileCompletenessSections';
+import useProfileCompleteness from '../ProfileCompleteness/hooks';
 
 const ProductionLocationDetailsContent = ({
     classes,
@@ -42,6 +44,10 @@ const ProductionLocationDetailsContent = ({
     ]);
     // Suggested match the voter is comparing on the map (OSDEV-3247).
     const [highlightedMatchOsId, setHighlightedMatchOsId] = useState(null);
+    // Null while the show_profile_completeness switch is off.
+    const profileCompleteness = useProfileCompleteness(osId, {
+        skip: !!embed || !!candidate,
+    });
 
     // Satellite-detected candidate (OSDEV-3247): no contributors, claims
     // or extended fields exist yet, so those sections are replaced by the
@@ -134,6 +140,10 @@ const ProductionLocationDetailsContent = ({
                 data={data}
             />
             <PartnerDataContainer />
+            <ProfileCompletenessSections
+                className={classes.containerItem}
+                profileCompleteness={profileCompleteness}
+            />
         </div>
     );
 };
