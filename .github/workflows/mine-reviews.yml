@@ -109,7 +109,9 @@ jobs:
           prompt: |
             Use the mine-reviews skill at .agent/skills/mine-reviews/SKILL.md.
 
-            The stage 1 evidence pack is at ./evidence-pack.json.
+            The stage 1 evidence pack is at ./evidence-pack.json. It is
+            already built. Read it, and do not run mine_reviews.py: the
+            uploaded artifact has to be the pack your proposals came from.
 
             Follow the skill exactly. In particular:
               - cluster only findings labelled "accepted";

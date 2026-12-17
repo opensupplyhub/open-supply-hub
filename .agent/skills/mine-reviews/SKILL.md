@@ -26,10 +26,21 @@ stage 2: the judgment.
   reviewer list.
 - **Never invent a finding.** Every proposed rule cites the comment URLs it came
   from. If a rule cannot be traced to specific comments, drop it.
+- **Never regenerate the evidence pack.** Stage 1 already ran; see Inputs. The
+  published artifact has to be the pack you actually clustered.
 
 ## Inputs
 
-An evidence pack from stage 1:
+**The evidence pack already exists. Read it, do not build it.** Stage 1 has
+run before you were invoked, and the prompt gives you the path (in the job,
+`./evidence-pack.json`). Running `mine_reviews.py` yourself re-mines the
+comments over whatever window you happen to pass, which wastes a minute of API
+calls and, far worse, means the pack published as the build artifact is no
+longer the one your proposals came from. That artifact is the record of what
+the team's review history actually said; it has to match.
+
+Generate a pack by hand only when working outside the job, on a window you
+chose deliberately:
 
 ```bash
 python3 .agent/brain/mine_reviews.py --since 2026-11-01 --out /tmp/pack.json
