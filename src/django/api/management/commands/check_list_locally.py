@@ -24,6 +24,15 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
 from api.list_automation import IngestError, ingest_handoff
+from api.list_automation.list_state import still_releasing
+from api.list_automation.pending import release_fixed_rows
+from api.list_automation.recheck import (
+    RecheckError,
+    apply_recheck,
+    mark_dispatched,
+    open_recheck,
+    record_failure,
+)
 from api.list_automation.contract import (
     SUPPORTED_CONTRACT_VERSION,
     row_number_for,
@@ -191,6 +200,17 @@ class Command(BaseCommand):
                 'exercise the path where a list cannot be auto-approved.'
             ),
         )
+        parser.add_argument(
+            '--recheck',
+            action='store_true',
+            help=(
+                'Answer the open recheck on this list instead of checking '
+                'the whole list: run the rules over the rows that recheck '
+                'was asked for, and apply the result to those rows only. '
+                'This is what the pipeline would do, standing in for a '
+                'dispatcher OS Hub does not have yet.'
+            ),
+        )
 
     def handle(self, *args, **options):
         # These verdicts did not come from the pipeline. On a real database
@@ -223,6 +243,10 @@ class Command(BaseCommand):
                 f'the number of rows on this list.'
             )
 
+        if options['recheck']:
+            self._recheck(facility_list, source, items, incomplete)
+            return
+
         payload = build_payload(
             facility_list, items, self._severities(), incomplete
         )
@@ -237,6 +261,73 @@ class Command(BaseCommand):
             raise CommandError(f'The hand-off was refused: {exc}') from exc
 
         self._report(facility_list, report, incomplete)
+
+    def _recheck(self, facility_list, source, items, incomplete):
+        """
+        Answer the open recheck, standing in for the pipeline.
+
+        The payload covers the rows that recheck was asked for and no
+        others, which is what the real thing has to do: the rows outside it
+        carry verdicts this run never looked at.
+
+        `--incomplete-rows` still applies, so a row can come back without a
+        verdict a second time - which is the case worth seeing, because it
+        is the one where asking again does not help.
+        """
+        recheck = open_recheck(source)
+        if recheck is None:
+            raise CommandError(
+                f'List {facility_list.pk} has no recheck waiting. Press '
+                f'"Re-run the checks" on the moderation page first, or run '
+                f'this without --recheck to check the whole list.'
+            )
+
+        wanted = set(recheck.row_indexes or [])
+        rows = [item for item in items if item.row_index in wanted]
+        if len(rows) != len(wanted):
+            raise CommandError(
+                f'This recheck covers {len(wanted)} row(s) but only '
+                f'{len(rows)} of them are still on the list. A row was '
+                f'deleted after the recheck was asked for.'
+            )
+
+        mark_dispatched(recheck)
+        payload = build_payload(
+            facility_list, rows, self._severities(), min(incomplete, len(rows))
+        )
+        try:
+            recheck, report = apply_recheck(recheck, payload)
+        except (IngestError, RecheckError) as exc:
+            record_failure(recheck, exc)
+            raise CommandError(f'The recheck was refused: {exc}') from exc
+
+        # The same release the real door does, so the command shows what a
+        # recheck is for: a row the second run cleared stops waiting.
+        released = 0
+        if still_releasing(facility_list, source):
+            released = release_fixed_rows(facility_list, source, submit=None)
+
+        still_waiting = report.incomplete_rows
+        self.stdout.write(self.style.SUCCESS(
+            f'Re-checked {report.rows} row(s) of "{facility_list.name}": '
+            f'{report.tags_created} tag(s) written, '
+            f'{report.tags_removed} replaced.'
+        ))
+        if released:
+            self.stdout.write(self.style.SUCCESS(
+                f'{released} row(s) that were waiting have been released. '
+                f'In a running system the worker loads them from here; this '
+                f'command does not start one.'
+            ))
+        if still_waiting:
+            self.stdout.write(self.style.WARNING(
+                f'{still_waiting} of them came back without a verdict '
+                f'again, so they are still in "Checks did not finish".'
+            ))
+        self.stdout.write(
+            f'Open /dashboard/guided-moderation/{facility_list.pk} as a '
+            f'superuser.'
+        )
 
     def _list(self, pk):
         try:

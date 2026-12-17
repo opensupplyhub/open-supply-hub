@@ -25,6 +25,7 @@ from api.list_automation.decision import (
 from api.list_automation.feedback_email import build_draft
 from api.list_automation.list_state import still_releasing
 from api.list_automation.pending import pending_queryset
+from api.list_automation.recheck import latest_recheck
 from api.list_automation.moderation import (
     ModerationError,
     add_tag,
@@ -42,6 +43,7 @@ from api.models import (
 )
 from api.permissions import IsSuperuser
 from api.list_automation.feature import require_enabled
+from .list_recheck_view import serialize_recheck
 
 # Mirror the columns these values are written to. `note` is a TextField with
 # no database limit, so its bound is only there to keep a pasted document out
@@ -247,6 +249,12 @@ def guided_moderation(request, pk):
             if column.strip()
         ],
         'counts': _serialize_counts(source, items, to_remove, to_approve),
+        # What became of the last request to re-run the checks on the rows
+        # that came back without a verdict, or None if there has not been
+        # one. Sent with the list rather than fetched separately: it is
+        # read beside the rows it is about, and a second request would make
+        # the two able to disagree.
+        'recheck': serialize_recheck(latest_recheck(source)),
         'to_remove': [_serialize_item(item) for item in to_remove],
         'to_approve': [_serialize_item(item) for item in to_approve],
         'catalog': [

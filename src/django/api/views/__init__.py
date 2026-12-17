@@ -45,6 +45,10 @@ from .facility.guided_moderation_view import (
     remove_error_tag,
 )
 from .facility.list_automation_handoff_view import ingest_list_handoff
+from .facility.list_recheck_view import (
+    ingest_recheck_result,
+    request_row_recheck,
+)
 from .facility.automation_report_view import automation_report
 from .facility.list_row_review_view import held_rows, request_row_review
 from .facility.row_review_queue_view import (

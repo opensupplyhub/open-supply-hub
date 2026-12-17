@@ -335,6 +335,16 @@ internal_apis = [
         name='facility-list-list-automation-handoff',
     ),
     path(
+        'api/facility-lists/<int:pk>/guided-moderation/recheck/',
+        views.request_row_recheck,
+        name='facility-list-request-row-recheck',
+    ),
+    path(
+        'api/facility-lists/<int:pk>/list-automation/recheck/<uuid:token>/',
+        views.ingest_recheck_result,
+        name='facility-list-ingest-recheck-result',
+    ),
+    path(
         'api/facility-lists/<int:pk>/guided-moderation/review-requests/',
         views.row_review_queue,
         name='facility-list-row-review-queue',
