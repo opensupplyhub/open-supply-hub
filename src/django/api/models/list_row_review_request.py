@@ -1,4 +1,5 @@
 from django.db import models
+from django.db.models import JSONField
 
 
 class ListRowReviewRequest(models.Model):
@@ -49,6 +50,19 @@ class ListRowReviewRequest(models.Model):
         help_text=('What the contributor says about the row. Required: a '
                    'request with no explanation gives the moderator nothing '
                    'the error tag did not already tell them.')
+    )
+    # Snapshotted at raise time, for the same reason the override log
+    # denormalises its code: by the time anyone counts these, the tags are
+    # gone. A request answered by releasing the row is answered *because*
+    # the critical tags were deleted, so reading the row's tags afterwards
+    # to find out what was disputed finds nothing - which would make a
+    # successful challenge the one outcome impossible to count.
+    disputed_codes = JSONField(
+        default=list,
+        null=False,
+        blank=True,
+        help_text=('The critical error codes on the row when the '
+                   'contributor asked, as they stood at that moment.')
     )
     # SET_NULL so closing a contributor account does not delete the record
     # of a request that may already have changed what is on OS Hub.

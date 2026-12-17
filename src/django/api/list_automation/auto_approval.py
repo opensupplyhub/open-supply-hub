@@ -43,6 +43,14 @@ from .pending import reconcile
 
 SWITCH = 'enable_list_auto_approval'
 
+# Written into `status_change_reason` on every list approved here, and
+# read back by the report to count them. An empty `status_change_by` alone
+# does not identify an automatic approval - the Django admin lets a staff
+# member set a list's status with no hook that fills it in, and several
+# fixture commands create approved lists the same way - so the report
+# would otherwise count a hand-edited list as one the automation decided.
+AUTO_APPROVAL_MARKER = 'Approved automatically'
+
 
 class AutoApprovalError(Exception):
     '''This list cannot be approved without a moderator.'''
@@ -127,7 +135,7 @@ def auto_approve(facility_list, source, checked_rows, submit=None):
     # empty is what tells a report which lists went out without a person,
     # which is the number v2 has to be able to answer for.
     facility_list.status_change_reason = (
-        f'Approved automatically: {len(report.made_pending)} row(s) are '
+        f'{AUTO_APPROVAL_MARKER}: {len(report.made_pending)} row(s) are '
         f'waiting for the contributor.'
     )
     # The list this one replaces stops being the live one, the same as a

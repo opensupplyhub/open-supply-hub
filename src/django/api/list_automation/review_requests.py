@@ -46,6 +46,21 @@ class ReviewRequestError(Exception):
     '''This request cannot be raised or answered.'''
 
 
+def _critical_codes(item):
+    '''
+    The critical codes on this row right now, sorted.
+
+    Snapshotted onto the request because a request is answered by the row
+    being released, and a row is released once these are gone - so by the
+    time anyone counts what was disputed, the evidence has been deleted.
+    '''
+    return sorted({
+        applied.error_tag.code
+        for applied in item.error_tags.all()
+        if applied.error_tag.is_critical
+    })
+
+
 def open_request_for(item):
     '''The request waiting on this row, or None.'''
     return (
@@ -144,6 +159,7 @@ def raise_request(item, contributor_user, message):
             facility_list_item=locked,
             message=message,
             created_by=contributor_user,
+            disputed_codes=_critical_codes(locked),
         )
     except IntegrityError as exc:
         # The partial unique constraint caught a second request racing this

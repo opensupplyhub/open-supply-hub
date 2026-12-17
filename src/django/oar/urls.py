@@ -355,6 +355,11 @@ internal_apis = [
         views.request_row_review,
         name='facility-list-request-row-review',
     ),
+    path(
+        'api/list-automation/report/',
+        views.automation_report,
+        name='list-automation-report',
+    ),
     path('api/geocoder/', views.get_geocoding, name='get_geocoding'),
 ] + static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)
 
