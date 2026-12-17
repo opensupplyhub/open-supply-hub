@@ -37,6 +37,7 @@ import {
 } from '../../../Shared/VerificationOptionLabel/VerificationOptionLabel';
 import InputErrorText from '../../../../Contribute/InputErrorText';
 import ClaimLiveCheckFieldFixes from '../../../../ClaimLiveCheck/ClaimLiveCheckFieldFixes';
+import { hadDocuments } from '../../../../ClaimLiveCheck/utils';
 import { selectStyles } from '../../styles';
 import { CLAIM_PII_WARNING_TEXT } from '../../../../../util/constants';
 
@@ -336,6 +337,12 @@ const ContactInfoStep = ({
                                     )
                                 }
                                 flagged={Boolean(liveCheckFixes.employment)}
+                                askForDifferent={
+                                    Boolean(liveCheckFixes.employment) &&
+                                    hadDocuments(
+                                        Object.values(liveCheckFixes).flat(),
+                                    )
+                                }
                             />
                             <ClaimLiveCheckFieldFixes
                                 fixes={liveCheckFixes.employment}

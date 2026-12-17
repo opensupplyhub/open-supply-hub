@@ -4,9 +4,13 @@ import Button from '@material-ui/core/Button';
 import Typography from '@material-ui/core/Typography';
 import { withStyles } from '@material-ui/core/styles';
 
-import { CLAIM_LIVE_CHECK_FIELD_LABELS, makeFixBannerTitle } from './constants';
+import {
+    CLAIM_LIVE_CHECK_FIELD_LABELS,
+    makeFixBannerTitle,
+    SAME_DOCUMENTS_TEXT,
+} from './constants';
 import { fixBannerStyles } from './styles';
-import { focusFixField } from './utils';
+import { focusFixField, getShownFixes, hadDocuments } from './utils';
 
 // The banner at the top of the pending claim edit page while the
 // claim's latest check did not pass: one link per flagged field.
@@ -15,14 +19,18 @@ const ClaimLiveCheckFixBanner = ({ classes, fixesByField }) => {
     if (fields.length === 0) {
         return null;
     }
-    const fixCount = fields.reduce(
-        (count, field) => count + fixesByField[field].length,
-        0,
+    const fixes = fields.reduce(
+        (all, field) => [...all, ...fixesByField[field]],
+        [],
     );
+    const claimHadDocuments = hadDocuments(fixes);
     return (
         <div className={classes.banner} role="status">
             <Typography component="h2" className={classes.bannerTitle}>
-                {makeFixBannerTitle(fixCount)}
+                {makeFixBannerTitle(
+                    getShownFixes(fixes).length,
+                    claimHadDocuments,
+                )}
             </Typography>
             <ul className={classes.bannerLinks}>
                 {fields.map(field => (
@@ -39,6 +47,11 @@ const ClaimLiveCheckFixBanner = ({ classes, fixesByField }) => {
                     </li>
                 ))}
             </ul>
+            {claimHadDocuments && (
+                <Typography className={classes.bannerText}>
+                    {SAME_DOCUMENTS_TEXT}
+                </Typography>
+            )}
         </div>
     );
 };

@@ -15,9 +15,11 @@ export const CLAIM_LIVE_CHECK_FIELD_LABELS = Object.freeze({
     [CLAIM_LIVE_CHECK_FIELDS.ADDRESS]: 'Company address verification',
 });
 
-// The preset fixes, keyed as the API names them. `targets` are CSS
-// selectors on the pending claim edit page: the claimant is taken to
-// the first one that is on the page.
+// The preset fixes, keyed as the API names them. `text` is the line in
+// a list that already says to upload. `instruction` is the same line
+// for under a field of the pending claim edit page, where it stands on
+// its own. `targets` are CSS selectors on that page: the claimant is
+// taken to the first one that is on the page.
 const ADDRESS_PROOF_TARGETS = Object.freeze([
     'label[for="company-address-verification-documents"]',
     '#locationAddressVerificationMethod',
@@ -25,18 +27,25 @@ const ADDRESS_PROOF_TARGETS = Object.freeze([
 
 export const CLAIM_LIVE_CHECK_FIXES = Object.freeze({
     upload_document: Object.freeze({
-        text: 'Upload a document. Claims with a document are approved fastest.',
+        text:
+            'A document that shows the name and address of the production location. A scan or screenshot is fine.',
+        instruction:
+            'Upload a document that shows the name and address of the production location. A scan or screenshot is fine.',
         field: CLAIM_LIVE_CHECK_FIELDS.ADDRESS,
         targets: ADDRESS_PROOF_TARGETS,
     }),
     unreadable_document: Object.freeze({
-        text: 'A document could not be read. Upload a clearer photo or a PDF.',
+        text: 'A clearer scan or screenshot, or a different document.',
+        instruction:
+            'Upload a clearer scan or screenshot, or a different document.',
         field: CLAIM_LIVE_CHECK_FIELDS.ADDRESS,
         targets: ADDRESS_PROOF_TARGETS,
     }),
     name_and_company_document: Object.freeze({
         text:
-            'Add a document that shows your name and your company. For example a business card, employment letter or ID badge.',
+            'A document that shows your name and your role at the production location, such as an employment badge or letter of employment.',
+        instruction:
+            'Upload a document that shows your name and your role at the production location, such as an employment badge or letter of employment.',
         field: CLAIM_LIVE_CHECK_FIELDS.EMPLOYMENT,
         targets: Object.freeze([
             'label[for="employment-verification-upload"]',
@@ -44,13 +53,18 @@ export const CLAIM_LIVE_CHECK_FIXES = Object.freeze({
         ]),
     }),
     company_name_document: Object.freeze({
-        text: 'Add an official document that shows the company name.',
+        text:
+            'A document that shows the name of the production location, such as a registration document.',
+        instruction:
+            'Upload a document that shows the name of the production location, such as a registration document.',
         field: CLAIM_LIVE_CHECK_FIELDS.ADDRESS,
         targets: ADDRESS_PROOF_TARGETS,
     }),
     company_address_document: Object.freeze({
         text:
-            'Add an official document that shows the company address. For example a utility bill or business registration.',
+            'A document that shows the name and address of the production location, such as a utility bill or registration document.',
+        instruction:
+            'Upload a document that shows the name and address of the production location, such as a utility bill or registration document.',
         field: CLAIM_LIVE_CHECK_FIELDS.ADDRESS,
         targets: ADDRESS_PROOF_TARGETS,
     }),
@@ -107,15 +121,37 @@ export const PASSED_TITLE = 'Your claim is approved.';
 
 export const NOT_PASSED_TITLE =
     'Your claim is submitted, but it did not pass the check.';
-export const makeFixLabel = count =>
-    count === 1 ? 'Fix this:' : `Fix these ${count} things:`;
+// Shown when the claim had documents: the problem is with them.
+export const NOT_PASSED_DOCUMENTS_TITLE =
+    'Your claim is submitted, but we could not verify it from the documents you shared.';
+// The fix a claim gets when it had no document at all. Nothing is
+// called "different" then, because there is no earlier document.
+export const NO_DOCUMENTS_FIX = 'upload_document';
+// These ask for a document that also answers NO_DOCUMENTS_FIX, so that
+// line is not shown next to them.
+export const FIXES_COVERING_NO_DOCUMENTS = Object.freeze([
+    'company_name_document',
+    'company_address_document',
+]);
+const makeUploadTitle = (count, hadDocuments) => {
+    if (hadDocuments) {
+        return count === 1
+            ? 'Upload a different document'
+            : 'Upload different documents';
+    }
+    return count === 1 ? 'Upload a document' : 'Upload documents';
+};
+export const makeFixLabel = (count, hadDocuments) =>
+    `${makeUploadTitle(count, hadDocuments)}:`;
+export const SAME_DOCUMENTS_TEXT =
+    'We have already checked the documents on your claim. Uploading the same ones again will not change the result.';
 export const GO_BACK_BUTTON_TEXT = 'Update my claim';
 export const CHOOSE_ONE_LABEL = 'Choose one:';
 export const CHOICES_HELPER_TEXT =
-    'Updating opens each field that needs a change. Skipping means a person reviews the claim, which can take much longer.';
+    'Updating opens each field that needs a change. If you wait, a person will review your claim, which can take up to 15 business days.';
 export const CHOICES_NO_CHECKS_HELPER_TEXT =
-    'Updating opens each field that needs a change. A person reviews the claim either way, which can take much longer.';
-export const LEAVE_BUTTON_TEXT = 'Skip this and wait for a person to review';
+    'Updating opens each field that needs a change. We have received your claim, and a person will review it, which can take up to 15 business days.';
+export const LEAVE_BUTTON_TEXT = 'Wait for a person to review';
 
 export const UNAVAILABLE_TITLE = 'This is taking longer than usual.';
 export const UNAVAILABLE_TEXT =
@@ -127,10 +163,9 @@ export const UNAVAILABLE_EMAIL_TEXT =
 // promised by email.
 export const NO_RESULT_TITLE = 'We could not check your claim right now.';
 export const NO_RESULT_TEXT =
-    'Your claim is submitted. A person will review it. You do not need to do anything.';
+    'Your claim is submitted. A person will review it, which can take up to 15 business days. You do not need to do anything.';
 
-export const makeFixBannerTitle = count =>
-    count === 1 ? '1 thing to fix' : `${count} things to fix`;
+export const makeFixBannerTitle = makeUploadTitle;
 
 export const PANEL_SCROLL_MARGIN_PX = 24;
 

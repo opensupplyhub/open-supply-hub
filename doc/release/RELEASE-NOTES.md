@@ -16,6 +16,14 @@ This project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html
 ### Bugfix
 * [OSDEV-3373](https://opensupplyhub.atlassian.net/browse/OSDEV-3373) - Dedupe Hub no longer hangs at startup when every message on the `basic-name` Kafka topic has aged out of retention. Before it starts consuming, `initialize()` in `src/dedupe-hub/api/app/main.py` replays the last message on the topic, but it treated the topic as empty only when its log end offset was 0. Kafka offsets never rewind, so on a used topic that had fully expired, startup sought to an offset that no longer existed, the consumer reset to the log end and `getone()` waited for a message that never came: uvicorn never logged `Application startup complete.`, health checks failed, and the only trace was an INFO-level "offset out of range" line. `initialize()` now also reads the log start offset and skips the replay when the partition is empty, and it bounds the replay fetch to 30 seconds (`STARTUP_REPLAY_TIMEOUT_SECONDS`), after which startup continues with a warning.
 
+### What's new
+* [OSDEV-4103](https://opensupplyhub.atlassian.net/browse/OSDEV-4103) - Clearer wording when a live claim check does not pass (still behind the `claim_live_check` switch). Wording only: the check, its API and the rules that choose the fixes are unchanged.
+    * The result screen asks for a different document ("Upload a different document:" / "Upload different documents:") and says the documents already on the claim were checked, so uploading the same ones again will not change the result. A claim that had no document at all is asked for a first upload and nothing is called "different".
+    * Its second button reads "Wait for a person to review" instead of "Skip this and wait for a person to review", and the screen says a person's review can take up to 15 business days.
+    * On the pending claim edit page the banner and the flagged upload area ask for a different document or file, and the line under each flagged field is a full instruction ("Upload a document that shows...").
+    * The five preset fix lines are reworded in the terms moderators use ("production location", "registration document") in `ClaimLiveCheck/constants.js` and, word for word, in `FIX_TEXTS` in `api/services/claim_live_check_fixes.py`. The ask for a first document is no longer shown next to a company name or address line that already asks for one, on the screen and in the email.
+    * The "did not pass" email (`mail/claim_live_check_not_passed_*`) introduces the lines with "Please upload:" instead of "Fix this:" / "Fix these N things:" and gives the same 15 business days.
+
 ### Release instructions
 * Ensure that the following commands are included in the `post_deployment` command:
     * `migrate`

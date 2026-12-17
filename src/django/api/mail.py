@@ -16,7 +16,7 @@ from api.constants import (
     FacilityClaimReviewNoteTypes,
     FacilityClaimStatuses,
 )
-from api.services.claim_live_check_fixes import FIX_TEXTS
+from api.services.claim_live_check_fixes import shown_fix_texts
 from api.services.facility_claim_review_note_service import (
     create_review_note,
 )
@@ -247,7 +247,7 @@ def send_claim_live_check_not_passed_email(request, facility_claim, fixes,
         'production_location_address': facility.address,
         'production_location_country': COUNTRY_NAMES[facility.country_code],
         'production_location_url': make_facility_url(request, facility),
-        'fixes': [FIX_TEXTS[fix] for fix in fixes],
+        'fixes': shown_fix_texts(fixes),
         'fix_url': fix_url,
         'no_result': no_result,
     }
