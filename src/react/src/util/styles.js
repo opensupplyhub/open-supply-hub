@@ -2167,6 +2167,38 @@ export const makeEditRowTagsDialogStyles = Object.freeze({
     error: Object.freeze({ color: COLOURS.RED, marginTop: '12px' }),
 });
 
+/*
+ * The rows a part-published list has already sent to OS Hub. Spaced away
+ * from the sections above and visibly plainer, because nothing in it is
+ * actionable - it is a record rather than a queue.
+ */
+export const makePublishedRowsSectionStyles = Object.freeze({
+    section: Object.freeze({
+        marginTop: '40px',
+        marginBottom: '32px',
+        padding: '16px',
+    }),
+    header: Object.freeze({
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        flexWrap: 'wrap',
+        gap: '8px',
+    }),
+    title: Object.freeze({ fontSize: '1.15rem' }),
+    prose: Object.freeze({
+        fontSize: '1rem',
+        lineHeight: 1.5,
+        margin: '8px 0',
+    }),
+    capped: Object.freeze({
+        fontSize: '0.95rem',
+        fontStyle: 'italic',
+        margin: '8px 0',
+    }),
+    table: Object.freeze({ marginTop: '8px' }),
+});
+
 export const makeGuidedModerationSectionStyles = Object.freeze({
     section: Object.freeze({ marginBottom: '32px' }),
     clickableRow: Object.freeze({ cursor: 'pointer' }),

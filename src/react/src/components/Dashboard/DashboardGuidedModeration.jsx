@@ -20,6 +20,7 @@ import Typography from '@material-ui/core/Typography';
 
 import EditRowTagsDialog from './EditRowTagsDialog';
 import GuidedModerationSection from './GuidedModerationSection';
+import PublishedRowsSection from './PublishedRowsSection';
 import GuidedModerationEmailDialog from './GuidedModerationEmailDialog';
 import RowReviewQueue from './RowReviewQueue';
 import KeepRowWaitingDialog from './KeepRowWaitingDialog';
@@ -302,6 +303,7 @@ const DashboardGuidedModeration = ({
     rowDeciding,
     rowDecideError,
     decideRow,
+    published,
     email,
     deciding,
     decideError,
@@ -709,6 +711,15 @@ const DashboardGuidedModeration = ({
                         onSort={onSort}
                         numericColumns={numericColumns}
                     />
+                    {/*
+                     * Last, and only on a part-published list. These rows
+                     * are a record of what went out, not work to do, so
+                     * they sit below everything a moderator can act on.
+                     */}
+                    <PublishedRowsSection
+                        published={published}
+                        columns={columns}
+                    />
                 </React.Fragment>
             )}
         </div>
@@ -717,6 +728,7 @@ const DashboardGuidedModeration = ({
 
 DashboardGuidedModeration.defaultProps = {
     rowDecideError: null,
+    published: null,
     error: null,
     applyError: null,
     decideError: null,
@@ -774,6 +786,7 @@ DashboardGuidedModeration.propTypes = {
     rowDecideError: oneOfType([string, arrayOf(string)]),
 
     decideRow: func.isRequired,
+    published: object,
     reviewQueue: shape({
         requests: arrayOf(shape({ id: number })).isRequired,
         count: number.isRequired,
