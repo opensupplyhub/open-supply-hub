@@ -35,11 +35,24 @@ ACCEPTED_REPLY = re.compile(
 # what the team treats as out of scope, which stage 2 turns into suppressions
 # for the review skill rather than into rules.
 REJECTED_REPLY = re.compile(
-    r"(not worried|not concerned|keeping (this|it)|leaving (this|it)|as is|"
+    r"(not worried|not concerned|keeping (this|it)|leaving (this|it)|"
+    r"\bas is\b|"  # bare "as is" also matched inside "as issue"
     r"by design|wont fix|won'?t fix|not critical|intentional|out of scope|"
     r"follow[- ]up ticket|separate ticket)",
     re.I,
 )
+
+# GitHub's reply box quotes the comment being answered. The quoted text is
+# the *other* person's words, so matching against it reads their position as
+# the replier's: a "> this is intentional" quote above "Fixed in abc1234"
+# turned an acceptance into a decline.
+QUOTE_LINE = re.compile(r"^\s*>.*$", re.M)
+
+
+def reply_text(body):
+    """A reply's own words: quotes and markup removed."""
+    return strip_markup(QUOTE_LINE.sub("", body or "")).strip()
+
 
 BOT = re.compile(
     r"(\[bot\]|coderabbit|dependabot|github-advanced-security)", re.I
@@ -53,6 +66,13 @@ ACK_ONLY = re.compile(
     re.I,
 )
 MIN_FINDING_CHARS = 80
+
+# A rolling window wide enough that a recurring mistake can reach the
+# three-pull-request bar inside one run, so no count is carried between runs.
+WINDOW_DAYS = 90
+# High enough to walk back past the whole comment history, because reaching an
+# old window means paging through everything newer than it.
+MAX_PAGES = 200
 
 # Review bodies carry HTML, review-tool markers and badge images. Stage 2 reads
 # the text, so the markup is noise that would crowd out the argument.
@@ -94,9 +114,15 @@ SCENARIO = re.compile(
 # strict prefix: "**oshub-code-review (nit):**" and CodeRabbit's "**Minor**"
 # both say the same thing a few characters in. Look at the opening rather than
 # anchoring, and believe what it says.
+# Match the label form ("nit:", "(nit)", "**Minor**", "Optional.") rather
+# than the bare word, and never inside backticks. `style` as a prop name is
+# not an author calling their own finding a nit, and rating it weak that way
+# disqualifies its whole cluster.
 SELF_DECLARED_NIT = re.compile(
-    r"\b(nit|nitpick|optional|minor|style|quick win)\b", re.I
+    r"(^|[\s*(\[])(nit|nitpick|optional|minor|style|quick win)s?\s*[:)\]*.]",
+    re.I,
 )
+BACKTICKED = re.compile(r"`[^`\n]*`")
 NIT_PREFIX_CHARS = 80
 HEDGED = re.compile(
     r"(not blocking|non[- ]blocking|follow[- ]up|happy to|up to you|"
@@ -135,6 +161,7 @@ def score_finding(text, replies, association):
         signals.append("names the code it means")
     elif identifiers >= 1:
         score += 1
+        signals.append("names some code")
 
     if REASONING.search(text):
         score += 1
@@ -147,13 +174,15 @@ def score_finding(text, replies, association):
         signals.append("flagged high severity")
     if association in ("MEMBER", "OWNER"):
         score += 1
+        signals.append("from a team member")
     if len(replies) >= 2:
         score += 1
         signals.append("drew discussion")
 
     # Self-declared nits and hedges are the reviewer telling you how much
     # weight they wanted the point to carry. Believe them.
-    if SELF_DECLARED_NIT.search(text[:NIT_PREFIX_CHARS]):
+    opening = BACKTICKED.sub(" ", text[:NIT_PREFIX_CHARS])
+    if SELF_DECLARED_NIT.search(opening):
         score -= 2
         signals.append("author marked it low severity")
     if HEDGED.search(text):
@@ -228,6 +257,7 @@ def fetch_comments(repo, since):
     """Pull inline review comments created on or after `since`."""
     comments = []
     page = 1
+    truncated = False
     while True:
         batch = gh_api(
             f"repos/{repo}/pulls/comments"
@@ -239,10 +269,21 @@ def fetch_comments(repo, since):
         if batch[-1]["created_at"] < since:
             break
         page += 1
-        if page > 50:  # Backstop against an unbounded sweep.
-            print("warning: stopped paginating at 50 pages", file=sys.stderr)
+        if page > MAX_PAGES:
+            # The API only pages newest-first, so an old window is reached by
+            # walking back through everything newer. The cap has to clear the
+            # whole history or a backfill chunk silently returns nothing.
+            truncated = True
+            print(
+                f"ERROR: stopped at {MAX_PAGES} pages without reaching "
+                f"{since}. The window is incomplete, so treat this pack as "
+                f"partial rather than as coverage.",
+                file=sys.stderr,
+            )
             break
-    return [c for c in comments if c["created_at"] >= since]
+    reached = comments[-1]["created_at"] if comments else None
+    in_window = [c for c in comments if c["created_at"] >= since]
+    return in_window, reached, truncated
 
 
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", re.M)
@@ -274,7 +315,13 @@ def changes_since(repo, base, head, cache):
     key = (base, head)
     if key in cache:
         return cache[key]
-    if not head or base == head:
+    if not head:
+        # An unreadable pull request head is a failed comparison, not an
+        # empty one. Caching it as "nothing changed" would label findings on
+        # the strength of a call that never succeeded.
+        cache[key] = None
+        return cache[key]
+    if base == head:
         cache[key] = {}
         return cache[key]
     try:
@@ -331,10 +378,22 @@ def label_thread(repo, head, replies, pr_heads, cache):
     changed = changes_since(
         repo, head["original_commit_id"], pr_heads.get(pr_number(head)), cache
     )
-    code_changed = region_changed(changed, head["path"], head.get("line"))
+    # `line` is null on outdated and file-level comments, where falling back
+    # to "any change in the file" is exactly the file-level match that used to
+    # mislabel dismissals as accepted. `original_line` survives both, so
+    # prefer it over giving up the region check.
+    anchor = head.get("line") or head.get("original_line")
+    code_changed = region_changed(changed, head["path"], anchor)
 
-    said_fixed = any(ACCEPTED_REPLY.match(r["body"]) for r in replies)
-    said_no = any(REJECTED_REPLY.search(r["body"][:400]) for r in replies)
+    bodies = [reply_text(r["body"]) for r in replies]
+    # A reply that both acknowledges and declines ("Agreed, but leaving this
+    # as is") is a decline. Counting it as a fix let the acknowledgement win
+    # and inverted the rule that a decline beats other evidence.
+    said_fixed = any(
+        ACCEPTED_REPLY.match(b) and not REJECTED_REPLY.search(b[:400])
+        for b in bodies
+    )
+    said_no = any(REJECTED_REPLY.search(b[:400]) for b in bodies)
 
     # A decline in the thread wins over a nearby edit: the surrounding code
     # moves for all sorts of reasons, and the team's own word is better
@@ -371,22 +430,23 @@ def main():
             "the money goes. 0 means no cap."
         ),
     )
-    parser.add_argument("--ledger", default=".agent/brain/ledger.jsonl")
     parser.add_argument(
         "--out", default="-", help="Evidence pack path, or - for stdout"
     )
     args = parser.parse_args()
 
-    since = args.since or read_watermark(args.ledger)
+    # Always a rolling window, never a watermark carried from the last run.
+    # The three-pull-request bar is recomputed from scratch every time, which
+    # is what makes a run idempotent and a missed run free. An earlier version
+    # let a ledger watermark win here, which quietly shrank the window to
+    # "since you last ran" and contradicted every description of it.
+    since = args.since
     if not since:
-        # A rolling window wide enough that a recurring mistake can reach the
-        # three-pull-request bar inside one run, so the count does not have to
-        # be carried between runs.
-        start = datetime.now(timezone.utc) - timedelta(days=90)
+        start = datetime.now(timezone.utc) - timedelta(days=WINDOW_DAYS)
         since = start.strftime("%Y-%m-%d")
     since = f"{since}T00:00:00Z" if len(since) == 10 else since
 
-    comments = fetch_comments(args.repo, since)
+    comments, reached, truncated = fetch_comments(args.repo, since)
     if args.until:
         until = args.until
         if len(until) == 10:
@@ -411,7 +471,14 @@ def main():
     cache = {}
     findings = []
     for root, thread in threads.items():
-        head = by_id.get(root) or thread[0]
+        # A thread whose root predates the window is only partly visible. Its
+        # first *reply* would otherwise be promoted to the finding, attributing
+        # the author's own "fixed it" note to them as a review comment and
+        # discarding the thread's real verdict. Every window boundary produces
+        # these, so skip them rather than mislabel them.
+        head = by_id.get(root)
+        if head is None:
+            continue
         replies = [c for c in thread if c["id"] != head["id"]]
         author = head["user"]["login"]
 
@@ -485,6 +552,9 @@ def main():
     pack = {
         "repo": args.repo,
         "since": since,
+        # So a partial sweep cannot be read as full coverage of the window.
+        "oldest_comment_reached": reached,
+        "window_incomplete": truncated,
         "until": args.until,
         "generated_from_comments": len(comments),
         "dropped_below_cap": dropped,
@@ -497,7 +567,9 @@ def main():
     if args.out == "-":
         print(output)
     else:
-        with open(args.out, "w") as handle:
+        # Review bodies carry non-ASCII routinely, so do not leave the
+        # encoding to the platform default.
+        with open(args.out, "w", encoding="utf-8") as handle:
             handle.write(output)
         print(
             f"{len(findings)} findings "
@@ -505,17 +577,6 @@ def main():
             f"{counts['unresolved']} unresolved) -> {args.out}",
             file=sys.stderr,
         )
-
-
-def read_watermark(path):
-    """Latest `until` recorded in the ledger, so runs do not overlap."""
-    try:
-        with open(path) as handle:
-            entries = [json.loads(line) for line in handle if line.strip()]
-    except FileNotFoundError:
-        return None
-    stamps = [e["until"] for e in entries if "until" in e]
-    return max(stamps) if stamps else None
 
 
 if __name__ == "__main__":

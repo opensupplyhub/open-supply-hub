@@ -144,9 +144,15 @@ deletion step.
 ## The ledger
 
 `ledger.jsonl` is append-only. It records every rule proposed, accepted or
-turned down, so a rule the team declined is never proposed a second time. Its
-newest `until` value is the watermark the next run starts from, which is what
-stops runs overlapping or leaving a gap.
+turned down, and that is its only job: so a rule the team declined is never
+proposed a second time.
+
+It deliberately does **not** record where the last run stopped. An earlier
+version did, and the window then started from that mark instead of 90 days
+back, so every run after the first saw only the days since the previous one.
+That silently defeated the three-pull-request bar, because a pattern recurring
+over two months could never be counted inside a one-month window. The window
+is always rolling and never remembers.
 
 ## Requirements
 

@@ -160,11 +160,13 @@ single run and open a pull request that proposes nothing.
 Then append one line per decision to `.agent/brain/ledger.jsonl`:
 
 ```json
-{"date":"2026-12-17","until":"2026-12-17","rule":"encode values interpolated into query strings","status":"proposed","pr":1560,"sources":[1515,1531,1545],"destination":"src/react/AGENTS.md"}
+{"date":"2026-12-17","rule":"encode values interpolated into query strings","status":"proposed","pr":1560,"sources":[1515,1531,1545],"destination":"src/react/AGENTS.md"}
 ```
 
-The `until` field is the watermark: the next run starts from the newest one, so
-windows never overlap or leave a gap.
+**Do not record where this run stopped.** The ledger holds decisions, not a
+watermark. The window is always a rolling 90 days, recomputed from scratch,
+which is what lets a pattern spread over two months reach three pull requests
+in a single run.
 
 ## What the evidence already says
 

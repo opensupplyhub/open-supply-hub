@@ -133,6 +133,17 @@ class ScoreFinding(unittest.TestCase):
         self.assertLess(nit, plain)
         self.assertIn("author marked it low severity", signals)
 
+    def test_a_backticked_identifier_is_not_a_self_declared_nit(self):
+        # `style` as a prop name was read as the author calling their own
+        # finding a nit, which rated a correctness bug weak and disqualified
+        # its whole cluster from promotion.
+        score, signals, tier = self.score(
+            "The `style` prop here overrides the theme token on every "
+            "render for all users, so the override never takes effect."
+        )
+        self.assertNotIn("author marked it low severity", signals)
+        self.assertNotEqual(tier, "weak")
+
     def test_severity_label_is_read_even_when_not_a_prefix(self):
         # CodeRabbit writes "**Minor**" and the review skill writes
         # "(nit):" a few characters in. Both are the author rating their own
@@ -189,6 +200,25 @@ class IsoDay(unittest.TestCase):
                 miner.iso_day(bad)
 
 
+class ReplyMatching(unittest.TestCase):
+    """Each of these mislabelled real threads before it was fixed."""
+
+    def test_quoted_text_is_not_read_as_the_replier(self):
+        # GitHub's reply box quotes the comment being answered, so the other
+        # person's words were being scored as the replier's position.
+        body = "> this looks intentional to me\n\nFixed in abc1234."
+        text = miner.reply_text(body)
+        self.assertTrue(miner.ACCEPTED_REPLY.match(text))
+        self.assertIsNone(miner.REJECTED_REPLY.search(text))
+
+    def test_as_is_does_not_match_inside_as_issue(self):
+        body = "Good point, same as issues we hit before, will update"
+        self.assertIsNone(miner.REJECTED_REPLY.search(body))
+
+    def test_as_is_still_matches_a_real_decline(self):
+        self.assertTrue(miner.REJECTED_REPLY.search("Leaving as is for now."))
+
+
 class LabelThread(unittest.TestCase):
     def setUp(self):
         self.heads = {1506: "zzz"}
@@ -230,6 +260,22 @@ class LabelThread(unittest.TestCase):
     def test_silence_is_unresolved_not_accepted(self):
         label, _ = self.label(comment(), [], {})
         self.assertEqual(label, "unresolved")
+
+    def test_one_reply_that_agrees_and_declines_is_a_decline(self):
+        # "Agreed" matched the acceptance pattern and outranked the decline
+        # in the same sentence, inverting the stated rule.
+        label, _ = self.label(
+            comment(), [reply("Agreed, but leaving this as is for now.")], {}
+        )
+        self.assertEqual(label, "rejected")
+
+    def test_a_quoted_decline_above_a_fix_is_still_a_fix(self):
+        label, _ = self.label(
+            comment(),
+            [reply("> this looks intentional\n\nFixed in abc1234.")],
+            {},
+        )
+        self.assertEqual(label, "accepted")
 
 
 if __name__ == "__main__":
