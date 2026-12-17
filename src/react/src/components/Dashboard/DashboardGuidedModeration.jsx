@@ -12,6 +12,8 @@ import Typography from '@material-ui/core/Typography';
 
 import GuidedModerationSection from './GuidedModerationSection';
 import GuidedModerationEmailDialog from './GuidedModerationEmailDialog';
+import RowReviewQueue from './RowReviewQueue';
+import KeepRowWaitingDialog from './KeepRowWaitingDialog';
 import {
     ASC,
     SORT_ROW,
@@ -28,8 +30,13 @@ import {
     editGuidedModerationEmail,
     fetchGuidedModeration,
     fetchGuidedModerationEmail,
+    fetchRowReviewQueue,
     removeGuidedModerationTag,
     toggleGuidedModerationRow,
+    openKeepRowWaiting,
+    editKeepRowWaiting,
+    closeKeepRowWaiting,
+    keepRowWaiting,
 } from '../../actions/guidedModeration';
 
 const TO_REMOVE_DESCRIPTION =
@@ -164,7 +171,9 @@ const DashboardGuidedModeration = ({
     deciding,
     decideError,
     decision,
+    reviewQueue,
     fetchList,
+    fetchQueue,
     clearList,
     toggleRow,
     addTag,
@@ -173,6 +182,10 @@ const DashboardGuidedModeration = ({
     editEmail,
     closeEmail,
     decide,
+    openAnswer,
+    editAnswer,
+    closeAnswer,
+    sendAnswer,
 }) => {
     const [code, setCode] = useState('');
     const [combined, setCombined] = useState(false);
@@ -209,8 +222,9 @@ const DashboardGuidedModeration = ({
      */
     useEffect(() => {
         fetchList(listID);
+        fetchQueue(listID);
         return clearList;
-    }, [listID, fetchList, clearList]);
+    }, [listID, fetchList, fetchQueue, clearList]);
 
     if (fetching && !list) {
         return <CircularProgress />;
@@ -408,6 +422,32 @@ const DashboardGuidedModeration = ({
                 )}
             </Paper>
 
+            {/*
+             * Above the sections on purpose. A row somebody has asked about
+             * is the one piece of work on this page with a person waiting at
+             * the other end of it, and it is answered by acting on the
+             * sections below - so it has to be read first.
+             */}
+            <RowReviewQueue
+                requests={reviewQueue.requests}
+                count={reviewQueue.count}
+                answered={reviewQueue.answered}
+                error={reviewQueue.error}
+                onAnswer={openAnswer}
+            />
+
+            <KeepRowWaitingDialog
+                request={reviewQueue.answering}
+                response={reviewQueue.response}
+                saving={reviewQueue.saving}
+                error={reviewQueue.saveError}
+                onEdit={editAnswer}
+                onClose={closeAnswer}
+                onConfirm={(itemID, response) =>
+                    sendAnswer(listID, itemID, response)
+                }
+            />
+
             <GuidedModerationEmailDialog
                 email={email}
                 deciding={deciding}
@@ -528,6 +568,17 @@ DashboardGuidedModeration.propTypes = {
     editEmail: func.isRequired,
     closeEmail: func.isRequired,
     decide: func.isRequired,
+    reviewQueue: shape({
+        requests: arrayOf(shape({ id: number })).isRequired,
+        count: number.isRequired,
+        saving: bool.isRequired,
+        response: string.isRequired,
+    }).isRequired,
+    fetchQueue: func.isRequired,
+    openAnswer: func.isRequired,
+    editAnswer: func.isRequired,
+    closeAnswer: func.isRequired,
+    sendAnswer: func.isRequired,
 };
 
 function mapStateToProps(
@@ -548,6 +599,7 @@ function mapStateToProps(
             deciding,
             decideError,
             decision,
+            reviewQueue,
         },
     },
     {
@@ -573,6 +625,7 @@ function mapStateToProps(
         deciding,
         decideError,
         decision,
+        reviewQueue,
     };
 }
 
@@ -591,6 +644,13 @@ function mapDispatchToProps(dispatch) {
         closeEmail: () => dispatch(closeGuidedModerationEmail()),
         decide: (listID, decision, subject, body) =>
             dispatch(decideGuidedModeration(listID, decision, subject, body)),
+        fetchQueue: listID => dispatch(fetchRowReviewQueue(listID)),
+        openAnswer: reviewRequest =>
+            dispatch(openKeepRowWaiting(reviewRequest)),
+        editAnswer: value => dispatch(editKeepRowWaiting(value)),
+        closeAnswer: () => dispatch(closeKeepRowWaiting()),
+        sendAnswer: (listID, itemID, response) =>
+            dispatch(keepRowWaiting(listID, itemID, response)),
     };
 }
 

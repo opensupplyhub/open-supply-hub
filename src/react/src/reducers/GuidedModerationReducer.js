@@ -19,6 +19,16 @@ import {
     startDecideGuidedModeration,
     failDecideGuidedModeration,
     completeDecideGuidedModeration,
+    startFetchRowReviewQueue,
+    failFetchRowReviewQueue,
+    completeFetchRowReviewQueue,
+    openKeepRowWaiting,
+    editKeepRowWaiting,
+    closeKeepRowWaiting,
+    startKeepRowWaiting,
+    failKeepRowWaiting,
+    completeKeepRowWaiting,
+    noteRequestsClosedByRelease,
 } from '../actions/guidedModeration';
 
 const initialState = Object.freeze({
@@ -70,6 +80,31 @@ const initialState = Object.freeze({
      * email, so a second decision is refused by the server anyway.
      */
     decision: null,
+    /*
+     * Contributors asking for a person to look at a held row.
+     *
+     * `answering` is the request being answered, not just its id: the dialog
+     * names the row and shows what the contributor wrote, and reading that
+     * out of `requests` by id would break the moment someone else answers a
+     * request and the list is refetched under the open dialog.
+     */
+    reviewQueue: Object.freeze({
+        fetching: false,
+        error: null,
+        requests: Object.freeze([]),
+        count: 0,
+        answering: null,
+        response: '',
+        saving: false,
+        saveError: null,
+        /*
+         * How many requests this moderator has answered here. The queue
+         * hides itself when nothing is waiting, and answering the last
+         * request would otherwise make the whole section vanish - leaving
+         * them with no sign their answer went anywhere.
+         */
+        answered: 0,
+    }),
 });
 
 /*
@@ -220,6 +255,111 @@ export default createReducer(
                     $set: { ...(state.list || {}), ...(data.list || {}) },
                 },
             }),
+        [startFetchRowReviewQueue]: state =>
+            update(state, {
+                reviewQueue: {
+                    fetching: { $set: true },
+                    error: { $set: null },
+                },
+            }),
+        [failFetchRowReviewQueue]: (state, error) =>
+            update(state, {
+                reviewQueue: {
+                    fetching: { $set: false },
+                    error: { $set: error },
+                },
+            }),
+        [completeFetchRowReviewQueue]: (state, data) =>
+            update(state, {
+                reviewQueue: {
+                    fetching: { $set: false },
+                    error: { $set: null },
+                    requests: { $set: data.review_requests || [] },
+                    count: { $set: data.count || 0 },
+                },
+            }),
+        [openKeepRowWaiting]: (state, reviewRequest) =>
+            update(state, {
+                reviewQueue: {
+                    answering: { $set: reviewRequest },
+                    response: { $set: '' },
+                    saveError: { $set: null },
+                },
+            }),
+        [editKeepRowWaiting]: (state, value) =>
+            update(state, { reviewQueue: { response: { $set: value } } }),
+        [closeKeepRowWaiting]: state =>
+            update(state, {
+                reviewQueue: {
+                    answering: { $set: null },
+                    response: { $set: '' },
+                    saveError: { $set: null },
+                },
+            }),
+        [startKeepRowWaiting]: state =>
+            update(state, {
+                reviewQueue: {
+                    saving: { $set: true },
+                    saveError: { $set: null },
+                },
+            }),
+        [failKeepRowWaiting]: (state, error) =>
+            update(state, {
+                reviewQueue: {
+                    saving: { $set: false },
+                    saveError: { $set: error },
+                },
+            }),
+        /*
+         * The answered request leaves the queue here rather than by waiting
+         * for a refetch: it is the one thing the moderator knows for certain
+         * has gone, and leaving it on screen invites answering it twice.
+         *
+         * The count is deliberately the local one, not the server's
+         * `open_requests`. The server knows about requests raised while the
+         * moderator was reading, but the table does not show them yet, so
+         * adopting that number prints a heading and a table that contradict
+         * each other with no way to see the difference. `fetchRowReviewQueue`
+         * is dispatched straight after this and brings both into line from
+         * one source.
+         */
+        [completeKeepRowWaiting]: (state, data) => {
+            const left = state.reviewQueue.requests.filter(
+                request => request.item_id !== data.item_id,
+            );
+            return update(state, {
+                reviewQueue: {
+                    saving: { $set: false },
+                    saveError: { $set: null },
+                    answering: { $set: null },
+                    response: { $set: '' },
+                    requests: { $set: left },
+                    count: { $set: left.length },
+                    answered: { $set: state.reviewQueue.answered + 1 },
+                },
+            });
+        },
+        /*
+         * A moderator who deletes the last critical tag on a held row has
+         * answered its contributor - the server releases the row and closes
+         * the request as part of the same action. Counted here so that
+         * answering the last one this way still leaves the section saying so,
+         * exactly as the "keep waiting" path does.
+         */
+        [noteRequestsClosedByRelease]: (state, releasedItemIDs) => {
+            const released = new Set(releasedItemIDs || []);
+            const left = state.reviewQueue.requests.filter(
+                request => !released.has(request.item_id),
+            );
+            const closed = state.reviewQueue.requests.length - left.length;
+            return update(state, {
+                reviewQueue: {
+                    requests: { $set: left },
+                    count: { $set: left.length },
+                    answered: { $set: state.reviewQueue.answered + closed },
+                },
+            });
+        },
         [clearGuidedModeration]: () => initialState,
     },
     initialState,

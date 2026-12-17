@@ -8,6 +8,8 @@ import {
     makeGuidedModerationEmailURL,
     makeGuidedModerationApproveURL,
     makeGuidedModerationRejectURL,
+    makeRowReviewQueueURL,
+    makeKeepRowWaitingURL,
 } from '../util/util';
 import apiRequest from '../util/apiRequest';
 
@@ -58,6 +60,65 @@ export function fetchGuidedModeration(listID) {
     };
 }
 
+export const startFetchRowReviewQueue = createAction(
+    'START_FETCH_ROW_REVIEW_QUEUE',
+);
+export const failFetchRowReviewQueue = createAction(
+    'FAIL_FETCH_ROW_REVIEW_QUEUE',
+);
+export const completeFetchRowReviewQueue = createAction(
+    'COMPLETE_FETCH_ROW_REVIEW_QUEUE',
+);
+
+export const noteRequestsClosedByRelease = createAction(
+    'NOTE_REQUESTS_CLOSED_BY_RELEASE',
+);
+
+/*
+ * Which queue fetch is the current one. Two can be in flight at once - the
+ * one on mount and the one a release triggers - and whichever answers last
+ * would otherwise win. A slow mount response landing after a release has
+ * closed a request puts that request back on screen with a live "Keep
+ * waiting" button, which the server then refuses: the row is no longer
+ * waiting, because the moderator just released it.
+ */
+let latestQueueRequest = 0;
+
+/*
+ * The rows of this list whose contributor has asked for a person. Fetched
+ * beside the list itself rather than as part of it: a moderator who opens a
+ * list with nothing queued should not pay for the query, and the queue
+ * changes under them - someone else may answer a request while they read.
+ */
+export function fetchRowReviewQueue(listID) {
+    return dispatch => {
+        latestQueueRequest += 1;
+        const requestID = latestQueueRequest;
+        dispatch(startFetchRowReviewQueue());
+
+        return apiRequest
+            .get(makeRowReviewQueueURL(listID))
+            .then(({ data }) => {
+                if (requestID !== latestQueueRequest) {
+                    return null;
+                }
+                return dispatch(completeFetchRowReviewQueue(data));
+            })
+            .catch(err => {
+                if (requestID !== latestQueueRequest) {
+                    return null;
+                }
+                return dispatch(
+                    logErrorAndDispatchFailure(
+                        err,
+                        'An error prevented fetching the review requests',
+                        failFetchRowReviewQueue,
+                    ),
+                );
+            });
+    };
+}
+
 /*
  * The response carries both sections as they now stand, so the page re-renders
  * from the server's view of which rows moved rather than working it out
@@ -72,6 +133,26 @@ const applyTag = (url, listID, body, errorMessage) => dispatch => {
         .then(({ data }) => {
             dispatch(completeApplyGuidedModerationTag(data));
             dispatch(clearGuidedModerationSelection());
+            /*
+             * Deleting the last critical tag on a held row releases it, and
+             * the server closes any open request against it as part of that -
+             * so the queue the moderator is looking at has just changed, in
+             * answer to something they did somewhere else on the page. Left
+             * alone it would go on offering "keep waiting" on a row that is
+             * already on OS Hub.
+             */
+            if ((data.released || []).length > 0) {
+                /*
+                 * Recorded before the refetch, not left to it. Releasing a
+                 * row is the queue's own recommended answer, so a moderator
+                 * who takes it has answered somebody - and if that was the
+                 * last request, the refetch returns an empty queue and the
+                 * whole section would disappear without ever saying their
+                 * answer landed.
+                 */
+                dispatch(noteRequestsClosedByRelease(data.released));
+                dispatch(fetchRowReviewQueue(listID));
+            }
         })
         .catch(err =>
             dispatch(
@@ -194,6 +275,43 @@ export function decideGuidedModeration(listID, decision, subject, body) {
                             decision === 'approve' ? 'approving' : 'rejecting'
                         } this list`,
                         failDecideGuidedModeration,
+                    ),
+                ),
+            );
+    };
+}
+
+export const openKeepRowWaiting = createAction('OPEN_KEEP_ROW_WAITING');
+export const editKeepRowWaiting = createAction('EDIT_KEEP_ROW_WAITING');
+export const closeKeepRowWaiting = createAction('CLOSE_KEEP_ROW_WAITING');
+
+export const startKeepRowWaiting = createAction('START_KEEP_ROW_WAITING');
+export const failKeepRowWaiting = createAction('FAIL_KEEP_ROW_WAITING');
+export const completeKeepRowWaiting = createAction('COMPLETE_KEEP_ROW_WAITING');
+
+/*
+ * Answering by leaving the row where it is. There is deliberately no action
+ * for the other answer: a moderator who agrees deletes the error tag through
+ * guided moderation, and the row is released as a consequence of that. A
+ * second way to publish a row would be a second source of truth about
+ * whether it may go out.
+ */
+export function keepRowWaiting(listID, itemID, response) {
+    return dispatch => {
+        dispatch(startKeepRowWaiting());
+
+        return apiRequest
+            .post(makeKeepRowWaitingURL(listID), {
+                item_id: itemID,
+                response,
+            })
+            .then(({ data }) => dispatch(completeKeepRowWaiting(data)))
+            .catch(err =>
+                dispatch(
+                    logErrorAndDispatchFailure(
+                        err,
+                        'An error prevented answering that request',
+                        failKeepRowWaiting,
                     ),
                 ),
             );
