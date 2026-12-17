@@ -399,6 +399,8 @@ export const dashboardClaimsV2Route = '/dashboard/claims-v2';
 export const dashboardModerationQueueRoute = '/dashboard/moderation-queue';
 export const dashboardGuidedModerationRoute =
     '/dashboard/guided-moderation/:listID';
+export const dashboardAutomationReportRoute =
+    '/dashboard/list-automation-report';
 export const dashboardContributionRecordRoute =
     '/dashboard/moderation-queue/:moderationID';
 export const dashboardDeleteFacilityRoute = '/dashboard/deletefacility';

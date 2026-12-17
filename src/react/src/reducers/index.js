@@ -41,6 +41,7 @@ import ContributeProductionLocationReducer from './ContributeProductionLocationR
 import DashboardModerationQueueReducer from './DashboardModerationQueueReducer';
 import GuidedModerationReducer from './GuidedModerationReducer';
 import HeldRowsReducer from './HeldRowsReducer';
+import AutomationReportReducer from './AutomationReportReducer';
 import DashboardContributionRecordReducer from './DashboardContributionRecordReducer';
 import ClaimFormReducer from './ClaimFormReducer';
 import ClaimLiveCheckReducer, {
@@ -87,6 +88,7 @@ export default combineReducers({
     dashboardModerationQueue: DashboardModerationQueueReducer,
     guidedModeration: GuidedModerationReducer,
     heldRows: HeldRowsReducer,
+    automationReport: AutomationReportReducer,
     dashboardContributionRecord: DashboardContributionRecordReducer,
     claimForm: ClaimFormReducer,
     claimLiveCheck: ClaimLiveCheckReducer,

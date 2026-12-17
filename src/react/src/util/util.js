@@ -205,6 +205,8 @@ export const makeHeldRowsURL = listID =>
 export const makeRequestRowReviewURL = listID =>
     `/api/facility-lists/${listID}/held-rows/request-review/`;
 
+export const makeAutomationReportURL = windowDays =>
+    `/api/list-automation/report/?window_days=${windowDays}`;
 export const makeRowReviewQueueURL = listID =>
     `/api/facility-lists/${listID}/guided-moderation/review-requests/`;
 export const makeKeepRowWaitingURL = listID =>
