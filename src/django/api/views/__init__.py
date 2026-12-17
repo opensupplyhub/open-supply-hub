@@ -38,6 +38,7 @@ from .facility.facility_list_view_set import FacilityListViewSet
 from .facility.facility_list_deactivate_view import FacilityListDeactivateView
 from .facility.guided_moderation_view import (
     add_error_tag,
+    decide_row,
     approve_moderated_list,
     feedback_email_draft,
     guided_moderation,

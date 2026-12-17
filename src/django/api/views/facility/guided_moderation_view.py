@@ -23,7 +23,14 @@ from api.list_automation.decision import (
     moderation_revision,
 )
 from api.list_automation.feedback_email import build_draft
-from api.list_automation.list_state import still_releasing
+from api.list_automation.row_decision import (
+    RowDecisionError,
+    decide_unjudged_row,
+)
+from api.list_automation.list_state import (
+    publication_state,
+    still_releasing,
+)
 from api.list_automation.pending import pending_queryset
 from api.list_automation.recheck import latest_recheck
 from api.list_automation.moderation import (
@@ -114,6 +121,65 @@ def _serialize_item(item):
     }
 
 
+# How many of the rows already on OS Hub the page is sent. The whole point
+# of sending only the held rows is that an unbounded render made a long
+# list refuse to open, which left its held rows with nothing able to
+# release them - so the rows that went out come back as a bounded sample
+# with their true count beside it, never as the whole set.
+MAX_PUBLISHED_SHOWN = 50
+
+
+def _published_items(source):
+    '''
+    The rows of this list that are on Open Supply Hub, newest-first.
+
+    "Published" is read as "not held and not removed": a row that is
+    waiting has not gone out, a row a moderator removed never will, and
+    everything else is either live or on its way there through geocoding
+    and matching. Reading it as an explicit list of the good statuses
+    would need updating every time one is added, and would quietly drop a
+    row from the count when somebody forgot.
+    '''
+    return (
+        FacilityListItem.objects
+        .filter(source=source)
+        .exclude(status__in=(
+            FacilityListItem.ITEM_PENDING,
+            FacilityListItem.ITEM_REMOVED,
+        ))
+        .order_by('row_index')
+    )
+
+
+def _serialize_published(source):
+    '''
+    A bounded sample of the rows that already went out, and how many there
+    are.
+
+    Read-only on the page, and sent without their tags: a tag on a row
+    that is already on OS Hub cannot be changed from here, and rendering
+    one beside the editable rows above would invite a moderator to try.
+    '''
+    rows = _published_items(source)
+    total = rows.count()
+    return {
+        'total': total,
+        'shown': min(total, MAX_PUBLISHED_SHOWN),
+        'rows': [
+            {
+                'id': item.id,
+                'row_index': item.row_index,
+                'name': item.name,
+                'address': item.address,
+                'country_code': item.country_code,
+                'status': item.status,
+                'columns': _row_columns(item),
+            }
+            for item in rows[:MAX_PUBLISHED_SHOWN]
+        ],
+    }
+
+
 def _items_to_show(facility_list, source, releasing=None):
     '''
     The rows guided moderation works on.
@@ -177,6 +243,10 @@ def _serialize_list(facility_list, source):
         # on exactly the rows the server would still accept changes to -
         # leaving no way to release a held row.
         'still_releasing': still_releasing(facility_list, source),
+        # What has actually reached OS Hub from this list, which for a v2
+        # list is not what `status` says. One named answer from one place,
+        # so the page and the list summaries cannot drift apart on it.
+        'publication_state': publication_state(facility_list, source),
     }
 
 
@@ -255,6 +325,15 @@ def guided_moderation(request, pk):
         # read beside the rows it is about, and a second request would make
         # the two able to disagree.
         'recheck': serialize_recheck(latest_recheck(source)),
+        # The rows that already went out, for a list that is only partly
+        # published. Sent only then: while a moderator is still deciding,
+        # nothing has gone out and every row is above, so the section
+        # would be an empty box on every v1 list.
+        'published': (
+            _serialize_published(source)
+            if still_releasing(facility_list, source)
+            else None
+        ),
         'to_remove': [_serialize_item(item) for item in to_remove],
         'to_approve': [_serialize_item(item) for item in to_approve],
         'catalog': [
@@ -356,6 +435,100 @@ def _override_request(request, pk, apply):
         # would go on offering a mode the server has just left behind.
         'list': _serialize_list(facility_list, source),
         'counts': _serialize_counts(source, items, to_remove, to_approve),
+        'to_remove': [_serialize_item(item) for item in to_remove],
+        'to_approve': [_serialize_item(item) for item in to_approve],
+    })
+
+
+MAX_DECISION_NOTE_LENGTH = 500
+
+
+@api_view(['POST'])
+@permission_classes([IsSuperuser])
+def decide_row(request, pk):
+    '''
+    POST /api/facility-lists/{id}/guided-moderation/decide-row/
+
+        {"item_id": 7, "decision": "judged_clean", "note": "checked by hand"}
+
+    A moderator supplying the verdict the automated checks never gave.
+
+    This is the only way out for a row held on an unfinished check: it
+    carries no critical tag, so there is no tag to clear, and the only
+    other escape is a recheck coming back - which, if the pipeline keeps
+    failing, it never does.
+
+    `judged_clean` does not mean "publish regardless". The row stops being
+    unjudged and is then treated on its tags like any other, so one that
+    also carries a critical error stays held on that error.
+    '''
+    require_enabled()
+    facility_list, source = _get_list_and_source(pk)
+    releasing = still_releasing(facility_list, source)
+
+    if not isinstance(request.data, dict):
+        return Response(
+            {'detail': 'The request body must be a JSON object.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    item_id = request.data.get('item_id')
+    if not isinstance(item_id, int) or isinstance(item_id, bool):
+        return Response(
+            {'detail': 'item_id is required and must be an integer.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    note = request.data.get('note') or ''
+    if not isinstance(note, str):
+        return Response(
+            {'detail': 'note must be a string.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if len(note) > MAX_DECISION_NOTE_LENGTH:
+        return Response(
+            {
+                'detail': (
+                    f'note is longer than {MAX_DECISION_NOTE_LENGTH} '
+                    f'characters.'
+                )
+            },
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    try:
+        item = decide_unjudged_row(
+            source,
+            item_id,
+            request.data.get('decision'),
+            moderator=request.user,
+            note=note,
+        )
+    except RowDecisionError as exc:
+        return Response(
+            {'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST
+        )
+
+    # A row judged clean on a releasing list is released there and then, so
+    # the list has to be handed on for it to reach OS Hub - on commit, like
+    # every other hand-off.
+    if (
+        releasing
+        and item.status == FacilityListItem.PARSED
+        and not DEBUG
+    ):
+        transaction.on_commit(lambda: submit_jobs(facility_list))
+
+    items = list(_items_to_show(facility_list, source, releasing=releasing))
+    to_remove, to_approve = split_sections(items)
+    return Response({
+        'decided': item.id,
+        'status': item.status,
+        'list': _serialize_list(facility_list, source),
+        'counts': _serialize_counts(source, items, to_remove, to_approve),
+        'published': (
+            _serialize_published(source) if releasing else None
+        ),
         'to_remove': [_serialize_item(item) for item in to_remove],
         'to_approve': [_serialize_item(item) for item in to_approve],
     })

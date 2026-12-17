@@ -5,6 +5,9 @@ import {
     startFetchGuidedModeration,
     failFetchGuidedModeration,
     completeFetchGuidedModeration,
+    startDecideUnjudgedRow,
+    failDecideUnjudgedRow,
+    completeDecideUnjudgedRow,
     startRequestRowRecheck,
     failRequestRowRecheck,
     completeRequestRowRecheck,
@@ -53,6 +56,14 @@ const initialState = Object.freeze({
     recheck: null,
     asking: false,
     askError: null,
+    /*
+     * A moderator deciding one row the checks never judged. Named
+     * apart from `deciding`, which is the whole-list Approve/Reject:
+     * the two are different decisions about different things and the
+     * dialog can be open while the list decision is in flight.
+     */
+    rowDeciding: false,
+    rowDecideError: null,
     /*
      * The email review. `decision` says which button opened it, and is what
      * the confirm sends - so a moderator cannot read the approval email and
@@ -389,6 +400,29 @@ export default createReducer(
                 askError: { $set: null },
                 recheck: { $set: data },
             }),
+        [startDecideUnjudgedRow]: state =>
+            update(state, {
+                rowDeciding: { $set: true },
+                rowDecideError: { $set: null },
+            }),
+        [failDecideUnjudgedRow]: (state, error) =>
+            update(state, {
+                rowDeciding: { $set: false },
+                rowDecideError: { $set: error },
+            }),
+        /*
+         * The reply carries the redrawn sections, so the decided row moves
+         * on the server's say-so rather than the page guessing which way
+         * it went.
+         */
+        [completeDecideUnjudgedRow]: (state, data) =>
+            setSections(
+                update(state, {
+                    rowDeciding: { $set: false },
+                    rowDecideError: { $set: null },
+                }),
+                data,
+            ),
         [clearGuidedModeration]: () => initialState,
     },
     initialState,

@@ -11,6 +11,7 @@ import {
     makeRowReviewQueueURL,
     makeKeepRowWaitingURL,
     makeGuidedModerationRecheckURL,
+    makeGuidedModerationDecideRowURL,
 } from '../util/util';
 import apiRequest from '../util/apiRequest';
 
@@ -428,6 +429,56 @@ export function requestRowRecheck(listID) {
                         'An error prevented asking for these rows to be ' +
                             'checked again',
                         failRequestRowRecheck,
+                    ),
+                );
+            });
+    };
+}
+
+export const startDecideUnjudgedRow = createAction('START_DECIDE_UNJUDGED_ROW');
+export const failDecideUnjudgedRow = createAction('FAIL_DECIDE_UNJUDGED_ROW');
+export const completeDecideUnjudgedRow = createAction(
+    'COMPLETE_DECIDE_UNJUDGED_ROW',
+);
+
+/*
+ * A moderator giving the verdict the automated checks never gave.
+ *
+ * The only way out for a row held on an unfinished check: it carries no
+ * critical tag, so there is no tag to clear, and the only other escape is
+ * a recheck coming back - which, if the pipeline keeps failing, it never
+ * does.
+ *
+ * The reply carries the redrawn sections, like a tag change does, because
+ * the decided row moves between them and the page should re-render from
+ * the server's view rather than guess which way it went.
+ */
+export function decideUnjudgedRow(listID, itemID, decision, note = '') {
+    return dispatch => {
+        const requestID = pageGeneration;
+        dispatch(startDecideUnjudgedRow());
+
+        return apiRequest
+            .post(makeGuidedModerationDecideRowURL(listID), {
+                item_id: itemID,
+                decision,
+                note,
+            })
+            .then(({ data }) => {
+                if (requestID !== pageGeneration) {
+                    return null;
+                }
+                return dispatch(completeDecideUnjudgedRow(data));
+            })
+            .catch(err => {
+                if (requestID !== pageGeneration) {
+                    return null;
+                }
+                return dispatch(
+                    logErrorAndDispatchFailure(
+                        err,
+                        'An error prevented recording that decision',
+                        failDecideUnjudgedRow,
                     ),
                 );
             });

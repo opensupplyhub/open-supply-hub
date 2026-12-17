@@ -305,6 +305,11 @@ internal_apis = [
         name='facility-list-guided-moderation',
     ),
     path(
+        'api/facility-lists/<int:pk>/guided-moderation/decide-row/',
+        views.decide_row,
+        name='facility-list-guided-moderation-decide-row',
+    ),
+    path(
         'api/facility-lists/<int:pk>/guided-moderation/add-tag/',
         views.add_error_tag,
         name='facility-list-guided-moderation-add-tag',

@@ -2108,6 +2108,22 @@ export const makeDashboardGuidedModerationStyles = Object.freeze({
 });
 
 export const makeEditRowTagsDialogStyles = Object.freeze({
+    /*
+     * The two decisions on an unjudged row, side by side and set apart
+     * from the tag controls above: they settle the row rather than change
+     * what is on it.
+     */
+    decisions: Object.freeze({
+        display: 'flex',
+        flexWrap: 'wrap',
+        gap: '12px',
+        margin: '12px 0 4px',
+    }),
+    prose: Object.freeze({
+        fontSize: '15px',
+        lineHeight: 1.5,
+        margin: '8px 0',
+    }),
     values: Object.freeze({
         marginBottom: '16px',
         // On the children, not the box: Typography sets its own size, so a

@@ -1,7 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { withStyles } from '@material-ui/core/styles';
 import { connect } from 'react-redux';
-import { arrayOf, bool, func, number, object, shape, string } from 'prop-types';
+import {
+    arrayOf,
+    bool,
+    func,
+    number,
+    object,
+    oneOfType,
+    shape,
+    string,
+} from 'prop-types';
 import Button from '@material-ui/core/Button';
 import CircularProgress from '@material-ui/core/CircularProgress';
 import FormControlLabel from '@material-ui/core/FormControlLabel';
@@ -39,6 +48,7 @@ import {
     closeKeepRowWaiting,
     keepRowWaiting,
     requestRowRecheck,
+    decideUnjudgedRow,
 } from '../../actions/guidedModeration';
 
 const TO_REMOVE_DESCRIPTION =
@@ -289,6 +299,9 @@ const DashboardGuidedModeration = ({
     recheck,
     asking,
     askError,
+    rowDeciding,
+    rowDecideError,
+    decideRow,
     email,
     deciding,
     decideError,
@@ -531,6 +544,11 @@ const DashboardGuidedModeration = ({
                 onRemove={removedCode =>
                     removeTag(listID, [editingRow.id], removedCode)
                 }
+                onDecide={rowDecision =>
+                    decideRow(listID, editingRow.id, rowDecision)
+                }
+                deciding={rowDeciding}
+                decideError={rowDecideError}
                 onClose={() => setEditingRowId(null)}
             />
 
@@ -698,6 +716,7 @@ const DashboardGuidedModeration = ({
 };
 
 DashboardGuidedModeration.defaultProps = {
+    rowDecideError: null,
     error: null,
     applyError: null,
     decideError: null,
@@ -751,6 +770,10 @@ DashboardGuidedModeration.propTypes = {
     closeEmail: func.isRequired,
     decide: func.isRequired,
     askForRecheck: func.isRequired,
+    rowDeciding: bool.isRequired,
+    rowDecideError: oneOfType([string, arrayOf(string)]),
+
+    decideRow: func.isRequired,
     reviewQueue: shape({
         requests: arrayOf(shape({ id: number })).isRequired,
         count: number.isRequired,
@@ -780,6 +803,8 @@ function mapStateToProps(
             recheck,
             asking,
             askError,
+            rowDeciding,
+            rowDecideError,
             email,
             deciding,
             decideError,
@@ -808,6 +833,8 @@ function mapStateToProps(
         recheck,
         asking,
         askError,
+        rowDeciding,
+        rowDecideError,
         email,
         deciding,
         decideError,
@@ -820,6 +847,8 @@ function mapDispatchToProps(dispatch) {
     return {
         fetchList: listID => dispatch(fetchGuidedModeration(listID)),
         askForRecheck: listID => dispatch(requestRowRecheck(listID)),
+        decideRow: (listID, itemID, decision) =>
+            dispatch(decideUnjudgedRow(listID, itemID, decision)),
         clearList: () => dispatch(abandonGuidedModeration()),
         addTag: (listID, itemIDs, code) =>
             dispatch(addGuidedModerationTag(listID, itemIDs, code)),

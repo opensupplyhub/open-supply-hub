@@ -1,6 +1,15 @@
 import React, { useState } from 'react';
 import { withStyles } from '@material-ui/core/styles';
-import { arrayOf, bool, func, number, object, shape, string } from 'prop-types';
+import {
+    arrayOf,
+    bool,
+    func,
+    number,
+    object,
+    oneOfType,
+    shape,
+    string,
+} from 'prop-types';
 import Button from '@material-ui/core/Button';
 import Chip from '@material-ui/core/Chip';
 import CircularProgress from '@material-ui/core/CircularProgress';
@@ -27,6 +36,40 @@ const SECTION_RULE =
 const SETTLED =
     'This row has already gone out, so its errors can no longer be changed.';
 
+/*
+ * Why a row comes back without a verdict, in a moderator's terms.
+ *
+ * It is worth saying plainly, because the failure is invisible from here
+ * and reads as the checks having found nothing. The deterministic rules
+ * run per row and almost always report; the judgment pass runs in batches
+ * against a model, and a batch that times out, is rate-limited or returns
+ * something unparseable leaves every row in it unjudged. So it is a
+ * property of the batch, not of the row - which is exactly why running the
+ * checks again on those rows alone usually resolves it, and why a row that
+ * keeps coming back unjudged is a sign the pipeline is unwell rather than
+ * the row being peculiar.
+ */
+const WHY_UNFINISHED =
+    'This happens when the batch this row was judged in did not come ' +
+    'back - usually a timeout, a rate limit, or a reply the pipeline ' +
+    'could not read. It is a property of the batch rather than of this ' +
+    'row, which is why running the checks again on these rows alone ' +
+    'usually settles it.';
+
+/*
+ * The two decisions a moderator can take on an unjudged row.
+ *
+ * Deliberately not "publish regardless": judging a row clean says a person
+ * looked and found nothing, and the row is then treated on its tags like
+ * any other - so one that also carries a critical error stays held on that
+ * error. Merging the two would let one button bypass the error machinery.
+ */
+const DECIDE_HELP =
+    'If the checks will not settle, you can give the verdict yourself. ' +
+    'Judging it clean means you looked and found nothing; the row is then ' +
+    'treated on its errors like any other, so a critical error still ' +
+    'holds it back. Removing it takes it off the list for good.';
+
 export const EditRowTagsDialog = ({
     classes,
     row,
@@ -37,6 +80,9 @@ export const EditRowTagsDialog = ({
     applyError,
     onAdd,
     onRemove,
+    onDecide,
+    deciding,
+    decideError,
     onClose,
 }) => {
     const [code, setCode] = useState('');
@@ -85,12 +131,50 @@ export const EditRowTagsDialog = ({
                  * contradiction of the tags right below.
                  */}
                 {row.automated_check_incomplete && (
-                    <Typography variant="body1" className={classes.warning}>
-                        The automated checks did not finish for this row.
-                        Anything listed below was found before they stopped, so
-                        it is real - but the list is not complete, and no errors
-                        here would not mean the row is clean.
-                    </Typography>
+                    <React.Fragment>
+                        <Typography variant="body1" className={classes.warning}>
+                            The automated checks did not finish for this row.
+                            Anything listed below was found before they stopped,
+                            so it is real - but the list is not complete, and no
+                            errors here would not mean the row is clean.
+                        </Typography>
+                        <Typography variant="body1" className={classes.prose}>
+                            {WHY_UNFINISHED}
+                        </Typography>
+                        {editable && onDecide && (
+                            <React.Fragment>
+                                <Typography
+                                    variant="body1"
+                                    className={classes.prose}
+                                >
+                                    {DECIDE_HELP}
+                                </Typography>
+                                {decideError && (
+                                    <Typography className={classes.error}>
+                                        {Array.isArray(decideError)
+                                            ? decideError.join(' ')
+                                            : String(decideError)}
+                                    </Typography>
+                                )}
+                                <div className={classes.decisions}>
+                                    <Button
+                                        variant="outlined"
+                                        disabled={deciding}
+                                        onClick={() => onDecide('judged_clean')}
+                                    >
+                                        I checked it - judge it clean
+                                    </Button>
+                                    <Button
+                                        variant="outlined"
+                                        disabled={deciding}
+                                        onClick={() => onDecide('removed')}
+                                    >
+                                        Remove this row
+                                    </Button>
+                                </div>
+                            </React.Fragment>
+                        )}
+                    </React.Fragment>
                 )}
 
                 <Typography variant="subheading" className={classes.heading}>
@@ -212,7 +296,16 @@ EditRowTagsDialog.propTypes = {
     applyError: arrayOf(string),
     onAdd: func.isRequired,
     onRemove: func.isRequired,
+    onDecide: func,
+    deciding: bool,
+    decideError: oneOfType([string, arrayOf(string)]),
     onClose: func.isRequired,
+};
+
+EditRowTagsDialog.defaultProps = {
+    onDecide: null,
+    deciding: false,
+    decideError: null,
 };
 
 export default withStyles(makeEditRowTagsDialogStyles)(EditRowTagsDialog);

@@ -199,6 +199,9 @@ export const makeGuidedModerationApproveURL = listID =>
     `/api/facility-lists/${listID}/guided-moderation/approve/`;
 export const makeGuidedModerationRejectURL = listID =>
     `/api/facility-lists/${listID}/guided-moderation/reject/`;
+export const makeGuidedModerationDecideRowURL = listID =>
+    `/api/facility-lists/${listID}/guided-moderation/decide-row/`;
+
 export const makeGuidedModerationRecheckURL = listID =>
     `/api/facility-lists/${listID}/guided-moderation/recheck/`;
 export const makeHeldRowsLink = listID => `/lists/${listID}/held-rows`;
