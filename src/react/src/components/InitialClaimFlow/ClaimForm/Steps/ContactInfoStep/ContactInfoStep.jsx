@@ -339,7 +339,9 @@ const ContactInfoStep = ({
                                 flagged={Boolean(liveCheckFixes.employment)}
                                 askForDifferent={
                                     Boolean(liveCheckFixes.employment) &&
-                                    hadDocuments(Object.values(liveCheckFixes).flat())
+                                    hadDocuments(
+                                        Object.values(liveCheckFixes).flat(),
+                                    )
                                 }
                             />
                             <ClaimLiveCheckFieldFixes

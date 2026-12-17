@@ -315,7 +315,9 @@ const BusinessStep = ({
                             flagged={Boolean(liveCheckFixes.address)}
                             askForDifferent={
                                 Boolean(liveCheckFixes.address) &&
-                                hadDocuments(Object.values(liveCheckFixes).flat())
+                                hadDocuments(
+                                    Object.values(liveCheckFixes).flat(),
+                                )
                             }
                         />
                         <ClaimLiveCheckFieldFixes
