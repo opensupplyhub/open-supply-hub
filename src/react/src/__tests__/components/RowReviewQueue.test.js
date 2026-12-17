@@ -47,13 +47,23 @@ const queuePayload = {
     review_requests: [request(1)],
 };
 
-const row = (id, status = 'ITEM_PENDING') => ({
+const poBoxTag = {
+    id: 1,
+    code: 'address_po_box',
+    label: 'PO Box address',
+    is_critical: true,
+    field: 'address',
+    note: '',
+    source: 'AUTOMATED',
+};
+
+const row = (id, status = 'ITEM_PENDING', tags = []) => ({
     id,
     row_index: id,
     status,
     columns: { country: 'BD', name: `Facility ${id}`, address: 'PO Box 1' },
     automated_check_incomplete: false,
-    tags: [],
+    tags,
 });
 
 const listPayload = {
@@ -72,7 +82,7 @@ const listPayload = {
         incomplete_checks: 0,
         waiting: 1,
     },
-    to_remove: [row(10)],
+    to_remove: [row(10, 'ITEM_PENDING', [poBoxTag])],
     to_approve: [],
     catalog: [{ code: 'address_po_box', label: 'PO Box address' }],
 };
@@ -440,14 +450,8 @@ describe('DashboardGuidedModeration with a queue', () => {
             url.includes('review-requests'),
         ).length;
 
-        fireEvent.click(screen.getByLabelText(/^Select row 12/));
-        fireEvent.click(
-            document.querySelector(
-                'div[role="button"][aria-label="Error tag"]',
-            ),
-        );
-        fireEvent.click(await screen.findByText('PO Box address'));
-        fireEvent.click(screen.getByText('Remove tag'));
+        fireEvent.click(screen.getByLabelText(/^Edit the errors on row 12/));
+        fireEvent.click(await screen.findByLabelText('Remove PO Box address'));
 
         await waitFor(() =>
             expect(

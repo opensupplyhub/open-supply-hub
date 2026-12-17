@@ -34,13 +34,6 @@ export const completeApplyGuidedModerationTag = createAction(
     'COMPLETE_APPLY_GUIDED_MODERATION_TAG',
 );
 
-export const toggleGuidedModerationRow = createAction(
-    'TOGGLE_GUIDED_MODERATION_ROW',
-);
-export const clearGuidedModerationSelection = createAction(
-    'CLEAR_GUIDED_MODERATION_SELECTION',
-);
-
 /*
  * Which list the page is on. The route parameter is the list, so moving
  * from one list to the next re-runs every fetch here without unmounting
@@ -172,7 +165,6 @@ const applyTag = (url, listID, body, errorMessage) => dispatch => {
                 return;
             }
             dispatch(completeApplyGuidedModerationTag(data));
-            dispatch(clearGuidedModerationSelection());
             /*
              * Deleting the last critical tag on a held row releases it, and
              * the server closes any open request against it as part of that -

@@ -10,8 +10,6 @@ import reducer from '../../reducers/GuidedModerationReducer';
 import {
     completeFetchGuidedModeration,
     completeApplyGuidedModerationTag,
-    toggleGuidedModerationRow,
-    clearGuidedModerationSelection,
     clearGuidedModeration,
     startFetchGuidedModeration,
     failFetchGuidedModeration,
@@ -84,7 +82,6 @@ describe('GuidedModerationReducer', () => {
     it('starts with both sections empty', () => {
         expect(initial.toRemove).toEqual([]);
         expect(initial.toApprove).toEqual([]);
-        expect(initial.selected).toEqual([]);
         expect(initial.fetching).toBe(false);
     });
 
@@ -136,25 +133,6 @@ describe('GuidedModerationReducer', () => {
         expect(applied.list.name).toBe('Test List');
     });
 
-    it('toggles a row in and out of the selection', () => {
-        const selected = reducer(initial, toggleGuidedModerationRow(3));
-        expect(selected.selected).toEqual([3]);
-
-        const both = reducer(selected, toggleGuidedModerationRow(4));
-        expect(both.selected).toEqual([3, 4]);
-
-        const back = reducer(both, toggleGuidedModerationRow(3));
-        expect(back.selected).toEqual([4]);
-    });
-
-    it('clears the selection', () => {
-        const selected = reducer(initial, toggleGuidedModerationRow(3));
-
-        expect(
-            reducer(selected, clearGuidedModerationSelection()).selected,
-        ).toEqual([]);
-    });
-
     it('clears everything when the page unmounts', () => {
         const fetched = reducer(
             initial,
@@ -174,8 +152,7 @@ describe('GuidedModerationSection component', () => {
                     description="Rows held back."
                     rows={[row(1, [criticalTag])]}
                     columns={['country', 'name', 'address']}
-                    selected={[]}
-                    onToggleRow={jest.fn()}
+                    onEditRow={jest.fn()}
                     onSort={jest.fn()}
                     {...props}
                 />
@@ -210,7 +187,9 @@ describe('GuidedModerationSection component', () => {
         renderSection();
 
         expect(screen.getByText('3')).toBeInTheDocument();
-        expect(screen.getByLabelText('Select row 3')).toBeInTheDocument();
+        expect(
+            screen.getByLabelText('Edit the errors on row 3'),
+        ).toBeInTheDocument();
     });
 
     it('says so when a section is empty', () => {
@@ -230,13 +209,33 @@ describe('GuidedModerationSection component', () => {
         ).toBeInTheDocument();
     });
 
-    it('calls back with the row id when a row is selected', () => {
-        const onToggleRow = jest.fn();
-        renderSection({ onToggleRow });
+    it('calls back with the row id when a row is opened', () => {
+        const onEditRow = jest.fn();
+        renderSection({ onEditRow });
 
-        fireEvent.click(screen.getByLabelText('Select row 3'));
+        fireEvent.click(screen.getByLabelText('Edit the errors on row 3'));
 
-        expect(onToggleRow).toHaveBeenCalledWith(1);
+        expect(onEditRow).toHaveBeenCalledWith(1);
+    });
+
+    it('opens a row when the row itself is clicked', () => {
+        // The button is the control a keyboard reaches; clicking anywhere
+        // on the row is the convenience on top of it.
+        const onEditRow = jest.fn();
+        renderSection({ onEditRow });
+
+        fireEvent.click(screen.getByText('Facility 1'));
+
+        expect(onEditRow).toHaveBeenCalledWith(1);
+    });
+
+    it('offers a read-only view of a row that has gone out', () => {
+        const onEditRow = jest.fn();
+        renderSection({ onEditRow, selectableRowIds: [] });
+
+        expect(
+            screen.getByLabelText(/^Row 3 has already gone out/),
+        ).toBeInTheDocument();
     });
 });
 
@@ -284,11 +283,27 @@ describe('DashboardGuidedModeration page', () => {
         ).toBeInTheDocument();
     });
 
-    it('offers the catalog as tag choices', async () => {
+    it('opens a row to show the errors on it', async () => {
         renderPage();
         await screen.findByText('Test List');
 
-        expect(screen.getByText('Choose an error tag')).toBeInTheDocument();
+        fireEvent.click(screen.getByLabelText(/^Edit the errors on row 3/));
+
+        expect(screen.getByText('Errors on this row')).toBeInTheDocument();
+        expect(screen.getByText('Row 3')).toBeInTheDocument();
+    });
+
+    it('offers the catalog on the row, not at the top of the page', async () => {
+        renderPage();
+        await screen.findByText('Test List');
+
+        // Nothing to pick from until a row is open: the picker belongs to
+        // the row being changed, not to the page.
+        expect(screen.queryByText('Add an error')).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByLabelText(/^Edit the errors on row 3/));
+
+        expect(screen.getByText('Add an error')).toBeInTheDocument();
     });
 
     it('labels the tag picker on the element a person reaches', async () => {
@@ -296,30 +311,30 @@ describe('DashboardGuidedModeration page', () => {
         // screen reader and a click actually land on.
         renderPage();
         await screen.findByText('Test List');
+        fireEvent.click(screen.getByLabelText(/^Edit the errors on row 3/));
 
         expect(
             document.querySelector(
-                'div[role="button"][aria-label="Error tag"]',
+                'div[role="button"][aria-label="Error to add"]',
             ),
         ).not.toBeNull();
     });
 
-    it('will not apply a tag until rows and a tag are chosen', async () => {
+    it('will not add an error until one is chosen', async () => {
         renderPage();
         await screen.findByText('Test List');
+        fireEvent.click(screen.getByLabelText(/^Edit the errors on row 3/));
 
-        expect(screen.getByText('No rows selected')).toBeInTheDocument();
-        expect(screen.getByText('Add tag').closest('button')).toBeDisabled();
-        expect(screen.getByText('Remove tag').closest('button')).toBeDisabled();
+        expect(screen.getByText('Add').closest('button')).toBeDisabled();
     });
 
-    it('says what the checkboxes are for before the rows', async () => {
-        // The checkbox is a multi-select for the tag picker and nothing
-        // else, which a moderator cannot tell by looking at it.
+    it('says how a row moves between the sections', async () => {
+        // A moderator looking at two sections expects a control that moves
+        // a row, and there is not one: the errors decide.
         renderPage();
         await screen.findByText('Test List');
 
-        expect(screen.getByText(/Tick rows to tag them/)).toBeInTheDocument();
+        expect(screen.getByText(/Open a row to see and change/)).toBeInTheDocument();
     });
 
     it('puts the decision above the rows it decides on', async () => {
@@ -330,8 +345,9 @@ describe('DashboardGuidedModeration page', () => {
 
         const decide = screen.getByText(/When the two sections are right/);
         const rows = screen.getByText('Rows to remove (1)');
-        // DOCUMENT_POSITION_FOLLOWING: `rows` comes after `decide`.
-        expect(decide.compareDocumentPosition(rows) & 4).toBeTruthy();
+        // Everything the page renders, in order; the decision comes first.
+        const order = Array.from(document.querySelectorAll('*'));
+        expect(order.indexOf(decide)).toBeLessThan(order.indexOf(rows));
     });
 
     it('reports a failure to load rather than rendering an empty page', async () => {

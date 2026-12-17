@@ -386,7 +386,10 @@ describe('DashboardGuidedModeration decision', () => {
 
         expect(screen.getByText(/already been approved/)).toBeVisible();
         expect(screen.queryByText('Approve list')).not.toBeInTheDocument();
-        expect(screen.getByText('Add tag').closest('button')).toBeDisabled();
+
+        // Nor a tag change, which the server would refuse on a closed list.
+        fireEvent.click(screen.getByLabelText(/^Row 3\b/));
+        expect(screen.queryByText('Add an error')).not.toBeInTheDocument();
     });
 
     it('does not claim an email went out when there was no address', async () => {

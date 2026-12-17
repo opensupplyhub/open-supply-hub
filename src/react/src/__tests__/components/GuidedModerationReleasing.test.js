@@ -77,8 +77,15 @@ const renderPage = () =>
         </MemoryRouter>,
     );
 
-const checkboxFor = id =>
-    screen.getByLabelText(new RegExp(`^(Select )?[Rr]ow ${id}`));
+// Editable or not, every row has one control that opens it.
+const openRow = id =>
+    fireEvent.click(
+        screen.getByLabelText(
+            new RegExp(`^(Edit the errors on row|Row) ${id}\\b`),
+        ),
+    );
+
+const removeButton = () => screen.queryByLabelText('Remove PO Box address');
 
 // The section heading carries its row count, so match the name only.
 const sectionHeading = title => screen.getByText(new RegExp(`^${title} \\(`));
@@ -86,16 +93,6 @@ const sectionHeading = title => screen.getByText(new RegExp(`^${title} \\(`));
 const queryHeading = title =>
     screen.queryByText(new RegExp(`^${title} \\(`));
 
-/*
- * MUI v3's Select has no form control to change: the thing a person uses
- * is a div that opens a menu, so the test opens it the same way.
- */
-const pickTheTag = async () => {
-    fireEvent.click(
-        document.querySelector('div[role="button"][aria-label="Error tag"]'),
-    );
-    fireEvent.click(await screen.findByText('PO Box address'));
-};
 
 describe('DashboardGuidedModeration, a list still releasing rows', () => {
     beforeEach(() => {
@@ -124,24 +121,17 @@ describe('DashboardGuidedModeration, a list still releasing rows', () => {
         renderPage();
         await screen.findByText('Test List');
 
-        fireEvent.click(checkboxFor(3));
-        expect(screen.getByText('1 row(s) selected')).toBeInTheDocument();
-        await pickTheTag();
+        openRow(3);
 
-        await waitFor(() =>
-            expect(
-                screen.getByText('Remove tag').closest('button'),
-            ).toBeEnabled(),
-        );
+        await waitFor(() => expect(removeButton()).toBeEnabled());
     });
 
     it('sends the moderator clearing a held row to the server', async () => {
         renderPage();
         await screen.findByText('Test List');
-        fireEvent.click(checkboxFor(3));
-        await pickTheTag();
+        openRow(3);
 
-        fireEvent.click(screen.getByText('Remove tag'));
+        fireEvent.click(removeButton());
 
         await waitFor(() =>
             expect(apiRequest.post).toHaveBeenCalledWith(
@@ -154,10 +144,9 @@ describe('DashboardGuidedModeration, a list still releasing rows', () => {
     it('leaves the releasing phase once the last held row goes', async () => {
         renderPage();
         await screen.findByText('Test List');
-        fireEvent.click(checkboxFor(3));
-        await pickTheTag();
+        openRow(3);
 
-        fireEvent.click(screen.getByText('Remove tag'));
+        fireEvent.click(removeButton());
 
         // The server says the phase is over; the page stops saying it is on.
         await waitFor(() =>
@@ -168,13 +157,18 @@ describe('DashboardGuidedModeration, a list still releasing rows', () => {
         expect(screen.getByText(/already been approved/)).toBeVisible();
     });
 
-    it('will not offer a checkbox on a row that has gone out', async () => {
+    it('offers no way to change a row that has gone out', async () => {
+        // Row 1 is held (file row 3); row 2 is already on OS Hub (file row 4).
         renderPage();
         await screen.findByText('Test List');
 
-        // Row 1 is held (file row 3); row 2 is already on OS Hub (file row 4).
-        expect(checkboxFor(3)).toBeEnabled();
-        expect(checkboxFor(4)).toBeDisabled();
+        openRow(3);
+        expect(removeButton()).toBeEnabled();
+        fireEvent.click(screen.getByText('Done'));
+
+        openRow(4);
+        expect(removeButton()).not.toBeInTheDocument();
+        expect(screen.getByText(/already gone out/)).toBeVisible();
     });
 
     it('says why a published row cannot be changed', async () => {
@@ -234,18 +228,25 @@ describe('DashboardGuidedModeration, a list that is closed', () => {
         });
     });
 
-    it('offers a checkbox on nothing at all', async () => {
+    it('opens every row read-only', async () => {
         /*
          * Every row has gone out and the server refuses a tag change to all
-         * of them. Leaving the checkboxes working let a moderator tick rows
-         * and find out only from the greyed-out buttons that there was
-         * never anything to do.
+         * of them. The row still opens, because a moderator asked about one
+         * needs to see what was found on it; what it does not offer is a
+         * change the server would refuse.
          */
         renderPage();
         await screen.findByText('Test List');
 
-        expect(checkboxFor(3)).toBeDisabled();
-        expect(checkboxFor(4)).toBeDisabled();
+        openRow(3);
+        expect(removeButton()).not.toBeInTheDocument();
+        expect(screen.getByText(/already gone out/)).toBeVisible();
+        fireEvent.click(screen.getByText('Done'));
+
+        openRow(4);
+        expect(screen.getByText(/already gone out/)).toBeVisible();
+        fireEvent.click(screen.getByText('Done'));
+
         expect(screen.getByText(/already been approved/)).toBeVisible();
     });
 });
@@ -256,12 +257,16 @@ describe('DashboardGuidedModeration, a list being moderated', () => {
         apiRequest.get.mockResolvedValue({ data: moderatedPayload });
     });
 
-    it('leaves every row selectable', async () => {
+    it('leaves every row open to a change', async () => {
         renderPage();
         await screen.findByText('Test List');
 
-        expect(checkboxFor(3)).toBeEnabled();
-        expect(checkboxFor(4)).toBeEnabled();
+        openRow(3);
+        expect(screen.getByText('Add an error')).toBeInTheDocument();
+        fireEvent.click(screen.getByText('Done'));
+
+        openRow(4);
+        expect(screen.getByText('Add an error')).toBeInTheDocument();
     });
 
     it('keeps the v1 wording and the decision buttons', async () => {

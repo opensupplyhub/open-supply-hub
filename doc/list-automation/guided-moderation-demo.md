@@ -215,20 +215,22 @@ approve* — including row 9, whose spelling note is a suggestion rather than
 a blocker, and row 10, which is marked in the row itself as not fully
 checked.
 
-**Move a row down.** Tick row 3 (the PO box), choose *Address is a PO box
-(critical)* from the picker and press **Remove tag**. The row moves to *Rows
-to approve* and the counts change. You have just overruled the automated check, and that is
-recorded.
+**Move a row down.** Click row 3 (the PO box). The row opens, showing what
+the contributor submitted and the errors found on it. Press **Remove**
+beside *PO Box address*. The row moves to *Rows to approve* and the counts
+change. You have just overruled the automated check, and that is recorded.
 
-**Move a row up.** Tick a clean row, choose a critical tag and press **Add
-tag**. It moves to *Rows to remove*.
+**Move a row up.** Open a clean row, choose a critical error under *Add an
+error* and press **Add**. It moves to *Rows to remove*.
 
-**Several at once.** Tick two rows and apply a tag to both in one action.
+**The row decides, not a control.** There is no button that moves a row
+between the sections, because nothing about a row is a moderator's opinion
+of where it belongs — which section it is in follows from the errors on it.
+The dialog says so above the picker.
 
-**Nothing is stored twice.** Add a tag a row already has: the row is
-reported unchanged and nothing is written. A no-op in the override log
-would later read as a moderator disagreeing with the checks when they did
-not.
+**Nothing is stored twice.** An error already on the row is left out of the
+picker rather than offered and refused: the server collapses a repeat add,
+so offering it would promise an effect that cannot happen.
 
 **Sort and scroll.** The whole list is in one scrolling box with the
 headers pinned. Every column sorts, including the contributor's own
@@ -236,7 +238,7 @@ submitted columns and the number of errors on a row. The **Show as one
 list** toggle folds the two sections into a single table with a Section
 column, sortable too — for reading the list in file order rather than
 section by section. Sorting happens in the browser on rows already
-fetched, so it never refetches and never loses a selection.
+fetched, so it never refetches.
 
 **Read the email before deciding.** Press **Approve list** or **Reject
 list**. Neither carries the decision out: both open the generated

@@ -5,12 +5,11 @@ import { arrayOf, bool, func, number, object, shape, string } from 'prop-types';
 import Button from '@material-ui/core/Button';
 import CircularProgress from '@material-ui/core/CircularProgress';
 import FormControlLabel from '@material-ui/core/FormControlLabel';
-import MenuItem from '@material-ui/core/MenuItem';
 import Paper from '@material-ui/core/Paper';
-import Select from '@material-ui/core/Select';
 import Switch from '@material-ui/core/Switch';
 import Typography from '@material-ui/core/Typography';
 
+import EditRowTagsDialog from './EditRowTagsDialog';
 import GuidedModerationSection from './GuidedModerationSection';
 import GuidedModerationEmailDialog from './GuidedModerationEmailDialog';
 import RowReviewQueue from './RowReviewQueue';
@@ -34,7 +33,6 @@ import {
     fetchGuidedModerationEmail,
     fetchRowReviewQueue,
     removeGuidedModerationTag,
-    toggleGuidedModerationRow,
     openKeepRowWaiting,
     editKeepRowWaiting,
     closeKeepRowWaiting,
@@ -56,15 +54,15 @@ const TO_APPROVE_DESCRIPTION =
  * left undecided never reaches the site at all.
  */
 /*
- * The checkbox is a multi-select for the tag picker beside it, and nothing
- * else reads it. Without saying so, a moderator reads it as "choose the
- * rows to approve" - the one thing it does not do, since which section a
- * row is in follows from its tags rather than from anything ticked here.
+ * Which section a row is in follows from its errors, so changing a row's
+ * errors is the only way to move it. Said here because a moderator looking
+ * at two sections headed "to remove" and "to approve" has every reason to
+ * expect a control that moves a row directly, and there is not one.
  */
 const TAG_HELP =
-    'Tick rows to tag them, choose an error tag, then add or remove it. A ' +
-    'row carrying a critical error is a row to remove, so removing its last ' +
-    'critical error moves it down to the rows to approve.';
+    'Open a row to see and change the errors on it. A row carrying a ' +
+    'critical error is a row to remove, so taking away its last critical ' +
+    'error moves it down to the rows to approve.';
 
 const DECIDE_HELP =
     'When the two sections are right, approve or reject the list. You read ' +
@@ -170,7 +168,6 @@ const DashboardGuidedModeration = ({
     toRemove,
     toApprove,
     catalog,
-    selected,
     email,
     deciding,
     decideError,
@@ -179,7 +176,6 @@ const DashboardGuidedModeration = ({
     fetchList,
     fetchQueue,
     clearList,
-    toggleRow,
     addTag,
     removeTag,
     openEmail,
@@ -191,7 +187,12 @@ const DashboardGuidedModeration = ({
     closeAnswer,
     sendAnswer,
 }) => {
-    const [code, setCode] = useState('');
+    /*
+     * The row the dialog is open on, held as an id rather than the row
+     * itself: every tag change replaces the section arrays, and a captured
+     * row object would go on showing the tags it had before the change.
+     */
+    const [editingRowId, setEditingRowId] = useState(null);
     const [combined, setCombined] = useState(false);
     /*
      * One sort for the page, not one per table: in the split view a moderator
@@ -288,16 +289,28 @@ const DashboardGuidedModeration = ({
         selectableRowIds = [];
     }
 
-    const canApply =
-        selected.length > 0 &&
-        code !== '' &&
-        !applying &&
-        (!decided || stillReleasing);
+    /*
+     * Whether the server would take a tag change to this row. Asked per row
+     * rather than per list: while a list is releasing, the held rows still
+     * accept a change and the rows already on OS Hub do not, so a dialog
+     * that went by the list would offer a change the server then refuses.
+     */
+    const rowIsEditable = candidate =>
+        (!decided || stillReleasing) &&
+        (selectableRowIds === null || selectableRowIds.includes(candidate.id));
     /*
      * Both sections decide together which columns are numbers, so the same
      * header cannot sort as numbers in one table and as text in the other.
      */
     const allRows = combineSections(toRemove, toApprove);
+    /*
+     * Looked up every render rather than stored: a tag change replaces
+     * these arrays, and the dialog has to show what the server now says is
+     * on the row. A row that is no longer there closes the dialog instead
+     * of leaving it open on something that does not exist.
+     */
+    const editingRow =
+        allRows.find(candidate => candidate.id === editingRowId) || null;
     const numericColumns = numericSortColumns(allRows, columns);
 
     return (
@@ -354,55 +367,22 @@ const DashboardGuidedModeration = ({
                 )}
             </Paper>
 
+            <EditRowTagsDialog
+                row={editingRow}
+                columns={columns}
+                catalog={catalog}
+                editable={!!editingRow && rowIsEditable(editingRow)}
+                applying={applying}
+                applyError={applyError}
+                onAdd={addedCode => addTag(listID, [editingRow.id], addedCode)}
+                onRemove={removedCode =>
+                    removeTag(listID, [editingRow.id], removedCode)
+                }
+                onClose={() => setEditingRowId(null)}
+            />
+
             <Paper className={classes.controls}>
                 <Typography className={classes.tagHelp}>{TAG_HELP}</Typography>
-                <Typography>
-                    {selected.length === 0
-                        ? 'No rows selected'
-                        : `${selected.length} row(s) selected`}
-                </Typography>
-                <Select
-                    value={code}
-                    onChange={event => setCode(event.target.value)}
-                    displayEmpty
-                    className={classes.select}
-                    inputProps={{ 'aria-label': 'Error tag' }}
-                    /*
-                     * `inputProps` labels the hidden input the form submits.
-                     * The element a person (or a screen reader) actually
-                     * reaches is the display div, so it needs the label too.
-                     */
-                    SelectDisplayProps={{
-                        'aria-label': 'Error tag',
-                        role: 'button',
-                    }}
-                >
-                    <MenuItem value="">
-                        <em>Choose an error tag</em>
-                    </MenuItem>
-                    {catalog.map(tag => (
-                        <MenuItem key={tag.code} value={tag.code}>
-                            {tag.is_critical
-                                ? `${tag.label} (critical)`
-                                : tag.label}
-                        </MenuItem>
-                    ))}
-                </Select>
-                <Button
-                    variant="contained"
-                    color="primary"
-                    disabled={!canApply}
-                    onClick={() => addTag(listID, selected, code)}
-                >
-                    Add tag
-                </Button>
-                <Button
-                    variant="outlined"
-                    disabled={!canApply}
-                    onClick={() => removeTag(listID, selected, code)}
-                >
-                    Remove tag
-                </Button>
                 <div className={classes.spacer} />
                 <FormControlLabel
                     control={
@@ -419,7 +399,13 @@ const DashboardGuidedModeration = ({
                 {applying && <CircularProgress size={24} />}
             </Paper>
 
-            {applyError && (
+            {/*
+             * Only with the dialog closed, which is the one case the dialog
+             * cannot report: a change can be sent and the row closed before
+             * the server answers. Rendered in both places, a refusal
+             * appeared twice over.
+             */}
+            {applyError && !editingRow && (
                 <Typography className={classes.error}>
                     {Array.isArray(applyError)
                         ? applyError.join(' ')
@@ -474,9 +460,8 @@ const DashboardGuidedModeration = ({
                     }
                     rows={allRows}
                     columns={columns}
-                    selected={selected}
                     selectableRowIds={selectableRowIds}
-                    onToggleRow={toggleRow}
+                    onEditRow={setEditingRowId}
                     sortBy={sort.sortBy}
                     order={sort.order}
                     onSort={onSort}
@@ -498,9 +483,8 @@ const DashboardGuidedModeration = ({
                         }
                         rows={toRemove}
                         columns={columns}
-                        selected={selected}
                         selectableRowIds={selectableRowIds}
-                        onToggleRow={toggleRow}
+                        onEditRow={setEditingRowId}
                         sortBy={sort.sortBy}
                         order={sort.order}
                         onSort={onSort}
@@ -519,9 +503,8 @@ const DashboardGuidedModeration = ({
                         }
                         rows={toApprove}
                         columns={columns}
-                        selected={selected}
                         selectableRowIds={selectableRowIds}
-                        onToggleRow={toggleRow}
+                        onEditRow={setEditingRowId}
                         sortBy={sort.sortBy}
                         order={sort.order}
                         onSort={onSort}
@@ -560,7 +543,6 @@ DashboardGuidedModeration.propTypes = {
     toRemove: arrayOf(shape({ id: number })).isRequired,
     toApprove: arrayOf(shape({ id: number })).isRequired,
     catalog: arrayOf(shape({ code: string })).isRequired,
-    selected: arrayOf(number).isRequired,
     email: shape({ open: bool.isRequired }).isRequired,
     deciding: bool.isRequired,
     decideError: arrayOf(string),
@@ -571,7 +553,6 @@ DashboardGuidedModeration.propTypes = {
     }),
     fetchList: func.isRequired,
     clearList: func.isRequired,
-    toggleRow: func.isRequired,
     addTag: func.isRequired,
     removeTag: func.isRequired,
     openEmail: func.isRequired,
@@ -604,7 +585,6 @@ function mapStateToProps(
             toRemove,
             toApprove,
             catalog,
-            selected,
             email,
             deciding,
             decideError,
@@ -630,7 +610,6 @@ function mapStateToProps(
         toRemove,
         toApprove,
         catalog,
-        selected,
         email,
         deciding,
         decideError,
@@ -643,7 +622,6 @@ function mapDispatchToProps(dispatch) {
     return {
         fetchList: listID => dispatch(fetchGuidedModeration(listID)),
         clearList: () => dispatch(abandonGuidedModeration()),
-        toggleRow: itemID => dispatch(toggleGuidedModerationRow(itemID)),
         addTag: (listID, itemIDs, code) =>
             dispatch(addGuidedModerationTag(listID, itemIDs, code)),
         removeTag: (listID, itemIDs, code) =>

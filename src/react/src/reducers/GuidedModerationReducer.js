@@ -9,8 +9,6 @@ import {
     startApplyGuidedModerationTag,
     failApplyGuidedModerationTag,
     completeApplyGuidedModerationTag,
-    toggleGuidedModerationRow,
-    clearGuidedModerationSelection,
     startFetchGuidedModerationEmail,
     failFetchGuidedModerationEmail,
     completeFetchGuidedModerationEmail,
@@ -42,13 +40,6 @@ const initialState = Object.freeze({
     toRemove: Object.freeze([]),
     toApprove: Object.freeze([]),
     catalog: Object.freeze([]),
-    /*
-     * Selected row ids, so a moderator can tag several rows in one action.
-     * Kept here rather than in the component because applying a tag clears
-     * it, and the action that applies the tag is the one that knows it
-     * succeeded.
-     */
-    selected: Object.freeze([]),
     /*
      * The email review. `decision` says which button opened it, and is what
      * the confirm sends - so a moderator cannot read the approval email and
@@ -166,16 +157,6 @@ export default createReducer(
                 applyError: { $set: error },
             }),
         [completeApplyGuidedModerationTag]: setSections,
-        [toggleGuidedModerationRow]: (state, itemID) =>
-            update(state, {
-                selected: {
-                    $set: state.selected.includes(itemID)
-                        ? state.selected.filter(id => id !== itemID)
-                        : state.selected.concat([itemID]),
-                },
-            }),
-        [clearGuidedModerationSelection]: state =>
-            update(state, { selected: { $set: [] } }),
         [startFetchGuidedModerationEmail]: (state, { decision, requestID }) =>
             update(state, {
                 email: {

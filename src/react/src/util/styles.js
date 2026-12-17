@@ -2058,7 +2058,6 @@ export const makeDashboardGuidedModerationStyles = Object.freeze({
         top: 0,
         zIndex: 3,
     }),
-    select: Object.freeze({ minWidth: '260px' }),
     /*
      * Its own line above the picker: it explains what the checkboxes are
      * for, so it has to be read before them rather than squeezed between
@@ -2078,8 +2077,42 @@ export const makeDashboardGuidedModerationStyles = Object.freeze({
     spacer: Object.freeze({ flexGrow: 1 }),
 });
 
+export const makeEditRowTagsDialogStyles = Object.freeze({
+    values: Object.freeze({ marginBottom: '16px' }),
+    label: Object.freeze({ color: COLOURS.MEDIUM_GREY }),
+    heading: Object.freeze({ marginTop: '8px' }),
+    empty: Object.freeze({ fontStyle: 'italic' }),
+    tags: Object.freeze({ margin: '8px 0' }),
+    tagRow: Object.freeze({
+        display: 'flex',
+        alignItems: 'center',
+        gap: '8px',
+        marginBottom: '8px',
+    }),
+    chip: Object.freeze({ marginRight: '4px' }),
+    /*
+     * The rule a moderator is applying, not decoration: which section a row
+     * is in follows from its errors, and that is the whole reason for
+     * changing one.
+     */
+    rule: Object.freeze({
+        color: COLOURS.MEDIUM_GREY,
+        margin: '12px 0',
+    }),
+    warning: Object.freeze({ color: COLOURS.AMBER_800, marginBottom: '8px' }),
+    add: Object.freeze({
+        display: 'flex',
+        alignItems: 'center',
+        gap: '12px',
+        marginTop: '8px',
+    }),
+    select: Object.freeze({ minWidth: '260px' }),
+    error: Object.freeze({ color: COLOURS.RED, marginTop: '12px' }),
+});
+
 export const makeGuidedModerationSectionStyles = Object.freeze({
     section: Object.freeze({ marginBottom: '32px' }),
+    clickableRow: Object.freeze({ cursor: 'pointer' }),
     heading: Object.freeze({ marginBottom: '8px' }),
     empty: Object.freeze({ padding: '16px', fontStyle: 'italic' }),
     criticalChip: Object.freeze({ marginRight: '4px' }),

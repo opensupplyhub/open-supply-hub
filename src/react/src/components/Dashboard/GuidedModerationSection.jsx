@@ -10,7 +10,7 @@ import {
     shape,
     string,
 } from 'prop-types';
-import Checkbox from '@material-ui/core/Checkbox';
+import Button from '@material-ui/core/Button';
 import Chip from '@material-ui/core/Chip';
 import Paper from '@material-ui/core/Paper';
 import Table from '@material-ui/core/Table';
@@ -52,9 +52,8 @@ const GuidedModerationSection = ({
     description,
     rows,
     columns,
-    selected,
     selectableRowIds,
-    onToggleRow,
+    onEditRow,
     sortBy,
     order,
     onSort,
@@ -64,12 +63,12 @@ const GuidedModerationSection = ({
     const sorted = sortRows(rows, sortBy, order, numericColumns);
 
     /*
-     * `null` means every row may be selected, which is the ordinary case
+     * `null` means every row may be edited, which is the ordinary case
      * while a list is being moderated. A list that is still releasing
      * passes the held rows, and the rows that have gone out are shown
-     * without a working checkbox rather than hidden - a moderator reading
-     * the list needs to see what went out, and offering a checkbox the
-     * server would refuse is worse than showing the row as settled.
+     * read-only rather than hidden - a moderator reading the list needs to
+     * see what went out, and the dialog says why that row is settled
+     * rather than silently refusing an edit.
      */
     const selectable =
         selectableRowIds === null ? null : new Set(selectableRowIds);
@@ -126,28 +125,41 @@ const GuidedModerationSection = ({
                             </TableHead>
                             <TableBody>
                                 {sorted.map(row => (
-                                    <TableRow key={row.id} hover>
+                                    <TableRow
+                                        key={row.id}
+                                        hover
+                                        className={classes.clickableRow}
+                                        onClick={() => onEditRow(row.id)}
+                                    >
                                         <TableCell padding="checkbox">
-                                            <Checkbox
-                                                checked={selected.includes(
-                                                    row.id,
-                                                )}
-                                                disabled={!isSelectable(row)}
-                                                onChange={() =>
-                                                    onToggleRow(row.id)
-                                                }
-                                                inputProps={{
-                                                    'aria-label': isSelectable(
-                                                        row,
-                                                    )
-                                                        ? `Select row ${fileRowNumber(
+                                            {/*
+                                             * The row itself is clickable,
+                                             * but a table row cannot be
+                                             * focused or reached from the
+                                             * keyboard. This button is the
+                                             * control; the row click is a
+                                             * convenience on top of it.
+                                             */}
+                                            <Button
+                                                size="small"
+                                                onClick={event => {
+                                                    event.stopPropagation();
+                                                    onEditRow(row.id);
+                                                }}
+                                                aria-label={
+                                                    isSelectable(row)
+                                                        ? `Edit the errors on row ${fileRowNumber(
                                                               row,
                                                           )}`
                                                         : `Row ${fileRowNumber(
                                                               row,
-                                                          )} has already gone out and cannot be changed`,
-                                                }}
-                                            />
+                                                          )} has already gone out; see its errors`
+                                                }
+                                            >
+                                                {isSelectable(row)
+                                                    ? 'Edit'
+                                                    : 'View'}
+                                            </Button>
                                         </TableCell>
                                         {showSection && (
                                             <TableCell>
@@ -238,11 +250,10 @@ GuidedModerationSection.propTypes = {
         }),
     ).isRequired,
     columns: arrayOf(string).isRequired,
-    selected: arrayOf(number).isRequired,
     // null means every row; a list is only restricted while it is still
     // releasing rows to their contributor.
     selectableRowIds: arrayOf(number),
-    onToggleRow: func.isRequired,
+    onEditRow: func.isRequired,
     sortBy: string,
     order: string,
     onSort: func.isRequired,
