@@ -222,6 +222,17 @@ you approve it, and each one says so on itself; *Rows to remove* says how
 many of them there are, because its own count no longer covers them. Sample
 4 is the list to open for this.
 
+**Asking for a re-run.** That section carries a button to run the checks
+again over those rows alone. It does not run them - nothing in OS Hub can,
+because the list-cleaning pipeline runs outside it and calls in - it
+records the request, against those rows, so a dispatcher can pick it up and
+report back through it. Locally `check_list_locally <id> --recheck` is what
+answers one. The rows are snapshotted when the request is made rather than
+recomputed when the answer lands: a moderator tags a row, a contributor
+fixes one, and the set of unfinished rows is different by the time the
+result arrives, so applying it to whatever is unfinished then would write
+one row's verdict onto another.
+
 **The two sections.** The list opens split. Six rows sit in *Rows to
 remove*, each because of a specific critical error. Four sit in *Rows to
 approve* — including row 9, whose spelling note is a suggestion rather than

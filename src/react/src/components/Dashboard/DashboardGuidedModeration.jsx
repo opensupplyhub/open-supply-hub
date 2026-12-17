@@ -38,6 +38,7 @@ import {
     editKeepRowWaiting,
     closeKeepRowWaiting,
     keepRowWaiting,
+    requestRowRecheck,
 } from '../../actions/guidedModeration';
 
 const TO_REMOVE_DESCRIPTION =
@@ -58,6 +59,84 @@ const alsoRemovedNote = count =>
         ? ''
         : ` ${count} row(s) under "Checks did not finish" above also carry ` +
           'a critical error, so approving removes those too.';
+
+/*
+ * What a moderator is told about a run that has been asked for. The record
+ * carries its own state, and all four mean different things to someone
+ * waiting: nobody has picked it up, it is out with the checks, it came
+ * back, or it kept failing and was given up on.
+ */
+const RECHECK_WORDING = Object.freeze({
+    PENDING: 'Asked for. The checks have not picked it up yet.',
+    DISPATCHED: 'With the automated checks now.',
+    DONE: 'The checks came back. The rows below are as they left them.',
+    FAILED:
+        'Handing this to the checks kept failing, so it was given up on. ' +
+        'Ask again, or decide these rows yourself.',
+});
+
+const RECHECK_HELP =
+    'These rows have no verdict because a batch did not come back, not ' +
+    'because anything was found on them. The checks can be run again over ' +
+    'these rows alone - nothing else on the list is touched - and a row ' +
+    'that comes back judged leaves this section.';
+
+const RecheckPanel = ({ recheck, asking, askError, onAsk, classes }) => {
+    /*
+     * The button goes away while a run is out. Asking again would return
+     * the same record - the server treats a second press as the same
+     * request - but a button that looks like it does something and does
+     * nothing is worse than no button.
+     */
+    const waiting = !!recheck && recheck.is_open;
+    return (
+        <div className={classes.recheck}>
+            <Typography variant="body1" className={classes.prose}>
+                {RECHECK_HELP}
+            </Typography>
+            {recheck && (
+                <Typography variant="body1" className={classes.prose}>
+                    {`${recheck.rows} row(s) asked about. `}
+                    {RECHECK_WORDING[recheck.status] || recheck.status}
+                    {recheck.last_error &&
+                        ` The last attempt said: ${recheck.last_error}`}
+                </Typography>
+            )}
+            {askError && (
+                <Typography className={classes.error}>
+                    {Array.isArray(askError)
+                        ? askError.join(' ')
+                        : String(askError)}
+                </Typography>
+            )}
+            {!waiting && (
+                <Button
+                    variant="outlined"
+                    color="primary"
+                    disabled={asking}
+                    onClick={onAsk}
+                >
+                    {asking ? 'Asking...' : 'Re-run the checks on these rows'}
+                </Button>
+            )}
+        </div>
+    );
+};
+
+RecheckPanel.defaultProps = { recheck: null, askError: null };
+
+RecheckPanel.propTypes = {
+    recheck: shape({
+        status: string.isRequired,
+        is_open: bool.isRequired,
+        rows: number.isRequired,
+        last_error: string,
+    }),
+    asking: bool.isRequired,
+    askError: arrayOf(string),
+    onAsk: func.isRequired,
+    classes: object.isRequired,
+};
 
 const TO_APPROVE_DESCRIPTION =
     'Nothing on these rows holds them back. Adding a critical error to a ' +
@@ -207,6 +286,9 @@ const DashboardGuidedModeration = ({
     toRemove,
     toApprove,
     catalog,
+    recheck,
+    asking,
+    askError,
     email,
     deciding,
     decideError,
@@ -225,6 +307,7 @@ const DashboardGuidedModeration = ({
     editAnswer,
     closeAnswer,
     sendAnswer,
+    askForRecheck,
 }) => {
     /*
      * The row the dialog is open on, held as an id rather than the row
@@ -541,6 +624,15 @@ const DashboardGuidedModeration = ({
             ) : (
                 <React.Fragment>
                     {unfinished.length > 0 && (
+                        <RecheckPanel
+                            recheck={recheck}
+                            asking={asking}
+                            askError={askError}
+                            onAsk={() => askForRecheck(listID)}
+                            classes={classes}
+                        />
+                    )}
+                    {unfinished.length > 0 && (
                         <GuidedModerationSection
                             title="Checks did not finish"
                             description={
@@ -611,6 +703,8 @@ DashboardGuidedModeration.defaultProps = {
     decideError: null,
     list: null,
     decision: null,
+    recheck: null,
+    askError: null,
 };
 
 DashboardGuidedModeration.propTypes = {
@@ -632,6 +726,14 @@ DashboardGuidedModeration.propTypes = {
     toRemove: arrayOf(shape({ id: number })).isRequired,
     toApprove: arrayOf(shape({ id: number })).isRequired,
     catalog: arrayOf(shape({ code: string })).isRequired,
+    recheck: shape({
+        status: string.isRequired,
+        is_open: bool.isRequired,
+        rows: number.isRequired,
+        last_error: string,
+    }),
+    asking: bool.isRequired,
+    askError: arrayOf(string),
     email: shape({ open: bool.isRequired }).isRequired,
     deciding: bool.isRequired,
     decideError: arrayOf(string),
@@ -648,6 +750,7 @@ DashboardGuidedModeration.propTypes = {
     editEmail: func.isRequired,
     closeEmail: func.isRequired,
     decide: func.isRequired,
+    askForRecheck: func.isRequired,
     reviewQueue: shape({
         requests: arrayOf(shape({ id: number })).isRequired,
         count: number.isRequired,
@@ -674,6 +777,9 @@ function mapStateToProps(
             toRemove,
             toApprove,
             catalog,
+            recheck,
+            asking,
+            askError,
             email,
             deciding,
             decideError,
@@ -699,6 +805,9 @@ function mapStateToProps(
         toRemove,
         toApprove,
         catalog,
+        recheck,
+        asking,
+        askError,
         email,
         deciding,
         decideError,
@@ -710,6 +819,7 @@ function mapStateToProps(
 function mapDispatchToProps(dispatch) {
     return {
         fetchList: listID => dispatch(fetchGuidedModeration(listID)),
+        askForRecheck: listID => dispatch(requestRowRecheck(listID)),
         clearList: () => dispatch(abandonGuidedModeration()),
         addTag: (listID, itemIDs, code) =>
             dispatch(addGuidedModerationTag(listID, itemIDs, code)),

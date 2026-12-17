@@ -5,6 +5,9 @@ import {
     startFetchGuidedModeration,
     failFetchGuidedModeration,
     completeFetchGuidedModeration,
+    startRequestRowRecheck,
+    failRequestRowRecheck,
+    completeRequestRowRecheck,
     clearGuidedModeration,
     startApplyGuidedModerationTag,
     failApplyGuidedModerationTag,
@@ -40,6 +43,16 @@ const initialState = Object.freeze({
     toRemove: Object.freeze([]),
     toApprove: Object.freeze([]),
     catalog: Object.freeze([]),
+    /*
+     * The last request to run the checks again over the rows with no
+     * verdict, as the server last described it, or null on a list nobody
+     * has asked about. `asking` is this page's own in-flight state, kept
+     * apart from the record's own `status`: one is "your click has not
+     * come back", the other is "the checks have not come back".
+     */
+    recheck: null,
+    asking: false,
+    askError: null,
     /*
      * The email review. `decision` says which button opened it, and is what
      * the confirm sends - so a moderator cannot read the approval email and
@@ -129,6 +142,13 @@ const setSections = (state, data) =>
          * tagged anything, although those rows had not changed.
          */
         counts: { $merge: data.counts || {} },
+        /*
+         * Only the fetch carries it, so a tag action does not blank out
+         * what the page is saying about a recheck that is still waiting.
+         */
+        recheck: {
+            $set: data.recheck === undefined ? state.recheck : data.recheck,
+        },
         toRemove: { $set: data.to_remove || [] },
         toApprove: { $set: data.to_approve || [] },
     });
@@ -349,6 +369,26 @@ export default createReducer(
                 },
             });
         },
+        [startRequestRowRecheck]: state =>
+            update(state, {
+                asking: { $set: true },
+                askError: { $set: null },
+            }),
+        [failRequestRowRecheck]: (state, error) =>
+            update(state, {
+                asking: { $set: false },
+                askError: { $set: error },
+            }),
+        /*
+         * The reply is the record itself, so the button is replaced by what
+         * it did without waiting for a refetch.
+         */
+        [completeRequestRowRecheck]: (state, data) =>
+            update(state, {
+                asking: { $set: false },
+                askError: { $set: null },
+                recheck: { $set: data },
+            }),
         [clearGuidedModeration]: () => initialState,
     },
     initialState,

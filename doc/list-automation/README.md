@@ -68,6 +68,20 @@ else was found on it — they are the only group the checks cannot speak
 for. Then the rows an automated check found a serious problem in, then the
 rows it did not.
 
+Where the checks did not finish, that section also carries **Re-run the
+checks on these rows**. It records the request against those rows and
+nothing else; what answers it locally is `check_list_locally --recheck`
+below, standing in for the pipeline. Press it, then run:
+
+```bash
+./scripts/manage check_list_locally <list id> --recheck
+```
+
+Reload the page and the rows have verdicts. Add `--incomplete-rows 1` to
+that command to see the case worth seeing: a row that comes back without a
+verdict a second time, and stays where it was rather than being read as
+clean.
+
 Press **+ Edit** at the end of a row to open it. You see what the
 contributor submitted, every error found on the row, and the controls to
 add or remove one. Taking the last critical error off a row moves it to the
@@ -147,6 +161,13 @@ needs Bedrock and lives in
 [automated-single-location-contribution](https://github.com/opensupplyhub/automated-single-location-contribution).
 
 Add `--incomplete-rows 3` to mark rows the checks did not finish on.
+
+Add `--recheck` to answer the recheck a moderator asked for instead of
+checking the whole list: it runs the rules over the rows that recheck
+named, and applies the result to those rows only. This is the one thing
+standing in for a dispatcher OS Hub does not have - the list-cleaning
+pipeline runs outside OS Hub and calls in, so nothing here can send it
+work.
 
 ## When it will not start
 

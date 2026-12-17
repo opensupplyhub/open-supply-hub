@@ -10,6 +10,7 @@ import {
     makeGuidedModerationRejectURL,
     makeRowReviewQueueURL,
     makeKeepRowWaitingURL,
+    makeGuidedModerationRecheckURL,
 } from '../util/util';
 import apiRequest from '../util/apiRequest';
 
@@ -379,6 +380,54 @@ export function keepRowWaiting(listID, itemID, requestRowID, response) {
                         err,
                         'An error prevented answering that request',
                         failKeepRowWaiting,
+                    ),
+                );
+            });
+    };
+}
+
+export const startRequestRowRecheck = createAction('START_REQUEST_ROW_RECHECK');
+export const failRequestRowRecheck = createAction('FAIL_REQUEST_ROW_RECHECK');
+export const completeRequestRowRecheck = createAction(
+    'COMPLETE_REQUEST_ROW_RECHECK',
+);
+
+/*
+ * Asking for the rows that came back without a verdict to be checked again.
+ *
+ * No body: which rows those are is the server's to decide under the same
+ * lock the ingest takes. A page that named them would be naming a set that
+ * has moved since it last loaded - a moderator tags a row, a contributor
+ * fixes one - and the result would then be applied to the wrong rows.
+ *
+ * The reply is the recheck as it now stands, which the page shows in place
+ * of the button. Pressing twice is asking once; the server returns the
+ * request already waiting rather than starting a second run over the same
+ * rows.
+ */
+export function requestRowRecheck(listID) {
+    return dispatch => {
+        const requestID = pageGeneration;
+        dispatch(startRequestRowRecheck());
+
+        return apiRequest
+            .post(makeGuidedModerationRecheckURL(listID))
+            .then(({ data }) => {
+                if (requestID !== pageGeneration) {
+                    return null;
+                }
+                return dispatch(completeRequestRowRecheck(data));
+            })
+            .catch(err => {
+                if (requestID !== pageGeneration) {
+                    return null;
+                }
+                return dispatch(
+                    logErrorAndDispatchFailure(
+                        err,
+                        'An error prevented asking for these rows to be ' +
+                            'checked again',
+                        failRequestRowRecheck,
                     ),
                 );
             });

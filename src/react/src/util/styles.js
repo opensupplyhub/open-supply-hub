@@ -2085,6 +2085,15 @@ export const makeDashboardGuidedModerationStyles = Object.freeze({
         flexBasis: '100%',
         marginBottom: '4px',
     }),
+    /*
+     * Above the rows it is about, not among the page's controls: it acts on
+     * one section rather than on the list, and a moderator reading "the
+     * checks did not finish on these rows" should find the way to ask again
+     * in the same breath.
+     */
+    recheck: Object.freeze({
+        marginBottom: '12px',
+    }),
     decision: Object.freeze({
         padding: '16px',
         marginBottom: '24px',
