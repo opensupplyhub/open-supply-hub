@@ -103,6 +103,72 @@ class StripMarkup(unittest.TestCase):
         )
 
 
+class ScoreFinding(unittest.TestCase):
+    def score(self, text, replies=(), association="MEMBER"):
+        return miner.score_finding(text, list(replies), association)
+
+    def test_a_reasoned_finding_outranks_a_bare_assertion(self):
+        reasoned, _, _ = self.score(
+            "`ZoneSetDownloadHelper` caches an entry for every facility and "
+            "never evicts one, which is bounded per request but not in "
+            "`export_csv`, because that holds one serializer across the whole "
+            "batch loop, so memory grows until the export fails. " * 2
+        )
+        bare, _, _ = self.score("This looks wrong to me.")
+        self.assertGreater(reasoned, bare)
+
+    def test_a_patch_counts_for_something(self):
+        with_patch, signals, _ = self.score(
+            "This drops the value.\n```suggestion\nreturn value\n```"
+        )
+        without, _, _ = self.score("This drops the value.")
+        self.assertGreater(with_patch, without)
+        self.assertIn("came with a patch", signals)
+
+    def test_self_declared_nit_is_penalised_not_dropped(self):
+        plain, _, _ = self.score("The caller never uses this argument at all.")
+        nit, signals, _ = self.score(
+            "nit: the caller never uses this argument at all."
+        )
+        self.assertLess(nit, plain)
+        self.assertIn("author marked it low severity", signals)
+
+    def test_severity_label_is_read_even_when_not_a_prefix(self):
+        # CodeRabbit writes "**Minor**" and the review skill writes
+        # "(nit):" a few characters in. Both are the author rating their own
+        # finding, so neither should slip past as full weight.
+        _, signals, _ = self.score(
+            "**oshub-code-review (nit):** the flag is read per claim."
+        )
+        self.assertIn("author marked it low severity", signals)
+
+    def test_high_severity_label_lifts_the_score(self):
+        high, signals, _ = self.score("**Major** this drops writes silently.")
+        low, _, _ = self.score("this drops writes silently.")
+        self.assertGreater(high, low)
+        self.assertIn("flagged high severity", signals)
+
+    def test_hedging_lowers_the_score(self):
+        hedged, signals, _ = self.score(
+            "Not blocking, but the default is never applied when empty."
+        )
+        firm, _, _ = self.score(
+            "The default is never applied when the value is empty."
+        )
+        self.assertLess(hedged, firm)
+
+    def test_score_never_goes_negative(self):
+        score, _, tier = self.score("nit: optional style, not blocking")
+        self.assertGreaterEqual(score, 0)
+        self.assertEqual(tier, "weak")
+
+    def test_tiers_follow_the_thresholds(self):
+        self.assertEqual(self.score("x")[2], "weak")
+        self.assertEqual(
+            miner.score_finding("x", [], "MEMBER")[2], "weak"
+        )
+
+
 class LabelThread(unittest.TestCase):
     def setUp(self):
         self.heads = {1506: "zzz"}

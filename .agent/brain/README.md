@@ -52,6 +52,59 @@ and writes the proposed edits plus a pull request body.
 - **Evict as well as add.** Every run also proposes deletions for rules whose
   code no longer exists.
 
+## Why monthly, and over a rolling window
+
+Each run mines a rolling 90 days rather than only what is new since the last
+run. The three-pull-request bar is then recomputed from scratch every time, so
+no count has to survive between runs, re-running the job cannot change the
+answer, and a missed run costs nothing.
+
+Monthly is deliberate. A rule needs the same mistake in three distinct pull
+requests, and the repository produces roughly 12 accepted findings a week
+spread across many different categories. Running weekly would not make a rule
+land sooner, because the bar is set by how fast a pattern recurs rather than by
+how often the job looks. It would multiply the API and model cost by four and
+train everyone to skim past the job's pull requests. If a shorter loop is what
+is wanted, the lever is `oshub-code-review` on each pull request, which catches
+these at review time rather than a month later.
+
+Running more often is safe, though: the job opens nothing when it has nothing
+to propose.
+
+A narrow window also reads the evidence wrong. Over 2026-12-10 to 2026-12-17,
+8 findings came back accepted; over the five days of 2026-12-01 to 2026-12-05,
+25 did. The difference is not that the second week went better, it is that its
+pull requests had since merged, while the recent window was still full of open
+ones whose fixes had not landed yet. Judging a window before the work in it has
+finished understates what the team acted on, which is the other reason to look
+back 90 days rather than 7.
+
+Read `accepted` as "not declined, and the code it pointed at moved afterwards"
+rather than as proof of cause. That is why the quality score, the
+three-pull-request bar and a person reading the pull request all sit downstream
+of it.
+
+## Backfilling
+
+The repository has review comments back to February 2024, around 8,400 of them.
+Running the window wide on the first pass gives the three-pull-request bar real
+material to work with instead of waiting a quarter to accumulate it.
+
+Do it in chunks rather than one sweep, so each pass is small enough to read:
+
+```bash
+python3 .agent/brain/mine_reviews.py \
+  --since 2026-07-01 --until 2026-09-30 --out q3.json
+```
+
+Two things to expect. Pull requests whose branches were deleted or force-pushed
+leave the comment anchored to a commit that no longer exists, and those
+findings come back `unresolved` rather than guessed at; in a sample of the
+oldest pull requests in the repository, 13 of 15 still compared cleanly. And
+the further back a chunk goes, the more its findings describe code that has
+since been rewritten, so weight recent quarters more heavily and lean on the
+deletion step.
+
 ## The ledger
 
 `ledger.jsonl` is append-only. It records every rule proposed, accepted or

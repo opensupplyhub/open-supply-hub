@@ -74,6 +74,102 @@ def strip_markup(body):
     return text.strip()
 
 
+# Quality signals. Scored here, deterministically, rather than left to the
+# model, so the ranking can be argued with. The score ranks findings and never
+# drops them: a nit repeated in five pull requests is still a real standard,
+# it just should not outrank a correctness finding when space is scarce.
+SUGGESTION = re.compile(r"```suggestion")
+IDENTIFIER = re.compile(r"`[^`\n]+`")
+REASONING = re.compile(
+    r"\b(because|so that|which means|otherwise|instead|"
+    r"fails|breaks|silently|never|ends up)\b",
+    re.I,
+)
+SCENARIO = re.compile(
+    r"\b(a (user|claimant|contributor|caller)|when the|if the|at \d|"
+    r"every \d|over the cap|at scale)\b",
+    re.I,
+)
+# Reviewers and review bots both label their own severity, but not always as a
+# strict prefix: "**oshub-code-review (nit):**" and CodeRabbit's "**Minor**"
+# both say the same thing a few characters in. Look at the opening rather than
+# anchoring, and believe what it says.
+SELF_DECLARED_NIT = re.compile(
+    r"\b(nit|nitpick|optional|minor|style|quick win)\b", re.I
+)
+NIT_PREFIX_CHARS = 80
+HEDGED = re.compile(
+    r"(not blocking|non[- ]blocking|follow[- ]up|happy to|up to you|"
+    r"take it or leave it|bikeshed)",
+    re.I,
+)
+BOT_SEVERITY = re.compile(r"\*\*(Major|Critical|Blocker)\*\*", re.I)
+
+STRONG = 6
+USEFUL = 3
+
+
+def score_finding(text, replies, association):
+    """Rate how much a finding is worth learning from.
+
+    Returns the score, the signals behind it and a tier, so a reviewer can see
+    why something ranked where it did instead of trusting a number.
+    """
+    score = 0
+    signals = []
+
+    if len(text) >= 400:
+        score += 2
+        signals.append("argued in detail")
+    elif len(text) >= 160:
+        score += 1
+        signals.append("explained")
+
+    if SUGGESTION.search(text):
+        score += 2
+        signals.append("came with a patch")
+
+    identifiers = len(IDENTIFIER.findall(text))
+    if identifiers >= 3:
+        score += 2
+        signals.append("names the code it means")
+    elif identifiers >= 1:
+        score += 1
+
+    if REASONING.search(text):
+        score += 1
+        signals.append("gives a reason")
+    if SCENARIO.search(text):
+        score += 1
+        signals.append("describes a failure case")
+    if BOT_SEVERITY.search(text):
+        score += 2
+        signals.append("flagged high severity")
+    if association in ("MEMBER", "OWNER"):
+        score += 1
+    if len(replies) >= 2:
+        score += 1
+        signals.append("drew discussion")
+
+    # Self-declared nits and hedges are the reviewer telling you how much
+    # weight they wanted the point to carry. Believe them.
+    if SELF_DECLARED_NIT.search(text[:NIT_PREFIX_CHARS]):
+        score -= 2
+        signals.append("author marked it low severity")
+    if HEDGED.search(text):
+        score -= 1
+        signals.append("hedged")
+
+    score = max(score, 0)
+    if score >= STRONG:
+        tier = "strong"
+    elif score >= USEFUL:
+        tier = "useful"
+    else:
+        tier = "weak"
+    return score, signals, tier
+
+
 def is_finding(text):
     """Is this comment a reviewable claim rather than a reaction?"""
     if not text:
@@ -237,7 +333,11 @@ def main():
     parser.add_argument("--repo", default="opensupplyhub/open-supply-hub")
     parser.add_argument(
         "--since",
-        help="ISO date. Defaults to the ledger watermark, or 35 days back.",
+        help="ISO date. Defaults to the ledger watermark, or 90 days back.",
+    )
+    parser.add_argument(
+        "--until",
+        help="ISO date. Stop at this date, for backfilling in chunks.",
     )
     parser.add_argument("--ledger", default=".agent/brain/ledger.jsonl")
     parser.add_argument(
@@ -247,11 +347,19 @@ def main():
 
     since = args.since or read_watermark(args.ledger)
     if not since:
-        start = datetime.now(timezone.utc) - timedelta(days=35)
+        # A rolling window wide enough that a recurring mistake can reach the
+        # three-pull-request bar inside one run, so the count does not have to
+        # be carried between runs.
+        start = datetime.now(timezone.utc) - timedelta(days=90)
         since = start.strftime("%Y-%m-%d")
     since = f"{since}T00:00:00Z" if len(since) == 10 else since
 
     comments = fetch_comments(args.repo, since)
+    if args.until:
+        until = args.until
+        if len(until) == 10:
+            until = f"{until}T23:59:59Z"
+        comments = [c for c in comments if c["created_at"] <= until]
     threads = build_threads(comments)
     by_id = {c["id"]: c for c in comments}
 
@@ -290,6 +398,9 @@ def main():
         label, evidence = label_thread(
             args.repo, head, replies, pr_heads, cache
         )
+        score, signals, tier = score_finding(
+            body, replies, head.get("author_association")
+        )
         findings.append(
             {
                 "thread_id": root,
@@ -301,6 +412,9 @@ def main():
                 "created_at": head["created_at"],
                 "label": label,
                 "evidence": evidence,
+                "quality": tier,
+                "quality_score": score,
+                "quality_signals": signals,
                 "body": body[:BODY_LIMIT],
                 "replies": [
                     {
@@ -313,16 +427,23 @@ def main():
             }
         )
 
-    findings.sort(key=lambda f: f["created_at"])
+    # Best findings first: stage 2 reads from the top, so if anything has to be
+    # left out it should be the weakest rather than the oldest.
+    findings.sort(key=lambda f: (-f["quality_score"], f["created_at"]))
     counts = defaultdict(int)
+    quality = defaultdict(int)
     for finding in findings:
         counts[finding["label"]] += 1
+        if finding["label"] == "accepted":
+            quality[finding["quality"]] += 1
 
     pack = {
         "repo": args.repo,
         "since": since,
+        "until": args.until,
         "generated_from_comments": len(comments),
         "counts": dict(counts),
+        "accepted_by_quality": dict(quality),
         "findings": findings,
     }
 

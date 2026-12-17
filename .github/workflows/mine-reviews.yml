@@ -52,9 +52,18 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # A rolling 90-day window rather than "everything since last time".
+          # The three-pull-request bar is then recomputed from scratch on every
+          # run, so no count has to survive between runs and re-running the job
+          # cannot change the outcome.
+          since="${{ inputs.since }}"
+          if [ -z "$since" ]; then
+            since=$(date -u -d '90 days ago' +%Y-%m-%d)
+          fi
+          echo "Mining review comments since ${since}"
           python3 .agent/brain/mine_reviews.py \
             --repo "${{ github.repository }}" \
-            ${{ inputs.since && format('--since {0}', inputs.since) || '' }} \
+            --since "$since" \
             --out evidence-pack.json
           accepted=$(jq -r '.counts.accepted // 0' evidence-pack.json)
           echo "accepted=${accepted}" >> "$GITHUB_OUTPUT"

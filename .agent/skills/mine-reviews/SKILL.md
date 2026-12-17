@@ -39,6 +39,14 @@ Each finding carries `label` (`accepted`, `rejected`, `unresolved`), the
 `evidence` behind that label, the comment `body`, the thread `replies`, the
 `path`, the `pr` number and the `url`.
 
+It also carries a quality rating: `quality` is `strong`, `useful` or `weak`,
+`quality_score` is the number behind it, and `quality_signals` lists what
+earned it, such as "came with a patch" or "author marked it low severity".
+Findings arrive sorted best first. The rating is computed in stage 1 by rules
+you can read, so argue with it when it is wrong rather than treating it as
+given. It ranks findings and never drops them, because a nit repeated in five
+pull requests is still a real standard.
+
 ## Step 1: cluster the accepted findings
 
 Work only from findings labelled `accepted`. Group them by the underlying
@@ -52,12 +60,20 @@ query string need encoding" is a rule.
 ## Step 2: apply the three-strikes gate
 
 A cluster is only promoted when it covers **three or more distinct pull
-requests**. Prefer clusters that more than one reviewer raised.
+requests** *and* contains at least one finding rated `strong` or `useful`.
+Prefer clusters that more than one reviewer raised.
 
-This gate is the whole reason the brain stays readable. One reviewer's one-off
-preference is not a standard, and a brain that absorbs every nit grows until
-nobody reads it. Clusters that fall short are recorded in the ledger as
-`watching`, with their current count, so the next run can promote them.
+Both halves of that gate matter. Three pull requests is what separates a team
+standard from one reviewer's preference. The quality half stops the count being
+gamed by repetition: three identical generic scanner warnings, each rated
+`weak` and none of them explaining a failure anyone could hit, are three copies
+of one unexamined alert, not evidence of anything. Volume is not agreement.
+
+Write the rule from the strongest finding in the cluster, because that is the
+one that explains why the rule exists, and cite the rest as recurrence.
+
+Clusters that fall short are recorded in the ledger as `watching`, with their
+current count, so a later run can promote them.
 
 ## Step 3: route each rule to the right destination
 
@@ -119,6 +135,12 @@ The body states, in this order:
 Follow `pull_request_template.md`, as every pull request in this repository
 must. Leave the Jira ticket line pointing at the mining ticket. Do not tick an
 author attestation box.
+
+**Only write to the ledger when a rule is promoted, deleted or declined.**
+Clusters still being watched are reported in the pull request body and nowhere
+else. Their counts are recomputed from the window on every run, so they do not
+need to be carried forward, and recording them would change a file on every
+single run and open a pull request that proposes nothing.
 
 Then append one line per decision to `.agent/brain/ledger.jsonl`:
 
