@@ -92,9 +92,9 @@ This document outlines the SDLC pillars of the opensupplyhub monorepo, as well a
 | v2.29.0 | August 25, 2026 | August 28, 2026 | @Max Valencia |
 | v2.30.0 | September 15, 2026 | September 18, 2026 | @Max Valencia |
 | v2.31.0 | October 5, 2026 | October 9, 2026 | @Max Valencia |
-| v2.32.0 | October 26, 2026 | October 30, 2026 | @James Jhonson |
-| v2.33.0 | October 26, 2026 | October 30, 2026 | @Emily Tanabe |
-| v2.34.0 | October 26, 2026 | October 30, 2026 | @Emily Oxford |
+| v2.32.0 | October 26, 2026 | November 2, 2026 | @James Jhonson |
+| v2.33.0 | November 16, 2026 | November 23, 2026 | @Emily Tanabe |
+| v2.34.0 | December 7, 2026 | December 14, 2026 | @Emily Oxford |
 
 ## General Information
 
@@ -214,6 +214,9 @@ Make sure that:
 
     BetterStack staying green is not enough: `/health-check/` does not touch Postgres or Memcached, so the restore can stress RDS while BetterStack remains healthy. If BetterStack reports downtime or any relevant CloudWatch alarm enters `ALARM` state, the responsible person must notify the stakeholders in the `#data_x_product` Slack channel about the potential downtime in the Production environment during the release.
 8. In case there is a need to run a command in the terminal of the Django container, follow [this instruction](https://opensupplyhub.atlassian.net/wiki/spaces/SD/pages/140443651/DevOps+Guidelines+for+Django+container+Database+Snapshots+and+ECS+Management#All-the-steps-described-in-this-Document-should-be-run-by-DevOps-or-Tech-Lead-Engineers-only-------How-can-we-manually-execute-commands-within-the-Django-container-for-our-environments%3F--Even-if-it-will-be-done-in-the-OSDEV-564-JIRA-ticket%2C-we-need-to-have-instructions-for-the-current-state-of-the-infrastructure.).
+9. After the release branch is created, the responsible person must share a summary of what this release will deploy with the stakeholders in the `#data_x_product` Slack channel. To prepare it:
+    1. Use the [`release-notes`](../../.agent/skills/release-notes/SKILL.md) skill to bring the `## Release X.Y.Z` entry in [RELEASE-NOTES.md](./RELEASE-NOTES.md) up to date with every change in the release branch. Compare the release branch with the previous production release (`production-<previous X.Y.Z>..origin/releases/v.X.Y`).
+    2. Use the [`confluence-release-notes`](../../.agent/skills/confluence-release-notes/SKILL.md) skill to draft the Slack post from that entry. The skill also drafts the Confluence release notes page and files it after your approval; it does not post to Slack. Review the draft and check that it covers the main new features and bug fixes, the database migrations, and any post-deployment commands or expected downtime, then post it in the channel.
 
 ### QA process
 
