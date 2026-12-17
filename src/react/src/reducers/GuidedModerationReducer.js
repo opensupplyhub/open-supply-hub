@@ -68,6 +68,13 @@ const initialState = Object.freeze({
         subject: '',
         body: '',
         generated: null,
+        /*
+         * What the draft describes, as the server computed it. Sent back
+         * with the decision so a list that moved while the moderator was
+         * reading is refused rather than decided with wording that no
+         * longer fits it.
+         */
+        revision: null,
         groups: Object.freeze([]),
         rowsNotApproved: 0,
         codesWithoutWording: Object.freeze([]),
@@ -208,6 +215,7 @@ export default createReducer(
                                   subject: data.subject,
                                   body: data.body,
                               },
+                              revision: data.revision || null,
                               groups: data.groups || [],
                               rowsNotApproved: data.rows_not_approved || 0,
                               codesWithoutWording:

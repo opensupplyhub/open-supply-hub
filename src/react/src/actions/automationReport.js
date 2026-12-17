@@ -26,25 +26,38 @@ export const clearAutomationReport = createAction('CLEAR_AUTOMATION_REPORT');
  * clicking 30 then 365 would otherwise see whichever query the database
  * finished first, and the slow one is the wide one - the window the label
  * says is selected would be the one most likely to lose.
+ *
+ * Leaving the page counts as a change of generation too, which is what
+ * `abandonAutomationReport` is for. Without it a fetch still in flight
+ * when the page unmounts matches on its way back and restores the report
+ * the cleanup had just cleared, so returning to the dashboard shows the
+ * old figures under the new window's label until its own fetch answers.
  */
-let latestReportRequest = 0;
+let generation = 0;
+
+export function abandonAutomationReport() {
+    return dispatch => {
+        generation += 1;
+        return dispatch(clearAutomationReport());
+    };
+}
 
 export function fetchAutomationReport(windowDays) {
     return dispatch => {
-        latestReportRequest += 1;
-        const requestID = latestReportRequest;
+        generation += 1;
+        const requestID = generation;
         dispatch(startFetchAutomationReport());
 
         return apiRequest
             .get(makeAutomationReportURL(windowDays))
             .then(({ data }) => {
-                if (requestID !== latestReportRequest) {
+                if (requestID !== generation) {
                     return null;
                 }
                 return dispatch(completeFetchAutomationReport(data));
             })
             .catch(err => {
-                if (requestID !== latestReportRequest) {
+                if (requestID !== generation) {
                     return null;
                 }
                 return dispatch(

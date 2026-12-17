@@ -200,6 +200,34 @@ describe('AskAboutRowDialog', () => {
         expect(box).toHaveAttribute('maxlength', '2000');
         expect(screen.getByText('13 of 2000 characters')).toBeVisible();
     });
+
+    it('stops the message being edited while it is being sent', () => {
+        // Send captured the message as it stood. Anything typed after
+        // that is not in the request, and the reducer clears the box on
+        // success without saying so - the contributor's extra evidence
+        // would simply disappear.
+        renderDialog({ message: 'It is a building name.', sending: true });
+
+        expect(
+            screen.getByLabelText(
+                'What should a moderator know about this row?',
+            ),
+        ).toBeDisabled();
+    });
+
+    it('lets the message be edited again after a failure', () => {
+        renderDialog({
+            message: 'It is a building name.',
+            sending: false,
+            error: ['An error prevented asking about that row'],
+        });
+
+        expect(
+            screen.getByLabelText(
+                'What should a moderator know about this row?',
+            ),
+        ).not.toBeDisabled();
+    });
 });
 
 describe('HeldRows page', () => {
@@ -222,7 +250,23 @@ describe('HeldRows page', () => {
         renderPage();
 
         await screen.findByText(/have not been deleted/);
-        expect(screen.getByText(/without anyone having to approve/)).toBeVisible();
+        expect(
+            screen.getByText(/does not have to be approved again/),
+        ).toBeVisible();
+    });
+
+    it('does not promise that a fix goes up by itself', async () => {
+        // Nothing a contributor can reach runs the checks again, so a row
+        // they correct is released by the next automated run or by a
+        // moderator - not "on its own". Saying otherwise leaves them
+        // watching a row that nothing they can do is going to move.
+        renderPage();
+
+        await screen.findByText(/have not been deleted/);
+        expect(screen.queryByText(/goes up on its own/)).not.toBeInTheDocument();
+        expect(
+            screen.getByText(/next time the automated checks run/),
+        ).toBeVisible();
     });
 
     it('asks the server to sign in first', () => {
@@ -271,10 +315,18 @@ describe('HeldRows page', () => {
         apiRequest.get.mockRejectedValue(new Error('boom'));
         renderPage();
 
-        await waitFor(() =>
-            expect(
-                screen.queryByText(/have not been deleted/),
-            ).not.toBeInTheDocument(),
+        // Waiting for the error itself, not for the intro to be absent:
+        // the intro is also absent while the page is still loading and
+        // while a failure is being treated as an empty list, which are
+        // the two behaviours this test exists to reject.
+        await screen.findByText(
+            /An error prevented fetching the rows that are waiting/,
         );
+        expect(
+            screen.queryByText(/have not been deleted/),
+        ).not.toBeInTheDocument();
+        expect(
+            screen.queryByText(/Nothing from this list is waiting/),
+        ).not.toBeInTheDocument();
     });
 });

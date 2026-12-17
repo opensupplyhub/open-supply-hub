@@ -327,6 +327,28 @@ describe('DashboardAutomationReport', () => {
         expect(screen.getByText('rows held')).toBeVisible();
     });
 
+    it('names the window a failed refresh left on screen', async () => {
+        // The button for the chosen window highlights immediately. If its
+        // request fails, the figures below are still the previous window's
+        // and nothing else on the page says so, which is a worse misread
+        // than stale numbers: "Last year" selected over 30-day counts.
+        renderPage({
+            automationReport: {
+                fetching: false,
+                error: null,
+                windowDays: 30,
+                report: report(),
+            },
+        });
+        await findText('Who is waiting');
+
+        apiRequest.get.mockRejectedValue(new Error('down'));
+        fireEvent.click(screen.getByText('Last year'));
+
+        await findText(/the last 30 days, not the window selected above/);
+        expect(screen.queryByText(/Still loading/)).toBeNull();
+    });
+
     it('shows the error alone when there is nothing to fall back on', async () => {
         apiRequest.get.mockRejectedValue(new Error('down'));
         renderPage();

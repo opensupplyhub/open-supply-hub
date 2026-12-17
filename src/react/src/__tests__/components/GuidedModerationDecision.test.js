@@ -57,6 +57,7 @@ const draft = {
     rows_not_approved: 1,
     groups: [],
     codes_without_wording: [],
+    revision: 'rev-from-the-draft',
 };
 
 const decided = {
@@ -208,6 +209,7 @@ describe('GuidedModerationEmailDialog', () => {
         },
         rowsNotApproved: 1,
         codesWithoutWording: [],
+        revision: 'rev-from-the-draft',
     };
 
     const renderDialog = ({ email: emailProps, ...props } = {}) =>
@@ -264,6 +266,7 @@ describe('GuidedModerationEmailDialog', () => {
             'approve',
             'About your list',
             'My own words.',
+            'rev-from-the-draft',
         );
     });
 
@@ -344,6 +347,10 @@ describe('DashboardGuidedModeration decision', () => {
                 {
                     subject: 'About your list',
                     body: 'Checked and edited.',
+                    // Carried from the draft, so the server can refuse a
+                    // decision whose wording describes a list that has
+                    // since moved.
+                    revision: 'rev-from-the-draft',
                 },
             ),
         );

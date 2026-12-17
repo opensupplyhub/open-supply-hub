@@ -2,6 +2,8 @@ import apiRequest from '../../util/apiRequest';
 import reducer from '../../reducers/HeldRowsReducer';
 import {
     fetchHeldRows,
+    abandonHeldRows,
+    askAboutRow,
     completeFetchHeldRows,
     completeAskAboutRow,
     openRowReviewRequest,
@@ -146,5 +148,96 @@ describe('fetchHeldRows', () => {
 
         expect(loaded).toHaveLength(1);
         expect(loaded[0].payload.list.name).toBe('Second List');
+    });
+});
+
+describe('leaving the held rows page', () => {
+    const completions = dispatch =>
+        dispatch.mock.calls
+            .map(([action]) => action)
+            .filter(
+                action =>
+                    action.type === completeFetchHeldRows.getType() ||
+                    action.type === completeAskAboutRow.getType(),
+            );
+
+    it('drops a fetch that was still in flight', async () => {
+        // Without this the slice is cleared on cleanup and then filled
+        // again by the request that outlived the page. The loading guard
+        // reads `list === null`, so the next list the contributor opens
+        // renders the previous list's rows until its own fetch answers.
+        jest.clearAllMocks();
+        let answer;
+        apiRequest.get.mockReturnValueOnce(
+            new Promise(resolve => {
+                answer = resolve;
+            }),
+        );
+
+        const dispatch = jest.fn();
+        const inFlight = fetchHeldRows('7')(dispatch);
+        abandonHeldRows()(dispatch);
+        answer({ data: heldPayload });
+        await inFlight;
+
+        expect(completions(dispatch)).toHaveLength(0);
+    });
+
+    it('drops an ask that was still in flight', async () => {
+        // A's success would clear the draft the contributor has since
+        // written in B's dialog; A's failure would put A's error over it.
+        jest.clearAllMocks();
+        let answer;
+        apiRequest.post.mockReturnValueOnce(
+            new Promise(resolve => {
+                answer = resolve;
+            }),
+        );
+
+        const dispatch = jest.fn();
+        const inFlight = askAboutRow('7', 1, 'Please look at this')(dispatch);
+        abandonHeldRows()(dispatch);
+        answer({ data: { created: true, request: { id: 1 } } });
+        await inFlight;
+
+        expect(completions(dispatch)).toHaveLength(0);
+    });
+
+    it('drops a failed ask that was still in flight', async () => {
+        jest.clearAllMocks();
+        let refuse;
+        apiRequest.post.mockReturnValueOnce(
+            // eslint-disable-next-line no-promise-executor-return
+            new Promise((resolve, reject) => {
+                refuse = reject;
+            }),
+        );
+
+        const dispatch = jest.fn();
+        const inFlight = askAboutRow('7', 1, 'Please look at this')(dispatch);
+        abandonHeldRows()(dispatch);
+        refuse(new Error('network'));
+        await inFlight;
+
+        const failures = dispatch.mock.calls
+            .map(([action]) => action)
+            .filter(action => typeof action !== 'function');
+
+        expect(
+            failures.some(
+                action => action.type === failAskAboutRow.getType(),
+            ),
+        ).toBe(false);
+    });
+
+    it('lets the next fetch through', async () => {
+        jest.clearAllMocks();
+        apiRequest.get.mockResolvedValueOnce({ data: heldPayload });
+
+        const dispatch = jest.fn();
+        abandonHeldRows()(dispatch);
+        await fetchHeldRows('7')(dispatch);
+
+        expect(completions(dispatch)).toHaveLength(1);
     });
 });

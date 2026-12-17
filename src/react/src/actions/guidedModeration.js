@@ -41,22 +41,55 @@ export const clearGuidedModerationSelection = createAction(
     'CLEAR_GUIDED_MODERATION_SELECTION',
 );
 
+/*
+ * Which list the page is on. The route parameter is the list, so moving
+ * from one list to the next re-runs every fetch here without unmounting
+ * anything, and whichever answers last would otherwise win: list 7's slow
+ * response landing after list 9's would put 7's rows and sections under
+ * 9's heading, while every button on the page still posts list 9's id.
+ *
+ * The page's cleanup bumps this, and it runs before the next list's
+ * fetches start, so a request captures the generation it belongs to and
+ * drops its own result once that generation is gone. Everything the page
+ * sends is guarded, not just the list fetch: a tag completion that lands
+ * late would otherwise rewrite the new list's sections from the old
+ * list's rows and then start a queue fetch for a list nobody is looking
+ * at.
+ */
+let pageGeneration = 0;
+
+export function abandonGuidedModeration() {
+    return dispatch => {
+        pageGeneration += 1;
+        return dispatch(clearGuidedModeration());
+    };
+}
+
 export function fetchGuidedModeration(listID) {
     return dispatch => {
+        const requestID = pageGeneration;
         dispatch(startFetchGuidedModeration());
 
         return apiRequest
             .get(makeGuidedModerationURL(listID))
-            .then(({ data }) => dispatch(completeFetchGuidedModeration(data)))
-            .catch(err =>
-                dispatch(
+            .then(({ data }) => {
+                if (requestID !== pageGeneration) {
+                    return null;
+                }
+                return dispatch(completeFetchGuidedModeration(data));
+            })
+            .catch(err => {
+                if (requestID !== pageGeneration) {
+                    return null;
+                }
+                return dispatch(
                     logErrorAndDispatchFailure(
                         err,
                         'An error prevented fetching this list for moderation',
                         failFetchGuidedModeration,
                     ),
-                ),
-            );
+                );
+            });
     };
 }
 
@@ -94,18 +127,21 @@ export function fetchRowReviewQueue(listID) {
     return dispatch => {
         latestQueueRequest += 1;
         const requestID = latestQueueRequest;
+        const page = pageGeneration;
+        const current = () =>
+            requestID === latestQueueRequest && page === pageGeneration;
         dispatch(startFetchRowReviewQueue());
 
         return apiRequest
             .get(makeRowReviewQueueURL(listID))
             .then(({ data }) => {
-                if (requestID !== latestQueueRequest) {
+                if (!current()) {
                     return null;
                 }
                 return dispatch(completeFetchRowReviewQueue(data));
             })
             .catch(err => {
-                if (requestID !== latestQueueRequest) {
+                if (!current()) {
                     return null;
                 }
                 return dispatch(
@@ -126,11 +162,15 @@ export function fetchRowReviewQueue(listID) {
  * just moved out from under it.
  */
 const applyTag = (url, listID, body, errorMessage) => dispatch => {
+    const requestID = pageGeneration;
     dispatch(startApplyGuidedModerationTag());
 
     return apiRequest
         .post(url(listID), body)
         .then(({ data }) => {
+            if (requestID !== pageGeneration) {
+                return;
+            }
             dispatch(completeApplyGuidedModerationTag(data));
             dispatch(clearGuidedModerationSelection());
             /*
@@ -154,15 +194,18 @@ const applyTag = (url, listID, body, errorMessage) => dispatch => {
                 dispatch(fetchRowReviewQueue(listID));
             }
         })
-        .catch(err =>
-            dispatch(
+        .catch(err => {
+            if (requestID !== pageGeneration) {
+                return null;
+            }
+            return dispatch(
                 logErrorAndDispatchFailure(
                     err,
                     errorMessage,
                     failApplyGuidedModerationTag,
                 ),
-            ),
-        );
+            );
+        });
 };
 
 export function addGuidedModerationTag(listID, itemIDs, code, field = '') {
@@ -227,17 +270,24 @@ export function fetchGuidedModerationEmail(listID, decision) {
     return dispatch => {
         latestEmailRequest += 1;
         const requestID = latestEmailRequest;
+        const page = pageGeneration;
         dispatch(startFetchGuidedModerationEmail({ decision, requestID }));
 
         return apiRequest
             .get(makeGuidedModerationEmailURL(listID, decision))
-            .then(({ data }) =>
-                dispatch(
+            .then(({ data }) => {
+                if (page !== pageGeneration) {
+                    return null;
+                }
+                return dispatch(
                     completeFetchGuidedModerationEmail({ ...data, requestID }),
-                ),
-            )
+                );
+            })
             .catch(err => {
-                if (requestID !== latestEmailRequest) {
+                if (
+                    requestID !== latestEmailRequest ||
+                    page !== pageGeneration
+                ) {
                     return null;
                 }
                 return dispatch(
@@ -255,8 +305,15 @@ export function fetchGuidedModerationEmail(listID, decision) {
  * The moderator's own wording is sent, never the generated draft: the whole
  * point of the review step is that a person read what goes out.
  */
-export function decideGuidedModeration(listID, decision, subject, body) {
+export function decideGuidedModeration(
+    listID,
+    decision,
+    subject,
+    body,
+    revision,
+) {
     return dispatch => {
+        const requestID = pageGeneration;
         dispatch(startDecideGuidedModeration());
 
         const url =
@@ -265,10 +322,18 @@ export function decideGuidedModeration(listID, decision, subject, body) {
                 : makeGuidedModerationRejectURL(listID);
 
         return apiRequest
-            .post(url, { subject, body })
-            .then(({ data }) => dispatch(completeDecideGuidedModeration(data)))
-            .catch(err =>
-                dispatch(
+            .post(url, { subject, body, revision })
+            .then(({ data }) => {
+                if (requestID !== pageGeneration) {
+                    return null;
+                }
+                return dispatch(completeDecideGuidedModeration(data));
+            })
+            .catch(err => {
+                if (requestID !== pageGeneration) {
+                    return null;
+                }
+                return dispatch(
                     logErrorAndDispatchFailure(
                         err,
                         `An error prevented ${
@@ -276,8 +341,8 @@ export function decideGuidedModeration(listID, decision, subject, body) {
                         } this list`,
                         failDecideGuidedModeration,
                     ),
-                ),
-            );
+                );
+            });
     };
 }
 
@@ -296,24 +361,34 @@ export const completeKeepRowWaiting = createAction('COMPLETE_KEEP_ROW_WAITING');
  * second way to publish a row would be a second source of truth about
  * whether it may go out.
  */
-export function keepRowWaiting(listID, itemID, response) {
+export function keepRowWaiting(listID, itemID, requestRowID, response) {
     return dispatch => {
+        const requestID = pageGeneration;
         dispatch(startKeepRowWaiting());
 
         return apiRequest
             .post(makeKeepRowWaitingURL(listID), {
                 item_id: itemID,
+                request_id: requestRowID,
                 response,
             })
-            .then(({ data }) => dispatch(completeKeepRowWaiting(data)))
-            .catch(err =>
-                dispatch(
+            .then(({ data }) => {
+                if (requestID !== pageGeneration) {
+                    return null;
+                }
+                return dispatch(completeKeepRowWaiting(data));
+            })
+            .catch(err => {
+                if (requestID !== pageGeneration) {
+                    return null;
+                }
+                return dispatch(
                     logErrorAndDispatchFailure(
                         err,
                         'An error prevented answering that request',
                         failKeepRowWaiting,
                     ),
-                ),
-            );
+                );
+            });
     };
 }

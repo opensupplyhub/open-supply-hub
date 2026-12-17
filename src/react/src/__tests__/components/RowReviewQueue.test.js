@@ -233,7 +233,14 @@ describe('KeepRowWaitingDialog', () => {
 
         fireEvent.click(screen.getAllByText('Keep waiting')[0]);
 
-        expect(onConfirm).toHaveBeenCalledWith(10, 'The deed shows a PO box.');
+        // The request's id travels with the row's: the server refuses an
+        // answer against anything but the request this dialog was opened
+        // on, which a stale queue could otherwise mismatch.
+        expect(onConfirm).toHaveBeenCalledWith(
+            10,
+            1,
+            'The deed shows a PO box.',
+        );
     });
 
     it('says plainly that this does not move the row', () => {
@@ -392,7 +399,11 @@ describe('DashboardGuidedModeration with a queue', () => {
         await waitFor(() =>
             expect(apiRequest.post).toHaveBeenCalledWith(
                 '/api/facility-lists/7/guided-moderation/review-requests/keep/',
-                { item_id: 10, response: 'The deed shows a PO box.' },
+                {
+                    item_id: 10,
+                    request_id: 1,
+                    response: 'The deed shows a PO box.',
+                },
             ),
         );
         // The section stays, saying the answer landed. Vanishing on the

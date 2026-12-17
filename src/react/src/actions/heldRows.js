@@ -26,25 +26,42 @@ export const completeAskAboutRow = createAction('COMPLETE_ASK_ABOUT_ROW');
  * and whichever answers last would otherwise win. A slow response for the
  * list just left would then render its rows under the new list's name, and
  * asking about one of them would post an item id that list does not have.
+ *
+ * Leaving the page counts as a change of generation too, which is what
+ * `abandonHeldRows` is for. Without that, a fetch still in flight when the
+ * page unmounts matches on its way back and restores the rows the cleanup
+ * had just cleared -- and the loading guard reads `list === null`, so the
+ * next list would render the previous one's rows until its own fetch
+ * answered. Every request below captures the generation it started in and
+ * drops its own result once that generation is gone, successes and
+ * failures alike: a stale failure would put its error on a page that is
+ * not the one that failed.
  */
-let latestHeldRowsRequest = 0;
+let generation = 0;
+
+export function abandonHeldRows() {
+    return dispatch => {
+        generation += 1;
+        return dispatch(clearHeldRows());
+    };
+}
 
 export function fetchHeldRows(listID) {
     return dispatch => {
-        latestHeldRowsRequest += 1;
-        const requestID = latestHeldRowsRequest;
+        generation += 1;
+        const requestID = generation;
         dispatch(startFetchHeldRows());
 
         return apiRequest
             .get(makeHeldRowsURL(listID))
             .then(({ data }) => {
-                if (requestID !== latestHeldRowsRequest) {
+                if (requestID !== generation) {
                     return null;
                 }
                 return dispatch(completeFetchHeldRows(data));
             })
             .catch(err => {
-                if (requestID !== latestHeldRowsRequest) {
+                if (requestID !== generation) {
                     return null;
                 }
                 return dispatch(
@@ -67,6 +84,7 @@ export function fetchHeldRows(listID) {
  */
 export function askAboutRow(listID, itemID, message) {
     return dispatch => {
+        const requestID = generation;
         dispatch(startAskAboutRow());
 
         return apiRequest
@@ -74,17 +92,27 @@ export function askAboutRow(listID, itemID, message) {
                 item_id: itemID,
                 message,
             })
-            .then(({ data }) =>
-                dispatch(completeAskAboutRow({ ...data, itemID })),
-            )
-            .catch(err =>
-                dispatch(
+            .then(({ data }) => {
+                // The dialog this answers is gone: the contributor has
+                // moved to another list, and may already be typing a new
+                // message. Completing here would clear that draft, and
+                // failing here would put this row's error over it.
+                if (requestID !== generation) {
+                    return null;
+                }
+                return dispatch(completeAskAboutRow({ ...data, itemID }));
+            })
+            .catch(err => {
+                if (requestID !== generation) {
+                    return null;
+                }
+                return dispatch(
                     logErrorAndDispatchFailure(
                         err,
                         'An error prevented asking about that row',
                         failAskAboutRow,
                     ),
-                ),
-            );
+                );
+            });
     };
 }
