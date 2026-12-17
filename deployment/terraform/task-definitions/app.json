@@ -24,10 +24,8 @@
         { "name": "BATCH_JOB_DEF_NAME", "value": "${batch_job_def_name}" },
         { "name": "BATCH_PARTNER_DATA_FILE_UPLOAD_JOB_QUEUE_NAME", "value": "${batch_partner_data_file_upload_job_queue_name}" },
         { "name": "BATCH_PARTNER_DATA_FILE_UPLOAD_JOB_DEF_NAME", "value": "${batch_partner_data_file_upload_job_def_name}" },
-        %{ if hubspot_api_key_arn == "" }{ "name": "HUBSPOT_API_KEY", "value": "" },%{ endif }
         { "name": "HUBSPOT_SUBSCRIPTION_ID", "value": "${hubspot_subscription_id}" },
         { "name": "REACT_APP_GOOGLE_ANALYTICS_KEY", "value": "${google_analytics_key}" },
-        %{ if rollbar_server_side_access_token_arn == "" }{ "name": "ROLLBAR_SERVER_SIDE_ACCESS_TOKEN", "value": "" },%{ endif }
         { "name": "REACT_APP_ROLLBAR_CLIENT_SIDE_ACCESS_TOKEN", "value": "${rollbar_client_side_access_token}" },
         { "name": "STRIPE_SECRET_KEY", "value": "${stripe_secret_key}" },
         { "name": "STRIPE_WEBHOOK_SECRET", "value": "${stripe_webhook_secret}" },
@@ -60,8 +58,8 @@
         { "name": "EARTH_GENOME_CONTRIBUTOR_ID", "value": "${earth_genome_contributor_id}" }
     ],
     "secrets": [
-        %{ if hubspot_api_key_arn != "" }{ "name": "HUBSPOT_API_KEY", "valueFrom": "${hubspot_api_key_arn}" },%{ endif }
-        %{ if rollbar_server_side_access_token_arn != "" }{ "name": "ROLLBAR_SERVER_SIDE_ACCESS_TOKEN", "valueFrom": "${rollbar_server_side_access_token_arn}" },%{ endif }
+        { "name": "HUBSPOT_API_KEY", "valueFrom": "${hubspot_api_key_arn}" },
+        { "name": "ROLLBAR_SERVER_SIDE_ACCESS_TOKEN", "valueFrom": "${rollbar_server_side_access_token_arn}" },
         { "name": "POSTGRES_USER", "valueFrom": "${rds_master_secret_arn}:username::" },
         { "name": "POSTGRES_PASSWORD", "valueFrom": "${rds_master_secret_arn}:password::" },
         { "name": "DJANGO_SECRET_KEY", "valueFrom": "${django_secret_key_arn}" },

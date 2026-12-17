@@ -510,7 +510,8 @@ locals {
   google_service_account_creds_base64_arn = var.google_service_account_creds_base64_secret_name != "" ? data.aws_secretsmanager_secret.google_service_account_creds_base64[0].arn : ""
 
   # The value is still resolved for the two alert Lambdas (lambda.tf), which
-  # cannot use valueFrom. ECS task and Batch job definitions get the ARN only.
+  # cannot use valueFrom. ECS task and Batch job definitions get the ARN only,
+  # so every environment must set the secret name.
   rollbar_server_side_access_token     = var.rollbar_server_side_access_token_secret_name != "" ? data.aws_secretsmanager_secret_version.rollbar_server_side_access_token[0].secret_string : var.rollbar_server_side_access_token
   rollbar_server_side_access_token_arn = var.rollbar_server_side_access_token_secret_name != "" ? data.aws_secretsmanager_secret.rollbar_server_side_access_token[0].arn : ""
 
@@ -522,8 +523,8 @@ locals {
 
   # ARN only: the value is injected at container start via valueFrom, so it
   # never appears in task/job definitions or in plan output (OSDEV-3771).
-  # Where the secret name is unset the ARN is "", and the JSON templates fall
-  # back to an empty environment variable, as before.
+  # Every environment must set the secret name: the templates always reference
+  # the ARN.
   hubspot_api_key_arn = var.hubspot_api_key_secret_name != "" ? data.aws_secretsmanager_secret.hubspot_api_key[0].arn : ""
 
   stripe_secret_key     = var.stripe_secret_key_secret_name != "" ? data.aws_secretsmanager_secret_version.stripe_secret_key[0].secret_string : var.stripe_secret_key

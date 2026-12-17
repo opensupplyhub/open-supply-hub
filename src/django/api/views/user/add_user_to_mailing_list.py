@@ -25,7 +25,11 @@ OSHUB_LEGAL_BASIS = (
 
 def add_user_to_mailing_list(email, name, contrib_type):
     try:
-        if settings.HUBSPOT_API_KEY is None:
+        # The signup needs both values. An environment with no mailing list
+        # subscription keeps HubSpot off, even when its key secret holds a
+        # placeholder (OSDEV-3771).
+        if (settings.HUBSPOT_API_KEY is None
+                or settings.HUBSPOT_SUBSCRIPTION_ID is None):
             return None
 
         headers = {
