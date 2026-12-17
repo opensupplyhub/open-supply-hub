@@ -125,6 +125,20 @@ export default theme => ({
             fontSize: '16px',
         },
     },
+    /*
+     * The partial-publication note. It wraps rather than ellipsing like
+     * the description beside it: it is a sentence a contributor has to
+     * read in full to act on, and truncating it would cut exactly the
+     * part that says what to do.
+     */
+    partialCell: {
+        flex: '1 1 100%',
+        ...cell(theme),
+        whiteSpace: 'normal',
+        fontSize: '14px',
+        fontStyle: 'italic',
+        paddingTop: '4px',
+    },
     actionCell: {
         flex: '0 0 80px',
         textAlign: 'right',

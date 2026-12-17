@@ -17,6 +17,10 @@ import TablePagination from '@material-ui/core/TablePagination';
 import TableRow from '@material-ui/core/TableRow';
 
 import FacilityListsTooltipTableCell from './FacilityListsTooltipTableCell';
+import {
+    publicationStateSummary,
+    publicationStateExplanation,
+} from '../util/publicationState';
 import ShowOnly from './ShowOnly';
 import FeatureFlag from './FeatureFlag';
 
@@ -326,6 +330,7 @@ function DashboardLists({
                         <TableCell>Date Created</TableCell>
                         <TableCell>Name</TableCell>
                         <TableCell>Description</TableCell>
+                        <TableCell>Published</TableCell>
                         <TableCell>File Name</TableCell>
                         <TableCell padding="dense">Total</TableCell>
                         <TableCell padding="dense">Matched</TableCell>
@@ -358,6 +363,26 @@ function DashboardLists({
                             </TableCell>
                             <TableCell>{list.name}</TableCell>
                             <TableCell>{list.description}</TableCell>
+                            {/*
+                             * What has actually gone out, which `status`
+                             * does not answer for a v2 list: it reads
+                             * APPROVED while rows are still held. The
+                             * explanation is a tooltip on the one state
+                             * that needs it rather than on every row.
+                             */}
+                            <FacilityListsTooltipTableCell
+                                tooltipTitle={
+                                    publicationStateExplanation(
+                                        list.publication_state,
+                                    ) || ''
+                                }
+                                tableCellText={
+                                    publicationStateSummary(
+                                        list.publication_state,
+                                        list.status_counts?.ITEM_PENDING,
+                                    ) || ''
+                                }
+                            />
                             <TableCell>{list.file_name}</TableCell>
                             <FacilityListsTooltipTableCell
                                 tooltipTitle={

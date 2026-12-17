@@ -198,3 +198,76 @@ class PublishedRowsOnThePageTest(APITestCase, GuidedModerationTestBase):
             self.page()['list']['publication_state'],
             PublicationState.PARTIALLY_PUBLISHED,
         )
+
+
+class PublicationStateOnTheSerializersTest(APITestCase,
+                                           GuidedModerationTestBase):
+    '''
+    The label a person sees, wherever lists are listed.
+
+    A moderator reads it in the dashboard table and a contributor on their
+    own profile - and the contributor's is the one that matters most,
+    because they never see the moderation page and nothing emails them
+    when part of their list is held.
+    '''
+
+    def setUp(self):
+        super().setUp()
+        self.live = self.item(0, name='Live')
+        self.held = self.item(1, name='Held')
+        self.facility_list.status = FacilityList.APPROVED
+        self.facility_list.save(update_fields=['status'])
+
+    def hold(self):
+        self.held.status = FacilityListItem.ITEM_PENDING
+        self.held.save(update_fields=['status'])
+
+    def serialized(self):
+        from api.serializers import FacilityListSerializer
+        return FacilityListSerializer(self.facility_list).data
+
+    def summarized(self):
+        from api.serializers.facility.facility_list_summary_serializer \
+            import FacilityListSummarySerializer
+        return FacilityListSummarySerializer(self.facility_list).data
+
+    def test_the_list_serializer_says_a_part_published_list_is_partial(self):
+        self.hold()
+
+        self.assertEqual(
+            self.serialized()['publication_state'],
+            PublicationState.PARTIALLY_PUBLISHED,
+        )
+
+    def test_the_list_serializer_says_a_finished_list_is_published(self):
+        self.assertEqual(
+            self.serialized()['publication_state'],
+            PublicationState.PUBLISHED,
+        )
+
+    def test_the_summary_serializer_carries_it_too(self):
+        '''
+        The contributor's own profile reads this one.
+        '''
+        self.hold()
+
+        self.assertEqual(
+            self.summarized()['publication_state'],
+            PublicationState.PARTIALLY_PUBLISHED,
+        )
+
+    def test_status_still_says_approved(self):
+        '''
+        The two answer different questions and both are sent.
+
+        Nothing here redefines what APPROVED means - that is what makes
+        this contained, and what a later status column would change.
+        '''
+        self.hold()
+
+        body = self.serialized()
+        self.assertEqual(body['status'], FacilityList.APPROVED)
+        self.assertEqual(
+            body['publication_state'],
+            PublicationState.PARTIALLY_PUBLISHED,
+        )

@@ -5,6 +5,7 @@ from rest_framework.serializers import (
 from django.db.models import Count
 from django.urls import reverse
 
+from ...list_automation.list_state import publication_state
 from ...models import (
     FacilityList,
     FacilityListItem,
@@ -23,6 +24,7 @@ class FacilityListSerializer(ModelSerializer):
     contributor_id = SerializerMethodField()
     contributor_name = SerializerMethodField()
     contributor_email = SerializerMethodField()
+    publication_state = SerializerMethodField()
 
     class Meta:
         model = FacilityList
@@ -30,7 +32,8 @@ class FacilityListSerializer(ModelSerializer):
                   'is_public', 'item_count', 'items_url', 'statuses',
                   'status_counts', 'contributor_id', 'contributor_name',
                   'contributor_email', 'created_at', 'match_responsibility',
-                  'status', 'status_change_reason', 'file', 'parsing_errors')
+                  'status', 'status_change_reason', 'file',
+                  'parsing_errors', 'publication_state')
         read_only_fields = ('created_at', 'match_responsibility')
 
     def get_is_active(self, facility_list):
@@ -54,6 +57,25 @@ class FacilityListSerializer(ModelSerializer):
     def get_items_url(self, facility_list):
         return reverse('facility-list-items',
                        kwargs={'pk': facility_list.pk})
+
+    def get_publication_state(self, facility_list):
+        '''
+        What has actually reached OS Hub from this list.
+
+        `status` answers what was *decided*, which for a v2 list is not the
+        same question: the list is APPROVED and most of its rows are live
+        while some are still held. A reader shown only the status has no
+        way to tell a finished list from one that is half out, and the
+        contributor - who never sees the moderation page - has no other
+        signal at all.
+
+        None for a list with no source, as `publication_state` defines it.
+        '''
+        try:
+            source = facility_list.source
+        except Source.DoesNotExist:
+            return None
+        return publication_state(facility_list, source)
 
     def get_status(self, facility_list):
         if hasattr(facility_list, 'replaced_by'):

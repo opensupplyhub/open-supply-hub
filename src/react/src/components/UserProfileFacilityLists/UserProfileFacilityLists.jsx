@@ -13,6 +13,11 @@ import Grid from '@material-ui/core/Grid';
 import ExpandMoreIcon from '@material-ui/icons/ExpandMore';
 import CircularProgress from '@material-ui/core/CircularProgress';
 import InfoOutlined from '@material-ui/icons/InfoOutlined';
+import {
+    isPartiallyPublished,
+    publicationStateLabel,
+    publicationStateExplanation,
+} from '../../util/publicationState';
 import { fetchMoreFacilityLists } from '../../actions/profile';
 import { facilitiesRoute } from '../../util/constants';
 import IconComponent from '../Shared/IconComponent/IconComponent';
@@ -50,6 +55,27 @@ const UserProfileFacilityLists = ({
                             </span>
                             {facilityList.description || '...'}
                         </Typography>
+                        {/*
+                         * The only place most contributors will ever
+                         * learn that part of a list is still being held:
+                         * they do not see the moderation page, and
+                         * nothing emails them about it yet. Shown only
+                         * when it is the partial state - the others say
+                         * nothing this page does not already imply.
+                         */}
+                        {isPartiallyPublished(
+                            facilityList.publication_state,
+                        ) && (
+                            <Typography className={classes.partialCell}>
+                                {publicationStateLabel(
+                                    facilityList.publication_state,
+                                )}
+                                {'. '}
+                                {publicationStateExplanation(
+                                    facilityList.publication_state,
+                                )}
+                            </Typography>
+                        )}
                         <div className={classes.actionCell}>
                             <Button
                                 size="small"
@@ -162,6 +188,7 @@ UserProfileFacilityLists.propTypes = {
             id: number,
             name: string,
             description: string,
+            publication_state: string,
             contributor_id: number,
         }),
     ).isRequired,
@@ -181,6 +208,7 @@ UserProfileFacilityLists.propTypes = {
         nameCell: string.isRequired,
         mobileLabel: string.isRequired,
         descriptionCell: string.isRequired,
+        partialCell: string,
         actionCell: string.isRequired,
         loadMoreContainer: string.isRequired,
         loadMoreButton: string.isRequired,
