@@ -106,30 +106,30 @@ def _why_held(item):
     Listing only tags would show such a row as held with nothing stated to
     fix, which is exactly the "no recourse" this page exists to end.
 
-    A tag whose catalog entry has no contributor wording is left out and
-    counted instead. Blank `feedback_text` marks a tag not meant to reach a
-    contributor, and the feedback email already skips those; passing the
-    raw code through here would put an internal label in front of them with
-    nothing they could act on.
+    A tag whose catalog entry has no contributor wording is left out.
+    Blank `feedback_text` marks a tag not meant to reach a contributor, and
+    the feedback email already skips those; passing the raw code through
+    here would put an internal label in front of them with nothing they
+    could act on. The caller sends any row this leaves empty to a person
+    instead, so leaving one out never loses the row.
     '''
-    errors, withheld = [], 0
+    errors = []
     for applied in item.error_tags.all():
         if not applied.error_tag.is_critical:
             continue
         if not applied.error_tag.feedback_text:
-            withheld += 1
             continue
         errors.append({
             'code': applied.error_tag.code,
             'field': applied.field or None,
             'what_to_do': applied.error_tag.feedback_text,
         })
-    return errors, withheld
+    return errors
 
 
 def _serialize_held_row(item):
     latest_request = _prefetched_latest_request(item)
-    errors, withheld = _why_held(item)
+    errors = _why_held(item)
     return {
         'id': item.id,
         'row_number': row_number_for(item.row_index),
@@ -138,10 +138,16 @@ def _serialize_held_row(item):
         'country_code': item.country_code,
         'errors': errors,
         # A row held for a reason this page cannot spell out still has to
-        # say so. Both cases send the contributor to a person rather than
-        # leaving them to guess at a row with an empty error list.
-        'needs_a_moderator': bool(item.automated_check_incomplete) or (
-            withheld > 0 and not errors
+        # say so. The test is simply that nothing was listed to act on,
+        # not that we know which of the ways that happened: a tag with no
+        # contributor wording is one, and a row left pending after its tag
+        # stopped being critical is another, since `reconcile` runs on
+        # ingest and on a decision rather than when the catalog is edited.
+        # Narrowing this to the first case would render such a row with no
+        # error list and no note at all - a row held with nothing stated
+        # and no route out, which is the dead end this page exists to end.
+        'needs_a_moderator': (
+            bool(item.automated_check_incomplete) or not errors
         ),
         'checks_did_not_finish': bool(item.automated_check_incomplete),
         'review_request': (
@@ -193,7 +199,11 @@ def held_rows(request, pk):
 @permission_classes([IsRegisteredAndConfirmed])
 def request_row_review(request, pk):
     '''
-    POST /api/facility-lists/{id}/held-rows/{row}/request-review/
+    POST /api/facility-lists/{id}/held-rows/request-review/
+
+    The row is named in the body as `item_id` rather than in the path, so
+    that it is checked against this list's source before anything is read
+    from it.
 
     Ask a moderator to look at a held row. The row stays held: asking is
     not an appeal that suspends the verdict, and the row goes on OS Hub

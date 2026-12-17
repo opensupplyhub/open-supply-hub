@@ -18,6 +18,7 @@ import AddLocationData from './components/AddLocationData';
 import Homepage from './components/Homepage';
 import FacilityLists from './components/FacilityLists';
 import FacilityListItems from './components/FacilityListItems';
+import HeldRows from './components/HeldRows';
 import ErrorBoundary from './components/ErrorBoundary';
 import GDPRNotification from './components/GDPRNotification';
 import ConfirmRegistration from './components/ConfirmRegistration';
@@ -63,6 +64,7 @@ import {
     multipleLocationRoute,
     contributeRoute,
     listsRoute,
+    heldRowsRoute,
     facilityListItemsRoute,
     facilitiesRoute,
     identityRecordRoute,
@@ -309,6 +311,16 @@ class Routes extends Component {
                                 <Route
                                     path={dashboardRoute}
                                     component={Dashboard}
+                                />
+                                {/*
+                                 * Before the list route, which is not
+                                 * exact and would otherwise match this
+                                 * and render the list items page.
+                                 */}
+                                <Route
+                                    exact
+                                    path={heldRowsRoute}
+                                    component={HeldRows}
                                 />
                                 <Route
                                     path={facilityListItemsRoute}

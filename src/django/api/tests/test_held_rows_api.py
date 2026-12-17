@@ -286,6 +286,22 @@ class WhyARowIsHeldTest(ReviewRequestBase, APITestCase):
         self.assertEqual(row['errors'], [])
         self.assertTrue(row['needs_a_moderator'])
 
+    def test_a_row_left_pending_by_a_retired_code_still_has_a_way_out(self):
+        # `is_critical` is data a moderator edits, and `reconcile` runs on
+        # ingest and on a decision rather than when the catalog changes, so
+        # clearing it leaves rows already pending exactly where they are.
+        # Those rows list no errors, because nothing on them is critical any
+        # more. Reporting them as needing nobody would render a card with no
+        # reason, no note and no route out.
+        self.po_box.is_critical = False
+        self.po_box.save()
+
+        row = self.row()
+
+        self.assertEqual(row['errors'], [])
+        self.assertFalse(row['checks_did_not_finish'])
+        self.assertTrue(row['needs_a_moderator'])
+
     def test_an_ordinary_held_row_needs_no_moderator_to_explain_it(self):
         row = self.row()
 
