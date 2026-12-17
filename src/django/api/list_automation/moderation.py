@@ -32,6 +32,7 @@ from dataclasses import dataclass
 from django.db import transaction
 
 from api.models import (
+    FacilityList,
     FacilityListItem,
     FacilityListItemErrorTag,
     ListErrorTag,
@@ -103,6 +104,24 @@ def _record(item, entry, action, field, moderator):
     )
 
 
+def _check_still_open(facility_list):
+    '''
+    Refuse an override on a list whose decision has already been made.
+
+    Its rows have been removed or handed on to matching, so a tag added now
+    moves a row between sections that no longer mean anything - and writes an
+    override into the log that is meant to measure how far the automated
+    checks can be trusted at the moment a moderator judged the list.
+    '''
+    if facility_list is None:
+        return
+    if facility_list.status != FacilityList.PENDING:
+        raise ModerationError(
+            f'This list is already {facility_list.status.lower()}, so its '
+            f'error tags can no longer be changed.'
+        )
+
+
 @transaction.atomic
 def add_tag(source, item_ids, code, moderator, field='', note=''):
     '''
@@ -112,7 +131,7 @@ def add_tag(source, item_ids, code, moderator, field='', note=''):
     Rows that already carry the tag are left alone and reported as unchanged,
     so re-submitting the same action does not inflate the override log.
     '''
-    lock_list(source)
+    _check_still_open(lock_list(source))
     entry = _catalog_entry(code)
     items = _items_for(source, item_ids)
 
@@ -160,7 +179,7 @@ def remove_tag(source, item_ids, code, moderator, field=None):
     override log records who did it either way. A retired code can be deleted
     too, because rows tagged before it was retired still carry it.
     '''
-    lock_list(source)
+    _check_still_open(lock_list(source))
     entry = _catalog_entry(code, require_active=False)
     items = _items_for(source, item_ids)
 

@@ -242,6 +242,20 @@ class AddTagTest(GuidedModerationTestBase):
         with self.assertRaises(ModerationError):
             add_tag(self.source, [item.pk], 'address_po_box', self.moderator)
 
+    def test_a_decided_list_can_no_longer_be_tagged(self):
+        # Its rows have been removed or handed on to matching, so a tag
+        # added now moves a row between sections that no longer mean
+        # anything, and writes an override recorded as a judgement made
+        # while the list was being moderated.
+        item = self.item(0)
+        self.facility_list.status = FacilityList.APPROVED
+        self.facility_list.save()
+
+        with self.assertRaises(ModerationError):
+            add_tag(self.source, [item.pk], 'address_po_box', self.moderator)
+
+        self.assertEqual(ListModerationOverride.objects.count(), 0)
+
     def test_a_row_of_another_list_is_refused(self):
         other_list = FacilityList.objects.create(
             header='country,name,address',
@@ -396,6 +410,19 @@ class RemoveTagTest(GuidedModerationTestBase):
         self.assertEqual(result.changed, [item.pk])
         item.refresh_from_db()
         self.assertFalse(item.is_flagged)
+
+    def test_a_decided_list_can_no_longer_have_a_tag_cleared(self):
+        item = self.item(0)
+        self.tag(item, self.po_box)
+        self.facility_list.status = FacilityList.REJECTED
+        self.facility_list.save()
+
+        with self.assertRaises(ModerationError):
+            remove_tag(
+                self.source, [item.pk], 'address_po_box', self.moderator
+            )
+
+        self.assertEqual(item.error_tags.count(), 1)
 
     def test_an_unknown_code_is_still_refused(self):
         item = self.item(0)

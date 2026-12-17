@@ -24,10 +24,15 @@ def lock_list(source):
     Must be called inside a transaction, before reading anything whose value
     the caller then acts on. A source with no list (an API or single-row
     submission) locks the source instead, so the call is always meaningful.
+
+    Returns the locked `FacilityList`, or None when there is no list, so a
+    caller that needs the list's status reads it under the lock rather than
+    from a copy fetched before it.
     '''
     if source.facility_list_id is not None:
-        FacilityList.objects.select_for_update().filter(
+        return FacilityList.objects.select_for_update().filter(
             pk=source.facility_list_id
         ).first()
-    else:
-        Source.objects.select_for_update().filter(pk=source.pk).first()
+
+    Source.objects.select_for_update().filter(pk=source.pk).first()
+    return None
