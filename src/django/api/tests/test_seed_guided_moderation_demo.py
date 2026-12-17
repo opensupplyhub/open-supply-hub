@@ -1,5 +1,6 @@
 from io import StringIO
 
+from allauth.account.models import EmailAddress
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import TestCase
@@ -145,6 +146,73 @@ class SeedGuidedModerationDemoTest(TestCase):
 
         self.assertIn('different', str(caught.exception))
         self.assertEqual(User.objects.count(), 0)
+
+    def test_it_refuses_two_spellings_of_one_address(self):
+        # `User.save` lowercases the address, so these are one account.
+        # Comparing the options as typed would let this through and then
+        # hand both roles to the same superuser.
+        with self.assertRaises(CommandError) as caught:
+            self.seed(
+                moderator_email='Both@example.com',
+                contributor_email='both@example.com',
+            )
+
+        self.assertIn('different', str(caught.exception))
+        self.assertEqual(User.objects.count(), 0)
+
+    def test_a_mixed_case_address_can_be_run_twice(self):
+        # The second run looks the account up by the address as typed. If
+        # that is not lowercased first it misses the row the first run
+        # wrote and tries to insert it again.
+        self.seed(contributor_email='Demo.Contributor@example.com')
+        self.seed(
+            name='Second demo list',
+            contributor_email='Demo.Contributor@example.com',
+        )
+
+        self.assertEqual(
+            User.objects.filter(
+                email='demo.contributor@example.com'
+            ).count(),
+            1,
+        )
+
+    def test_it_refuses_an_existing_superuser_as_the_contributor(self):
+        # Different addresses are not the separation the command is after:
+        # a superuser reads any list, so the ownership checks the
+        # contributor walkthrough is meant to exercise never run.
+        User.objects.create_superuser('admin@example.com', 'whatever')
+
+        with self.assertRaises(CommandError) as caught:
+            self.seed(contributor_email='admin@example.com')
+
+        self.assertIn('superuser', str(caught.exception))
+        admin = User.objects.get(email='admin@example.com')
+        self.assertTrue(admin.is_superuser)
+
+    def test_a_reused_account_with_an_unverified_address_can_sign_in(self):
+        # An account that registered through the UI and never confirmed is
+        # refused by the login endpoint however good its password is, so
+        # `check_password` alone would report a demo that is set up and
+        # unusable.
+        user = User.objects.create(email='demo-contributor@example.com')
+        EmailAddress.objects.create(
+            user=user,
+            email=user.email,
+            primary=True,
+            verified=False,
+        )
+
+        self.seed(password='demo-pass-12345')
+
+        user.refresh_from_db()
+        self.assertTrue(user.did_register_and_confirm_email)
+
+        response = self.client.post(
+            '/user-login/',
+            {'email': user.email, 'password': 'demo-pass-12345'},
+        )
+        self.assertEqual(response.status_code, 200)
 
     def test_a_long_name_does_not_overflow_the_second_list(self):
         limit = FacilityList._meta.get_field('name').max_length

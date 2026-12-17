@@ -4,7 +4,11 @@ from django.core import mail
 from django.urls import reverse
 from rest_framework.test import APITestCase
 
-from api.list_automation.decision import DecisionError, decide
+from api.list_automation.decision import (
+    DecisionError,
+    decide,
+    moderation_revision,
+)
 from api.models import (
     FacilityList,
     FacilityListItem,
@@ -144,7 +148,7 @@ class DecideTest(GuidedModerationTestBase):
 
         _, _, email = self.decide()
 
-        self.assertIn('1 of 2 rows were published', email.generated_body)
+        self.assertIn('1 of 2 rows were accepted', email.generated_body)
 
     def test_approved_rows_are_handed_on_only_after_the_removals_commit(
         self,
@@ -322,7 +326,7 @@ class DecideTest(GuidedModerationTestBase):
 
         _, _, email = self.decide(approve=False)
 
-        self.assertNotIn('were published', email.generated_body)
+        self.assertNotIn('were accepted', email.generated_body)
         self.assertIn('This list was not published', email.generated_body)
         self.assertIn('None of its 2 rows', email.generated_body)
         # Every row is coming back, not only the tagged one.
@@ -384,7 +388,14 @@ class DecisionApiTest(APITestCase, GuidedModerationTestBase):
         be delivered and the test would be asserting against a half-done
         decision.
         '''
-        payload = {'subject': 'Subject', 'body': 'Body'}
+        payload = {
+            'subject': 'Subject',
+            'body': 'Body',
+            # The page gets this from the draft it is confirming. Defaulted
+            # here so each test states only what it is about; the tests for
+            # the check itself pass their own.
+            'revision': moderation_revision(self.source),
+        }
         payload.update(body)
         with self.captureOnCommitCallbacks(execute=True):
             return self.client.post(
@@ -486,6 +497,55 @@ class DecisionApiTest(APITestCase, GuidedModerationTestBase):
         )
 
         self.assertEqual(response.status_code, 400)
+
+    def test_a_decision_without_a_revision_is_refused(self):
+        # A confirmation that cannot say which draft it came from is the
+        # case the check exists for, so it is refused rather than let
+        # through unchecked.
+        self.login()
+
+        response = self.client.post(
+            self.approve_url,
+            json.dumps({'subject': 'Subject', 'body': 'Body'}),
+            content_type='application/json',
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('revision', response.json()['detail'])
+        self.facility_list.refresh_from_db()
+        self.assertEqual(self.facility_list.status, FacilityList.PENDING)
+
+    def test_a_list_that_moved_since_the_draft_is_not_decided(self):
+        """
+        The moderator reads the draft, edits it, and confirms some time
+        later. If a tag moved in between, their wording describes a list
+        that is not the one about to be decided - the contributor would be
+        told a row could not be accepted while this very decision
+        publishes it.
+        """
+        self.login()
+        stale = moderation_revision(self.source)
+        self.flagged.error_tags.all().delete()
+
+        response = self.post(self.approve_url, revision=stale)
+
+        self.assertEqual(response.status_code, 409)
+        self.assertIn('changed', response.json()['detail'])
+        self.facility_list.refresh_from_db()
+        self.assertEqual(self.facility_list.status, FacilityList.PENDING)
+        self.assertEqual(ListFeedbackEmail.objects.count(), 0)
+
+    def test_the_fresh_revision_decides_the_list(self):
+        self.login()
+        self.flagged.error_tags.all().delete()
+
+        response = self.post(
+            self.approve_url, revision=moderation_revision(self.source)
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.facility_list.refresh_from_db()
+        self.assertEqual(self.facility_list.status, FacilityList.APPROVED)
 
     def test_deciding_twice_is_a_bad_request(self):
         self.login()

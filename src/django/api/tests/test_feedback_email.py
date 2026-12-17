@@ -31,8 +31,27 @@ class FeedbackEmailDraftTest(GuidedModerationTestBase):
 
         self.assertEqual(draft.rows_not_approved, 0)
         self.assertEqual(draft.groups, [])
-        self.assertIn('All 2 rows were published', draft.body)
+        self.assertIn('All 2 rows were accepted', draft.body)
         self.assertIn('nothing you need to do', draft.body)
+
+    def test_no_row_is_called_published_yet(self):
+        # Approval queues the geocode and match jobs and this email goes out
+        # as soon as that commits, so nothing in it is on OS Hub when the
+        # contributor reads it. Saying rows "were published" would be a
+        # promise the moderator cannot keep by pressing Approve.
+        self.item(0)
+        self.item(1, name='Bad Row')
+        self.tag(
+            FacilityListItem.objects.get(row_index=1),
+            self.po_box,
+            field='address',
+        )
+
+        body = self.draft().body
+
+        self.assertNotIn('were published', body)
+        self.assertNotIn('are published', body)
+        self.assertIn('being published now', body)
 
     def test_the_subject_names_the_list(self):
         self.item(0)
@@ -52,7 +71,7 @@ class FeedbackEmailDraftTest(GuidedModerationTestBase):
         self.assertEqual(group.code, 'address_po_box')
         self.assertEqual(group.row_numbers, [2])
         self.assertIn(self.po_box.feedback_text, draft.body)
-        self.assertIn('1 of 2 rows were published', draft.body)
+        self.assertIn('1 of 2 rows were accepted', draft.body)
 
     def test_a_suggestion_never_reaches_the_contributor(self):
         # A non-critical tag did not stop the row being published, so asking
@@ -156,7 +175,7 @@ class FeedbackEmailDraftTest(GuidedModerationTestBase):
         body = self.draft().body
 
         self.assertNotIn('for the reasons below', body)
-        self.assertIn('could not be published yet.', body)
+        self.assertIn('could not be accepted yet.', body)
         self.assertIn('will be in touch', body)
 
     def test_a_row_that_failed_processing_is_not_called_published(self):
@@ -171,8 +190,8 @@ class FeedbackEmailDraftTest(GuidedModerationTestBase):
 
         self.assertEqual(draft.failed_rows, 1)
         self.assertEqual(draft.rows_not_approved, 0)
-        self.assertNotIn('All 2 rows were published', draft.body)
-        self.assertIn('1 of 2 rows were published', draft.body)
+        self.assertNotIn('All 2 rows were accepted', draft.body)
+        self.assertIn('1 of 2 rows were accepted', draft.body)
         self.assertIn('could not be processed at all', draft.body)
 
     def test_a_failed_row_is_not_counted_against_the_published_total(self):
@@ -189,13 +208,13 @@ class FeedbackEmailDraftTest(GuidedModerationTestBase):
         # 3 rows: one published, one to fix, one that never got that far.
         self.assertEqual(draft.failed_rows, 1)
         self.assertEqual(draft.rows_not_approved, 1)
-        self.assertIn('1 of 3 rows were published', draft.body)
+        self.assertIn('1 of 3 rows were accepted', draft.body)
 
     def test_a_clean_list_still_reads_as_a_clean_list(self):
         self.item(0)
         self.item(1)
 
-        self.assertIn('All 2 rows were published', self.draft().body)
+        self.assertIn('All 2 rows were accepted', self.draft().body)
 
     def test_the_email_invites_a_reply(self):
         self.tag(self.item(0), self.po_box)
@@ -276,7 +295,7 @@ class FeedbackEmailDraftApiTest(APITestCase, GuidedModerationTestBase):
 
         self.assertEqual(data['rows_not_approved'], 0)
         self.assertEqual(data['groups'], [])
-        self.assertIn('All 2 rows were published', data['body'])
+        self.assertIn('All 2 rows were accepted', data['body'])
 
     def test_a_list_over_the_row_cap_is_refused(self):
         # The sibling endpoints refuse an unrenderable list rather than
@@ -298,7 +317,7 @@ class FeedbackEmailDraftApiTest(APITestCase, GuidedModerationTestBase):
         data = self.client.get(self.url, {'decision': 'reject'}).json()
 
         self.assertEqual(data['decision'], 'reject')
-        self.assertNotIn('were published', data['body'])
+        self.assertNotIn('were accepted', data['body'])
         self.assertIn('This list was not published', data['body'])
         # Nothing went out, so every row comes back, not only the tagged one.
         self.assertEqual(data['rows_not_approved'], 2)
@@ -309,7 +328,7 @@ class FeedbackEmailDraftApiTest(APITestCase, GuidedModerationTestBase):
         data = self.client.get(self.url).json()
 
         self.assertEqual(data['decision'], 'approve')
-        self.assertIn('1 of 2 rows were published', data['body'])
+        self.assertIn('1 of 2 rows were accepted', data['body'])
 
     def test_an_unknown_decision_is_a_bad_request(self):
         self.login()

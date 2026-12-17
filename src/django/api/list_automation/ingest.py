@@ -83,6 +83,9 @@ class IngestReport:
     # Tags the payload carries that a moderator had already applied by hand.
     # Left as the moderator's rather than duplicated.
     collided_with_moderator: int = 0
+    # Tags the payload carries that a moderator had deleted from that row.
+    # Not re-created: the run has no way of knowing they decided otherwise.
+    withheld_from_moderator: int = 0
 
 
 def _require(condition, message):
@@ -195,16 +198,41 @@ def _resolve_items(source, rows):
     return resolved
 
 
-def _guard_against_overriding_a_moderator(source):
-    already_moderated = ListModerationOverride.objects.filter(
-        facility_list_item__source=source
-    ).exists()
-    _require(
-        not already_moderated,
-        'a moderator has already overridden tags on this list; re-ingesting '
-        'would re-add tags they deleted and leave the override log '
-        'describing decisions that no longer hold',
-    )
+def _tags_a_moderator_deleted(source):
+    '''
+    (item_id, code, field) of every tag a moderator deleted on this list.
+
+    A re-ingest must not put these back. The moderator looked at the row and
+    disagreed with the automated verdict; the checks have no way of knowing
+    that and would tag it again on the next run, which would both undo their
+    decision and leave the override log describing something that no longer
+    holds.
+
+    This used to refuse the whole hand-off whenever any override existed on
+    the list, which is one row's decision blocking every other row. On a
+    list that was auto-approved, releasing one held row would then stop the
+    contributor's repair of a different row from ever being ingested, and
+    that row would stay held for good. The protection is per-row, so the
+    check is too.
+
+    Keyed on the denormalised `error_tag_code` rather than the FK, which is
+    nullable: purging a catalog entry sets it to NULL, and re-creating the
+    entry under the same code would give it a new id. The code is what the
+    payload carries, so it is what matches.
+
+    A moderator who deleted a tag and then applied it again by hand has a
+    `MODERATOR`-sourced tag on the row now, and `_existing_moderator_keys`
+    already stops the payload colliding with it.
+    '''
+    return {
+        (item_id, code, name)
+        for item_id, code, name in ListModerationOverride.objects
+        .filter(
+            facility_list_item__source=source,
+            action=ListModerationOverride.Action.DELETED,
+        )
+        .values_list('facility_list_item_id', 'error_tag_code', 'field')
+    }
 
 
 def _existing_moderator_keys(source):
@@ -243,7 +271,7 @@ def _clear_owned_tags(source):
     return removed
 
 
-def _tag_rows(rows, resolved, catalog, moderator_keys, report):
+def _tag_rows(rows, resolved, catalog, moderator_keys, deleted_keys, report):
     to_create = []
     incomplete = []
     skipped = set()
@@ -310,6 +338,13 @@ def _tag_rows(rows, resolved, catalog, moderator_keys, report):
                 f'over the {MAX_FIELD_LENGTH} this column stores',
             )
 
+            # The moderator looked at this row and took this tag off it.
+            # Putting it back would overrule them from a run that has no
+            # idea they decided anything.
+            if (item.pk, code, name) in deleted_keys:
+                report.withheld_from_moderator += 1
+                continue
+
             key = (item.pk, entry.pk, name)
             if key in seen:
                 if key in moderator_keys:
@@ -341,8 +376,8 @@ def ingest_handoff(source, payload) -> IngestReport:
     # A list that has been decided and has no rows still waiting is finished
     # with, whether or not a moderator overrode anything: agreeing with every
     # automated tag and pressing Approve writes no override at all, so the
-    # moderator check below would let a redelivered hand-off rewrite the tags
-    # of rows that had already gone.
+    # per-row check below would not on its own stop a redelivered hand-off
+    # rewriting the tags of rows that had already gone. This is what does.
     #
     # A decided list that still has pending rows is a different thing. It was
     # approved without a moderator, its flagged rows are waiting for their
@@ -351,13 +386,13 @@ def ingest_handoff(source, payload) -> IngestReport:
     reason = closed_reason(lock_list(source), source)
     _require(reason is None, reason or '')
     rows = _validate_payload(source, payload)
-    _guard_against_overriding_a_moderator(source)
     resolved = _resolve_items(source, rows)
 
     report = IngestReport(rows=len(rows))
     moderator_keys = _existing_moderator_keys(source)
+    deleted_keys = _tags_a_moderator_deleted(source)
     to_create, incomplete = _tag_rows(
-        rows, resolved, _catalog(), moderator_keys, report
+        rows, resolved, _catalog(), moderator_keys, deleted_keys, report
     )
 
     report.tags_removed = _clear_owned_tags(source)

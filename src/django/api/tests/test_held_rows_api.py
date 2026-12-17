@@ -401,18 +401,25 @@ class ReviewQueueApiTest(ReviewRequestBase, APITestCase):
         self.assertIn(response.status_code, (403, 404))
 
     def test_a_moderator_can_leave_the_row_waiting(self):
-        raise_request(self.held, self.user, 'It is a building name.')
+        asked, _ = raise_request(
+            self.held, self.user, 'It is a building name.'
+        )
         self.login_moderator()
 
         response = self.client.post(
             self.keep_url,
-            {'item_id': self.held.pk, 'response': 'It is a PO box.'},
+            {
+                'item_id': self.held.pk,
+                'request_id': asked.pk,
+                'response': 'It is a PO box.',
+            },
             format='json',
         )
 
         self.assertEqual(response.status_code, 200)
         body = response.json()
         self.assertEqual(body['outcome'], 'KEPT')
+        self.assertEqual(body['request_id'], asked.pk)
         self.assertEqual(body['open_requests'], 0)
         self.held.refresh_from_db()
         self.assertEqual(self.held.status, FacilityListItem.ITEM_PENDING)
@@ -423,7 +430,11 @@ class ReviewQueueApiTest(ReviewRequestBase, APITestCase):
 
         response = self.client.post(
             self.keep_url,
-            {'item_id': self.held.pk, 'response': '  '},
+            {
+                'item_id': self.held.pk,
+                'request_id': 1,
+                'response': '  ',
+            },
             format='json',
         )
 
@@ -434,18 +445,63 @@ class ReviewQueueApiTest(ReviewRequestBase, APITestCase):
 
         response = self.client.post(
             self.keep_url,
-            {'item_id': self.held.pk, 'response': 'No.'},
+            {
+                'item_id': self.held.pk,
+                'request_id': 1,
+                'response': 'No.',
+            },
             format='json',
         )
 
         self.assertEqual(response.status_code, 400)
+
+    def test_an_answer_to_a_different_request_is_refused(self):
+        """
+        The queue is read in one call and answered in another. Between the
+        two the request the moderator read can be closed - a hand-off
+        releasing the row does that - and the contributor can raise a
+        fresh one once the row is held again. Their reasoning would then
+        be filed against a message they never saw.
+        """
+        asked, _ = raise_request(
+            self.held, self.user, 'It is a building name.'
+        )
+        self.login_moderator()
+
+        response = self.client.post(
+            self.keep_url,
+            {
+                'item_id': self.held.pk,
+                'request_id': asked.pk + 1000,
+                'response': 'It is a PO box.',
+            },
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('not the one you were shown', response.json()['detail'])
+        asked.refresh_from_db()
+        self.assertEqual(asked.outcome, '')
+
+    def test_an_answer_without_a_request_id_is_refused(self):
+        raise_request(self.held, self.user, 'It is a building name.')
+        self.login_moderator()
+
+        response = self.client.post(
+            self.keep_url,
+            {'item_id': self.held.pk, 'response': 'It is a PO box.'},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('request_id', response.json()['detail'])
 
     def test_a_row_on_another_list_is_not_found(self):
         self.login_moderator()
 
         response = self.client.post(
             self.keep_url,
-            {'item_id': 999999, 'response': 'No.'},
+            {'item_id': 999999, 'request_id': 1, 'response': 'No.'},
             format='json',
         )
 

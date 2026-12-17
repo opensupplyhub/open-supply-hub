@@ -74,6 +74,11 @@ class Command(BaseCommand):
                 f'{report.collided_with_moderator} tag(s) were left as the '
                 f'moderator had them.'
             )
+        if report.withheld_from_moderator:
+            self.stdout.write(
+                f'{report.withheld_from_moderator} tag(s) were not re-added: '
+                f'a moderator had deleted them from those rows.'
+            )
         if report.incomplete_rows:
             self.stdout.write(
                 f'{report.incomplete_rows} row(s) came back without a '

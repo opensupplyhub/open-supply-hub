@@ -298,35 +298,89 @@ class IngestProtectsModeratorWorkTest(IngestTestBase):
 
         self.assertEqual(self.tags_on(self.items[0]), ['pii'])
 
-    def test_ingest_is_refused_once_a_moderator_has_overridden(self):
+    def deleted_by_a_moderator(self, item, code, field='address'):
         ListModerationOverride.objects.create(
-            facility_list_item=self.items[0],
-            error_tag=ListErrorTag.objects.get(code='address_po_box'),
-            error_tag_code='address_po_box',
+            facility_list_item=item,
+            error_tag=ListErrorTag.objects.get(code=code),
+            error_tag_code=code,
+            field=field,
             was_critical=True,
             action=ListModerationOverride.Action.DELETED,
             moderator=self.user,
         )
 
-        with self.assertRaisesMessage(IngestError, 'already overridden'):
-            ingest_handoff(self.source, self.body([
-                prow(2, [ptag('address_po_box')]), prow(3), prow(4),
-            ]))
+    def test_a_tag_a_moderator_deleted_is_not_put_back(self):
+        self.deleted_by_a_moderator(self.items[0], 'address_po_box')
 
-    def test_the_refusal_leaves_the_list_untouched(self):
+        report = ingest_handoff(self.source, self.body([
+            prow(2, [ptag('address_po_box')]), prow(3), prow(4),
+        ]))
+
+        self.assertEqual(self.tags_on(self.items[0]), [])
+        self.assertEqual(report.withheld_from_moderator, 1)
+
+    def test_other_rows_are_still_ingested(self):
+        # The whole point: one row's override must not stop the rest of the
+        # list being repaired. Blocking the list is how a held row that
+        # nobody overrode ends up held for good.
+        self.deleted_by_a_moderator(self.items[0], 'address_po_box')
+
+        ingest_handoff(self.source, self.body([
+            prow(2, [ptag('address_po_box')]),
+            prow(3, [ptag('missing_name')]),
+            prow(4),
+        ]))
+
+        self.assertEqual(self.tags_on(self.items[0]), [])
+        self.assertEqual(self.tags_on(self.items[1]), ['missing_name'])
+
+    def test_only_the_row_the_moderator_touched_is_protected(self):
+        # Same code, a different row. The moderator judged one row, not the
+        # code, so the other row must still be tagged.
+        self.deleted_by_a_moderator(self.items[0], 'address_po_box')
+
+        ingest_handoff(self.source, self.body([
+            prow(2, [ptag('address_po_box')]),
+            prow(3, [ptag('address_po_box')]),
+            prow(4),
+        ]))
+
+        self.assertEqual(self.tags_on(self.items[0]), [])
+        self.assertEqual(self.tags_on(self.items[1]), ['address_po_box'])
+
+    def test_only_the_field_the_moderator_touched_is_protected(self):
+        self.deleted_by_a_moderator(self.items[0], 'pii', field='name')
+
+        ingest_handoff(self.source, self.body([
+            prow(2, [ptag('pii', field='name'), ptag('pii', field='address')]),
+            prow(3),
+            prow(4),
+        ]))
+
+        fields = sorted(
+            FacilityListItemErrorTag.objects
+            .filter(facility_list_item=self.items[0])
+            .values_list('field', flat=True)
+        )
+        self.assertEqual(fields, ['address'])
+
+    def test_a_tag_a_moderator_added_is_still_left_alone(self):
+        # ADDED overrides say the moderator put a tag on, not took one off.
+        # Those rows must still take new automated tags.
         ListModerationOverride.objects.create(
             facility_list_item=self.items[0],
-            error_tag=ListErrorTag.objects.get(code='address_po_box'),
-            error_tag_code='address_po_box', was_critical=True,
-            action=ListModerationOverride.Action.DELETED, moderator=self.user,
+            error_tag=ListErrorTag.objects.get(code='pii'),
+            error_tag_code='pii',
+            was_critical=True,
+            action=ListModerationOverride.Action.ADDED,
+            moderator=self.user,
         )
 
-        with self.assertRaises(IngestError):
-            ingest_handoff(self.source, self.body([
-                prow(2, [ptag('address_po_box')]), prow(3), prow(4),
-            ]))
+        ingest_handoff(self.source, self.body([
+            prow(2, [ptag('address_po_box')]), prow(3), prow(4),
+        ]))
 
-        self.assertEqual(FacilityListItemErrorTag.objects.count(), 0)
+        self.assertEqual(self.tags_on(self.items[0]), ['address_po_box'])
 
 
 class IngestRecordsIncompleteChecksTest(IngestTestBase):

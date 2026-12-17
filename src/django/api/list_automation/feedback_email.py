@@ -169,8 +169,14 @@ def _rejected_body(facility_list, groups, total_rows):
 def _body(facility_list, groups, rows_not_approved, total_rows, failed_rows):
     # A row that failed processing never reaches OS Hub whatever the
     # moderator decides, and it carries no error tag to say so, so counting
-    # it as published would tell the contributor their data is live when it
+    # it as accepted would tell the contributor their data is live when it
     # is not. It is counted apart and named, not folded into either figure.
+    #
+    # "accepted and being published now", never "were published": approval
+    # queues the geocode and match jobs, and this email goes out as soon as
+    # that transaction commits. The rows are not on the site yet and may be
+    # minutes away from it, so promising they are there is a promise the
+    # moderator cannot keep by pressing Approve.
     approved = total_rows - rows_not_approved - failed_rows
     lines = [
         f'Thank you for submitting "{facility_list.name}" to Open Supply '
@@ -180,13 +186,14 @@ def _body(facility_list, groups, rows_not_approved, total_rows, failed_rows):
 
     if rows_not_approved == 0 and failed_rows == 0:
         lines += [
-            f'All {total_rows} rows were published. There is nothing you '
-            f'need to do.',
+            f'All {total_rows} rows were accepted and are being '
+            f'published now. There is nothing you need to do.',
             '',
         ]
     elif rows_not_approved == 0:
         lines += [
-            f'{approved} of {total_rows} rows were published.',
+            f'{approved} of {total_rows} rows were accepted and are '
+            f'being published now.',
             '',
         ]
     elif not groups:
@@ -195,8 +202,9 @@ def _body(facility_list, groups, rows_not_approved, total_rows, failed_rows):
         # plainly that the reasons are not here; `codes_without_wording`
         # tells the moderator which entries need wording written.
         lines += [
-            f'{approved} of {total_rows} rows were published. The remaining '
-            f'{rows_not_approved} could not be published yet.',
+            f'{approved} of {total_rows} rows were accepted and are '
+            f'being published now. The remaining '
+            f'{rows_not_approved} could not be accepted yet.',
             '',
             'A member of the Open Supply Hub team will be in touch about '
             'what needs to change.',
@@ -204,8 +212,9 @@ def _body(facility_list, groups, rows_not_approved, total_rows, failed_rows):
         ]
     else:
         lines += [
-            f'{approved} of {total_rows} rows were published. The remaining '
-            f'{rows_not_approved} could not be published yet, for the '
+            f'{approved} of {total_rows} rows were accepted and are '
+            f'being published now. The remaining '
+            f'{rows_not_approved} could not be accepted yet, for the '
             f'reasons below.',
             '',
             'To publish them, please correct them in your own file and '
@@ -222,7 +231,7 @@ def _body(facility_list, groups, rows_not_approved, total_rows, failed_rows):
         lines += [
             f'{failed_rows} row(s) could not be processed at all - Open '
             f'Supply Hub could not read them well enough to judge them. '
-            f'They are not published either.',
+            f'They were not accepted either.',
             '',
         ]
 

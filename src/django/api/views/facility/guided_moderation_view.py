@@ -16,9 +16,15 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
 
-from api.list_automation.decision import DecisionError, decide
+from api.list_automation.decision import (
+    DecisionError,
+    StaleDecisionError,
+    decide,
+    moderation_revision,
+)
 from api.list_automation.feedback_email import build_draft
 from api.list_automation.list_state import still_releasing
+from api.list_automation.pending import pending_queryset
 from api.list_automation.moderation import (
     ModerationError,
     add_tag,
@@ -35,6 +41,7 @@ from api.models import (
     Source,
 )
 from api.permissions import IsSuperuser
+from api.list_automation.feature import require_enabled
 
 # Mirror the columns these values are written to. `note` is a TextField with
 # no database limit, so its bound is only there to keep a pasted document out
@@ -105,17 +112,49 @@ def _serialize_item(item):
     }
 
 
-def _too_large_response(source):
+def _items_to_show(facility_list, source, releasing=None):
+    '''
+    The rows guided moderation works on.
+
+    While a list is still being moderated that is all of them: the decision
+    is about the list as a whole and the moderator is choosing what to
+    remove from it.
+
+    Once a list is releasing it is only the held rows. The rest went to OS
+    Hub when it was approved, and nothing on this page can act on them -
+    the page already refuses to offer a checkbox on one. Sending them
+    anyway made a long list unopenable at exactly the moment a moderator
+    needed it: a 2,001-row list auto-approved with one row held would be
+    over the limit below, so the page would not open and the tag could not
+    be removed, leaving that row held with nothing able to release it.
+
+    `releasing` overrides the state read here. The one caller that passes
+    it is the tag change, which has to answer about the same rows it was
+    asked about: releasing the last held row ends the releasing state, and
+    reading it afresh afterwards would answer a one-row request with the
+    whole two thousand.
+    '''
+    if releasing is None:
+        releasing = still_releasing(facility_list, source)
+    if releasing:
+        return (
+            pending_queryset(source)
+            .prefetch_related('error_tags__error_tag')
+        )
+    return moderation_queryset(source)
+
+
+def _too_large_response(facility_list, source):
     '''A refusal when the list is bigger than one response should carry.'''
-    rows = FacilityListItem.objects.filter(source=source).count()
+    rows = _items_to_show(facility_list, source).count()
     if rows <= MAX_MODERATION_ROWS:
         return None
     return Response(
         {
             'detail': (
-                f'This list has {rows} rows. Guided moderation renders a '
-                f'whole list at once and does not paginate yet, so it will '
-                f'not open lists over {MAX_MODERATION_ROWS} rows.'
+                f'This list has {rows} rows to moderate. Guided moderation '
+                f'renders them all at once and does not paginate yet, so it '
+                f'will not open more than {MAX_MODERATION_ROWS} rows.'
             )
         },
         status=status.HTTP_400_BAD_REQUEST,
@@ -139,19 +178,31 @@ def _serialize_list(facility_list, source):
     }
 
 
-def _serialize_counts(items, to_remove, to_approve):
+def _serialize_counts(source, items, to_remove, to_approve):
+    '''
+    What the sections hold, and what the list holds.
+
+    `to_remove`, `to_approve` and `shown` describe the rows in this
+    response. `total`, `incomplete_checks` and `waiting` are counted over
+    the whole list, because a releasing list only sends its held rows and
+    a moderator reading "6 rows" about a list of two thousand would be
+    told something false about the list rather than something true about
+    the page.
+    '''
+    rows = FacilityListItem.objects.filter(source=source)
     return {
-        'total': len(items),
+        'total': rows.count(),
+        'shown': len(items),
         'to_remove': len(to_remove),
         'to_approve': len(to_approve),
-        'incomplete_checks': len(
-            [i for i in items if i.automated_check_incomplete]
-        ),
+        'incomplete_checks': rows.filter(
+            automated_check_incomplete=True
+        ).count(),
         # Rows being held for their contributor. Zero on a v1 list, where a
         # flagged row waits for a decision rather than for a fix.
-        'waiting': len(
-            [i for i in items if i.status == FacilityListItem.ITEM_PENDING]
-        ),
+        'waiting': rows.filter(
+            status=FacilityListItem.ITEM_PENDING
+        ).count(),
     }
 
 
@@ -177,12 +228,13 @@ def guided_moderation(request, pk):
     active tag catalog so the page can offer the tag picker without a second
     round trip.
     '''
+    require_enabled()
     facility_list, source = _get_list_and_source(pk)
-    too_large = _too_large_response(source)
+    too_large = _too_large_response(facility_list, source)
     if too_large is not None:
         return too_large
 
-    items = list(moderation_queryset(source))
+    items = list(_items_to_show(facility_list, source))
     to_remove, to_approve = split_sections(items)
 
     return Response({
@@ -194,7 +246,7 @@ def guided_moderation(request, pk):
             for column in (facility_list.header or '').split(',')
             if column.strip()
         ],
-        'counts': _serialize_counts(items, to_remove, to_approve),
+        'counts': _serialize_counts(source, items, to_remove, to_approve),
         'to_remove': [_serialize_item(item) for item in to_remove],
         'to_approve': [_serialize_item(item) for item in to_approve],
         'catalog': [
@@ -211,7 +263,11 @@ def guided_moderation(request, pk):
 
 def _override_request(request, pk, apply):
     facility_list, source = _get_list_and_source(pk)
-    too_large = _too_large_response(source)
+    # Read before the change, and used again after it. Releasing the last
+    # held row ends the releasing state, so re-reading it below would turn
+    # a reply about one row into the whole list.
+    releasing = still_releasing(facility_list, source)
+    too_large = _too_large_response(facility_list, source)
     if too_large is not None:
         return too_large
 
@@ -281,7 +337,7 @@ def _override_request(request, pk, apply):
 
     # The sections after the change, so the page re-renders from the server's
     # view rather than guessing which rows moved.
-    items = list(moderation_queryset(source))
+    items = list(_items_to_show(facility_list, source, releasing=releasing))
     to_remove, to_approve = split_sections(items)
     return Response({
         'changed': result.changed,
@@ -291,7 +347,7 @@ def _override_request(request, pk, apply):
         # row is itself a tag change, and a page left holding the old block
         # would go on offering a mode the server has just left behind.
         'list': _serialize_list(facility_list, source),
-        'counts': _serialize_counts(items, to_remove, to_approve),
+        'counts': _serialize_counts(source, items, to_remove, to_approve),
         'to_remove': [_serialize_item(item) for item in to_remove],
         'to_approve': [_serialize_item(item) for item in to_approve],
     })
@@ -309,6 +365,8 @@ def add_error_tag(request, pk):
     Rows that already carry the tag are reported as unchanged and write no
     override, so re-submitting does not inflate the evidence log.
     '''
+    require_enabled()
+
     def apply(source, item_ids, code, user):
         return add_tag(
             source,
@@ -334,6 +392,8 @@ def remove_error_tag(request, pk):
     "to approve". Omitting `field` clears the code from the row whatever
     column it was raised against, which is what clearing an error means.
     '''
+    require_enabled()
+
     def apply(source, item_ids, code, user):
         # Absent is not the same as empty: absent clears the code from every
         # column, empty clears only the row-level tag.
@@ -360,8 +420,9 @@ def feedback_email_draft(request, pk):
     and it is rebuilt from the tags each time it is asked for, so it always
     describes the list as the moderator is looking at it now.
     '''
+    require_enabled()
     facility_list, source = _get_list_and_source(pk)
-    too_large = _too_large_response(source)
+    too_large = _too_large_response(facility_list, source)
     if too_large is not None:
         return too_large
 
@@ -399,6 +460,10 @@ def feedback_email_draft(request, pk):
         # Named so a catalog entry nobody wrote contributor wording for is
         # visible to the moderator rather than quietly missing from the email.
         'codes_without_wording': draft.codes_without_wording,
+        # What this draft describes. Sent back with the decision so that a
+        # list which moved while the moderator was reading is refused
+        # rather than decided with wording that no longer fits it.
+        'revision': moderation_revision(source),
     })
 
 
@@ -408,7 +473,7 @@ MAX_BODY_LENGTH = 50000
 
 def _decision_request(request, pk, approve):
     facility_list, source = _get_list_and_source(pk)
-    too_large = _too_large_response(source)
+    too_large = _too_large_response(facility_list, source)
     if too_large is not None:
         return too_large
 
@@ -423,6 +488,16 @@ def _decision_request(request, pk, approve):
     # step 7 of the process exists to prevent.
     subject = request.data.get('subject')
     body = request.data.get('body')
+    # Which draft this wording came from. Required rather than optional: a
+    # decision that cannot say what it was drafted against is exactly the
+    # case this guards, so letting it through unchecked would leave the
+    # hole open for anything that did not bother to send one.
+    revision = request.data.get('revision')
+    if not isinstance(revision, str) or not revision.strip():
+        return Response(
+            {'detail': 'revision is required; it comes from the draft.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
     for name, value, limit in (
         ('subject', subject, MAX_SUBJECT_LENGTH),
         ('body', body, MAX_BODY_LENGTH),
@@ -450,6 +525,13 @@ def _decision_request(request, pk, approve):
             # DEBUG means no AWS Batch to hand the list to, which is the
             # same guard the existing approve action uses.
             submit=None if DEBUG else submit_jobs,
+            revision=revision,
+        )
+    except StaleDecisionError as exc:
+        # 409, not 400: nothing about the request is wrong, the list simply
+        # moved under it. The page reopens the draft on this.
+        return Response(
+            {'detail': str(exc)}, status=status.HTTP_409_CONFLICT
         )
     except DecisionError as exc:
         return Response(
@@ -491,6 +573,7 @@ def approve_moderated_list(request, pk):
     removes rows, so it is also the last point at which the automated checks
     can be overruled.
     '''
+    require_enabled()
     return _decision_request(request, pk, approve=True)
 
 
@@ -504,4 +587,5 @@ def reject_moderated_list(request, pk):
 
     No rows are loaded, and the moderator's email is sent.
     '''
+    require_enabled()
     return _decision_request(request, pk, approve=False)

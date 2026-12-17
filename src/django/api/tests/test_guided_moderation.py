@@ -318,6 +318,43 @@ class GuidedModerationApiTest(APITestCase, GuidedModerationTestBase):
         self.assertEqual(post_response.status_code, 400)
         self.assertEqual(ListModerationOverride.objects.count(), 0)
 
+    def test_a_long_list_holding_one_row_can_still_be_released(self):
+        '''
+        The worst case the cap used to create. A list over the limit that
+        the automation approved on its own, holding a single row: guided
+        moderation refused to open it and refused the tag change that
+        would have let the row go, so nothing could ever release it.
+
+        Only the held rows are rendered for a releasing list, so the cap
+        now measures what the response actually carries.
+        '''
+        self.login()
+        self.flagged.status = FacilityListItem.ITEM_PENDING
+        self.flagged.save()
+        self.facility_list.status = FacilityList.APPROVED
+        self.facility_list.save()
+
+        with patch(
+            'api.views.facility.guided_moderation_view.'
+            'MAX_MODERATION_ROWS',
+            1,
+        ):
+            get_response = self.client.get(self.url)
+            post_response = self.client.post(
+                self.remove_url,
+                json.dumps({
+                    'item_ids': [self.flagged.pk],
+                    'code': 'address_po_box',
+                }),
+                content_type='application/json',
+            )
+
+        self.assertEqual(get_response.status_code, 200)
+        self.assertEqual(post_response.status_code, 200)
+        self.assertEqual(post_response.json()['released'], [self.flagged.pk])
+        self.flagged.refresh_from_db()
+        self.assertEqual(self.flagged.status, FacilityListItem.PARSED)
+
     def test_a_post_is_refused_for_an_anonymous_user(self):
         response = self.client.post(
             self.add_url,
@@ -464,4 +501,38 @@ class ReleasingListPayloadTest(APITestCase, GuidedModerationTestBase):
         self.assertEqual(
             statuses[self.held.pk], FacilityListItem.ITEM_PENDING
         )
-        self.assertEqual(statuses[self.gone.pk], FacilityListItem.PARSED)
+
+    def test_a_releasing_list_sends_only_the_rows_still_held(self):
+        '''
+        The published rows went out when the list was approved and nothing
+        on this page can act on them - the page already refuses to offer a
+        checkbox on one. Sending them made a long list unopenable at the
+        one moment a moderator needed it: a list over the row limit that
+        was auto-approved holding a single row could not be opened, so the
+        tag could not be removed and the row could never be released.
+        '''
+        self.approve_with_the_row_held()
+
+        data = self.client.get(self.url).json()
+
+        sent = {row['id'] for row in data['to_remove'] + data['to_approve']}
+        self.assertEqual(sent, {self.held.pk})
+
+    def test_the_counts_still_describe_the_whole_list(self):
+        # Only the held rows are sent, but "2 rows" is the truth about the
+        # list and is what the moderator is being told about.
+        self.approve_with_the_row_held()
+
+        counts = self.client.get(self.url).json()['counts']
+
+        self.assertEqual(counts['total'], 2)
+        self.assertEqual(counts['shown'], 1)
+        self.assertEqual(counts['waiting'], 1)
+
+    def test_a_list_being_moderated_still_sends_every_row(self):
+        # Nothing has been decided, so the moderator is choosing what to
+        # remove from the list as a whole.
+        data = self.client.get(self.url).json()
+
+        sent = {row['id'] for row in data['to_remove'] + data['to_approve']}
+        self.assertEqual(sent, {self.held.pk, self.gone.pk})

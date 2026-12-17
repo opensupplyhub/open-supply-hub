@@ -28,6 +28,7 @@ from api.list_automation.review_requests import (
 )
 from api.models import FacilityList, FacilityListItem, Source
 from api.permissions import IsSuperuser
+from api.list_automation.feature import require_enabled
 
 
 def _get_source(pk):
@@ -73,6 +74,7 @@ def row_review_queue(request, pk):
     Rows of this list whose contributor has asked for a person, oldest
     first: the number that matters here is how long someone has waited.
     '''
+    require_enabled()
     facility_list, source = _get_source(pk)
     requests = list(
         open_requests(source).prefetch_related(
@@ -100,6 +102,7 @@ def keep_row_waiting(request, pk):
     guided moderation: that releases the row and closes the request as a
     result of the row actually moving.
     '''
+    require_enabled()
     _, source = _get_source(pk)
 
     if not isinstance(request.data, dict):
@@ -112,6 +115,18 @@ def keep_row_waiting(request, pk):
     if not isinstance(item_id, int) or isinstance(item_id, bool):
         return Response(
             {'detail': 'item_id is required and must be an integer.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    # Which request the moderator was looking at. The queue is read in one
+    # call and answered in another, so between the two a release can close
+    # what was open and the contributor can raise a fresh one. Required, so
+    # that an answer which cannot say what it is answering is refused
+    # rather than filed against whatever happens to be open.
+    request_id = request.data.get('request_id')
+    if not isinstance(request_id, int) or isinstance(request_id, bool):
+        return Response(
+            {'detail': 'request_id is required and must be an integer.'},
             status=status.HTTP_400_BAD_REQUEST,
         )
 
@@ -146,7 +161,7 @@ def keep_row_waiting(request, pk):
     try:
         with transaction.atomic():
             answered = answer_keeping_the_row(
-                item, request.user, response_text
+                item, request.user, response_text, request_id=request_id
             )
     except ReviewRequestError as exc:
         return Response(
@@ -157,6 +172,7 @@ def keep_row_waiting(request, pk):
     # open v2 decision. The answer waits on their held-rows page.
     return Response({
         'item_id': item.id,
+        'request_id': answered.id,
         'outcome': answered.outcome,
         'response': answered.response,
         'resolved_at': answered.resolved_at,

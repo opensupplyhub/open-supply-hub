@@ -34,6 +34,7 @@ from api.list_automation.locking import lock_list
 from api.list_automation.pending import pending_queryset, reconcile
 from api.models import FacilityList, Source
 from api.permissions import IsSuperuser
+from api.list_automation.feature import require_enabled
 
 # A whole list's verdicts arrive in one body: a row carries its submitted
 # columns and its tags, so a large list is a large payload. Django reads the
@@ -91,6 +92,7 @@ def ingest_list_handoff(request, pk):
     up with the list is refused whole, so a mis-numbered run cannot leave
     half a list tagged.
     '''
+    require_enabled()
     facility_list, source = _get_source(pk)
 
     too_large = _too_large_response(request)
@@ -126,6 +128,7 @@ def ingest_list_handoff(request, pk):
         'skipped_codes': report.skipped_codes,
         'severity_mismatches': report.severity_mismatches,
         'tags_left_to_a_moderator': report.collided_with_moderator,
+        'tags_a_moderator_had_deleted': report.withheld_from_moderator,
     }
     body['auto_approval'] = _auto_approve(facility_list, source, report.rows)
     return Response(body)

@@ -9,6 +9,7 @@ from rest_framework.test import APITestCase
 from waffle.testutils import override_switch
 
 from api.list_automation.auto_approval import SWITCH
+from api.list_automation.moderation import remove_tag
 from api.models import (
     FacilityList,
     FacilityListItem,
@@ -105,15 +106,23 @@ class HandoffApiTest(APITestCase, GuidedModerationTestBase):
             facility_list_item=self.first,
             error_tag=self.po_box,
             error_tag_code='address_po_box',
+            field='address',
             was_critical=True,
             action=ListModerationOverride.Action.DELETED,
             moderator=self.moderator,
         )
+        FacilityListItemErrorTag.objects.all().delete()
 
-        response = self.post(self.body([prow(2, [ptag('address_po_box')])]))
+        response = self.post(self.body([
+            prow(2, [ptag('address_po_box')]), prow(3),
+        ]))
 
-        self.assertEqual(response.status_code, 400)
-        self.assertIn('moderator', response.json()['detail'].lower())
+        # The hand-off is accepted - refusing it would strand every other
+        # row on the list - but the tag the moderator took off stays off.
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['tags_a_moderator_had_deleted'], 1)
+        self.first.refresh_from_db()
+        self.assertFalse(self.first.is_flagged)
 
     def test_a_payload_that_does_not_line_up_is_refused_whole(self):
         # A mis-numbered run must not leave half a list tagged.
@@ -329,6 +338,60 @@ class AutoApprovalThroughHandoffTest(APITestCase, GuidedModerationTestBase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()['auto_approval']['rows_released'], 1)
         self.first.refresh_from_db()
+        self.assertEqual(self.first.status, FacilityListItem.PARSED)
+
+    @override_switch(SWITCH, active=True)
+    def test_a_moderator_releasing_one_row_does_not_strand_the_others(self):
+        # Both rows are held. A moderator looks at the first and disagrees,
+        # deleting its tag, which writes an override. The contributor then
+        # fixes the second and the checks run again.
+        #
+        # The override used to refuse that whole hand-off, so the second row
+        # - which no moderator had touched - could never be released by the
+        # path that exists to release it. It stayed held for good.
+        self.post([
+            prow(2, [ptag('address_po_box')]),
+            prow(3, [ptag('address_po_box')]),
+        ])
+        with self.captureOnCommitCallbacks(execute=True):
+            remove_tag(
+                self.source,
+                [self.first.pk],
+                'address_po_box',
+                self.moderator,
+            )
+
+        response = self.post([prow(2), prow(3)])
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['auto_approval']['rows_released'], 1)
+        self.second.refresh_from_db()
+        self.assertEqual(self.second.status, FacilityListItem.PARSED)
+
+    @override_switch(SWITCH, active=True)
+    def test_the_released_row_is_not_tagged_again_by_that_run(self):
+        # The same run still carries the tag the moderator deleted. Putting
+        # it back would hold the row they had just let go.
+        self.post([
+            prow(2, [ptag('address_po_box')]),
+            prow(3, [ptag('address_po_box')]),
+        ])
+        with self.captureOnCommitCallbacks(execute=True):
+            remove_tag(
+                self.source,
+                [self.first.pk],
+                'address_po_box',
+                self.moderator,
+            )
+
+        response = self.post([
+            prow(2, [ptag('address_po_box')]),
+            prow(3, [ptag('address_po_box')]),
+        ])
+
+        self.assertEqual(response.json()['tags_a_moderator_had_deleted'], 1)
+        self.first.refresh_from_db()
+        self.assertFalse(self.first.is_flagged)
         self.assertEqual(self.first.status, FacilityListItem.PARSED)
 
     @override_switch(SWITCH, active=True)

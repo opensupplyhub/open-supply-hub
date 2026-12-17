@@ -12,6 +12,7 @@ path rather than a shortcut around it.
 
 import uuid
 
+from allauth.account.models import EmailAddress
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
@@ -150,7 +151,16 @@ class Command(BaseCommand):
                 f'"{settings.ENVIRONMENT}".'
             )
 
-        if options['moderator_email'] == options['contributor_email']:
+        # `User.save` lowercases the address, so two spellings that differ
+        # only in case are one account. Comparing the raw options would let
+        # `--moderator-email Same@example.com --contributor-email
+        # same@example.com` past the check below and then hand both roles
+        # to the same superuser, and an uppercase lookup afterwards would
+        # miss the row it had just written and try to insert it again.
+        moderator_email = options['moderator_email'].strip().lower()
+        contributor_email = options['contributor_email'].strip().lower()
+
+        if moderator_email == contributor_email:
             # The held-rows endpoints return early for a superuser, so one
             # account playing both parts would walk through the
             # contributor's pages without ever exercising the ownership
@@ -164,10 +174,8 @@ class Command(BaseCommand):
             )
 
         password = options['password']
-        moderator = self._moderator(options['moderator_email'], password)
-        contributor = self._contributor(
-            options['contributor_email'], password
-        )
+        moderator = self._moderator(moderator_email, password)
+        contributor = self._contributor(contributor_email, password)
 
         facility_list, source, report = self._seed_list(
             contributor, options['name']
@@ -351,6 +359,23 @@ class Command(BaseCommand):
                 f'moderator queue starts empty.'
             )
 
+    def _verify_email(self, user):
+        '''
+        Make a reused demo account signable-in.
+
+        An account with no `EmailAddress` row counts as verified, which is
+        why a freshly created one works. An account that registered through
+        the UI and never confirmed has an unverified row, and the login
+        endpoint refuses it however good its password is - so resetting the
+        password would leave the demo looking set up and unusable. This is
+        a local-only command creating accounts whose password it prints, so
+        marking the address verified costs nothing that is not already
+        given away.
+        '''
+        EmailAddress.objects.filter(user=user, verified=False).update(
+            verified=True
+        )
+
     def _moderator(self, email, password):
         user = User.objects.filter(email=email).first()
         if user is None:
@@ -371,6 +396,7 @@ class Command(BaseCommand):
             user.is_active = True
             user.set_password(password)
             user.save()
+        self._verify_email(user)
         return user
 
     def _contributor(self, email, password):
@@ -378,10 +404,24 @@ class Command(BaseCommand):
             email=email,
             defaults={'should_receive_newsletter': False},
         )
+        if not created and user.is_superuser:
+            # Different addresses are not by themselves the role separation
+            # the guard above is after: a superuser reads any list, so this
+            # account would pass the contributor walkthrough without ever
+            # reaching the ownership check. Demoting someone's existing
+            # account to make the demo work would be worse than stopping.
+            raise CommandError(
+                f'"{email}" is an existing superuser, so it cannot play the '
+                f'contributor: a superuser can read any list and the '
+                f'ownership checks would never be exercised. Pass '
+                f'--contributor-email with an address that is not a '
+                f'superuser.'
+            )
         user.is_active = True
         user.has_agreed_to_terms_of_service = True
         user.set_password(password)
         user.save()
+        self._verify_email(user)
         contributor, _ = Contributor.objects.get_or_create(
             admin=user,
             defaults={

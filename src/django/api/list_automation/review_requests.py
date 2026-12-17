@@ -171,7 +171,7 @@ def raise_request(item, contributor_user, message):
 
 
 @transaction.atomic
-def answer_keeping_the_row(item, moderator, response):
+def answer_keeping_the_row(item, moderator, response, request_id=None):
     '''
     Answer a request by leaving the row where it is.
 
@@ -179,6 +179,14 @@ def answer_keeping_the_row(item, moderator, response):
     was already held, and this does not change that - but the request is
     closed, because a contributor waiting on an answer is owed one even
     when the answer is no.
+
+    `request_id` is the request the moderator was shown. The lock below
+    protects the row, not the identity of what is open on it: a request
+    can be closed by a release and a fresh one raised in its place while
+    the moderator is writing, and their reasoning would then be filed
+    against something they never read. Given one, a mismatch is refused
+    rather than applied. `None` skips the check, for callers with no
+    screen behind them.
     '''
     response = (response or '').strip()
     if not response:
@@ -213,6 +221,11 @@ def answer_keeping_the_row(item, moderator, response):
     if request is None:
         raise ReviewRequestError(
             'There is no request waiting on this row.'
+        )
+    if request_id is not None and request.pk != request_id:
+        raise ReviewRequestError(
+            'The request waiting on this row is not the one you were '
+            'shown; reload the queue and read it before answering.'
         )
 
     request.outcome = ListRowReviewRequest.Outcome.KEPT
