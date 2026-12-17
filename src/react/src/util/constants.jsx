@@ -353,6 +353,11 @@ export const contributeRoute = '/contribute';
 export const multipleLocationRoute = '/contribute/multiple-locations';
 export const listsRoute = '/lists';
 export const facilityListItemsRoute = '/lists/:listID';
+/*
+ * Must be registered before `facilityListItemsRoute`, which is not exact and
+ * would otherwise swallow it.
+ */
+export const heldRowsRoute = '/lists/:listID/held-rows';
 export const facilitiesRoute = '/facilities';
 // Earth Genome candidate review page (OSDEV-3755); flagged and login-gated.
 export const candidatesRoute = '/candidates';

@@ -40,6 +40,7 @@ import FacilityCardsReducer from './FacilityCardsReducer';
 import ContributeProductionLocationReducer from './ContributeProductionLocationReducer';
 import DashboardModerationQueueReducer from './DashboardModerationQueueReducer';
 import GuidedModerationReducer from './GuidedModerationReducer';
+import HeldRowsReducer from './HeldRowsReducer';
 import DashboardContributionRecordReducer from './DashboardContributionRecordReducer';
 import ClaimFormReducer from './ClaimFormReducer';
 import ClaimLiveCheckReducer, {
@@ -85,6 +86,7 @@ export default combineReducers({
     contributeProductionLocation: ContributeProductionLocationReducer,
     dashboardModerationQueue: DashboardModerationQueueReducer,
     guidedModeration: GuidedModerationReducer,
+    heldRows: HeldRowsReducer,
     dashboardContributionRecord: DashboardContributionRecordReducer,
     claimForm: ClaimFormReducer,
     claimLiveCheck: ClaimLiveCheckReducer,
