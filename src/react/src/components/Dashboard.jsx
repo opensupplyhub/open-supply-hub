@@ -18,6 +18,7 @@ import DashboardLinkToOsId from './DashboardLinkToOsId';
 import DashboardGeocoder from './DashboardGeocoder';
 import DashboardModerationQueue from './Dashboard/DashboardModerationQueue';
 import DashboardGuidedModeration from './Dashboard/DashboardGuidedModeration';
+import DashboardAutomationReport from './Dashboard/DashboardAutomationReport';
 import DashboardContributionRecord from './Dashboard/DashboardContributionRecord';
 import ClaimsV2Dashboard from './ClaimsV2/ClaimsV2Dashboard';
 import FeatureFlag from './FeatureFlag';
@@ -47,6 +48,7 @@ import {
     dashboardModerationQueueRoute,
     dashboardContributionRecordRoute,
     dashboardGuidedModerationRoute,
+    dashboardAutomationReportRoute,
 } from '../util/constants';
 
 import AppGrid from './AppGrid';
@@ -142,6 +144,9 @@ function Dashboard({
             <Link to={dashboardActivityReportsRoute}>View Status Reports</Link>
             <Link to={dashboardLinkOsIdRoute}>Link to New OS ID</Link>
             <Link to={dashboardGeocoderRoute}>Geocode</Link>
+            <Link to={dashboardAutomationReportRoute}>
+                What the Automated Checks Are Doing
+            </Link>
         </div>
     );
 
@@ -307,6 +312,13 @@ function Dashboard({
                                 />
                                 <Route
                                     exact
+                                    path={dashboardAutomationReportRoute}
+                                    render={makeClickableDashboardLinkFn(
+                                        'List Automation Report',
+                                    )}
+                                />
+                                <Route
+                                    exact
                                     path={dashboardGuidedModerationRoute}
                                     render={makeClickableDashboardLinkFn(
                                         'Guided Moderation',
@@ -354,6 +366,11 @@ function Dashboard({
                                 exact
                                 path={dashboardContributionRecordRoute}
                                 component={DashboardContributionRecord}
+                            />
+                            <Route
+                                exact
+                                path={dashboardAutomationReportRoute}
+                                component={DashboardAutomationReport}
                             />
                             <Route
                                 exact
