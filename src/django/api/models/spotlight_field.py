@@ -126,6 +126,13 @@ class SpotlightField(models.Model):
                 type=PartnerField.OBJECT,
                 label=contributor.name,
                 json_schema={'type': 'object', 'properties': {}},
+                # A partner's fields are not public until an admin has
+                # approved at least one and it has been switched on.
+                # `PartnerField.active` defaults to True, which would put
+                # an empty `spotlight_partner_<id>` column into every bulk
+                # download the moment a partner first opened the tab.
+                # `sync_partner_field` lifts this once a field is active.
+                active=False,
             )
             contributor.partner_fields.add(partner_field)
             return cls.objects.create(
@@ -137,8 +144,17 @@ class SpotlightField(models.Model):
         Rewrite the partner field's JSON schema from the properties so the
         JSON always holds each field's names plus its approved and active
         state.
+
+        The containing partner field is active exactly while at least one
+        property is, so a partner with nothing switched on contributes no
+        column to downloads and nothing to the API.
         """
+        from api.models.partner_field import (
+            invalidate_partner_field_cache,
+        )
+
         properties = {}
+        any_active = False
         for prop in self.properties.order_by('id'):
             properties[prop.name] = {
                 'title': prop.display_name,
@@ -147,11 +163,18 @@ class SpotlightField(models.Model):
                 'approved': prop.approved,
                 'active': prop.active,
             }
+            any_active = any_active or prop.active
         schema = dict(self.partner_field.json_schema or {})
         schema['type'] = 'object'
         schema['properties'] = properties
         self.partner_field.json_schema = schema
+        self.partner_field.active = any_active
         self.partner_field.save()
+        # `PartnerField.save` only drops the shared partner-field cache
+        # when `active` flips, so a schema-only change (a rename, an
+        # approval, a field switched on while another stays on) would
+        # otherwise be served stale for up to the 60s TTL.
+        invalidate_partner_field_cache()
 
     def set_go_live_date(self, new_date, user=None):
         """
