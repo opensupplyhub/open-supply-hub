@@ -1,0 +1,323 @@
+import React from 'react';
+import { fireEvent, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+
+import renderWithProviders from '../../util/testUtils/renderWithProviders';
+import GuidedModerationSection from '../../components/Dashboard/GuidedModerationSection';
+import DashboardGuidedModeration from '../../components/Dashboard/DashboardGuidedModeration';
+import apiRequest from '../../util/apiRequest';
+import reducer from '../../reducers/GuidedModerationReducer';
+import {
+    completeFetchGuidedModeration,
+    completeApplyGuidedModerationTag,
+    toggleGuidedModerationRow,
+    clearGuidedModerationSelection,
+    clearGuidedModeration,
+    startFetchGuidedModeration,
+    failFetchGuidedModeration,
+} from '../../actions/guidedModeration';
+import {
+    makeGuidedModerationURL,
+    makeGuidedModerationAddTagURL,
+    makeGuidedModerationRemoveTagURL,
+    makeGuidedModerationLink,
+} from '../../util/util';
+
+const row = (id, tags = []) => ({
+    id,
+    row_index: id,
+    name: `Facility ${id}`,
+    address: '1 Test Street',
+    country_code: 'BD',
+    status: 'PARSED',
+    columns: { country: 'BD', name: `Facility ${id}`, address: 'PO Box 1' },
+    automated_check_incomplete: false,
+    tags,
+});
+
+const criticalTag = {
+    id: 1,
+    code: 'address_po_box',
+    label: 'PO Box address',
+    is_critical: true,
+    field: 'address',
+    note: '',
+    source: 'AUTOMATED',
+};
+
+const payload = {
+    list: { id: 7, name: 'Test List', status: 'PARSED', contributor: 'Acme' },
+    columns: ['country', 'name', 'address'],
+    counts: { total: 2, to_remove: 1, to_approve: 1, incomplete_checks: 0 },
+    to_remove: [row(1, [criticalTag])],
+    to_approve: [row(2)],
+    catalog: [
+        {
+            code: 'address_po_box',
+            label: 'PO Box address',
+            is_critical: true,
+            description: '',
+        },
+    ],
+};
+
+describe('guided moderation URLs', () => {
+    it('point at the list they moderate', () => {
+        expect(makeGuidedModerationURL(7)).toBe(
+            '/api/facility-lists/7/guided-moderation/',
+        );
+        expect(makeGuidedModerationAddTagURL(7)).toBe(
+            '/api/facility-lists/7/guided-moderation/add-tag/',
+        );
+        expect(makeGuidedModerationRemoveTagURL(7)).toBe(
+            '/api/facility-lists/7/guided-moderation/remove-tag/',
+        );
+        expect(makeGuidedModerationLink(7)).toBe(
+            '/dashboard/guided-moderation/7',
+        );
+    });
+});
+
+describe('GuidedModerationReducer', () => {
+    const initial = reducer(undefined, { type: '@@INIT' });
+
+    it('starts with both sections empty', () => {
+        expect(initial.toRemove).toEqual([]);
+        expect(initial.toApprove).toEqual([]);
+        expect(initial.selected).toEqual([]);
+        expect(initial.fetching).toBe(false);
+    });
+
+    it('stores both sections from a fetch', () => {
+        const state = reducer(initial, completeFetchGuidedModeration(payload));
+
+        expect(state.toRemove).toHaveLength(1);
+        expect(state.toApprove).toHaveLength(1);
+        expect(state.list.name).toBe('Test List');
+        expect(state.columns).toEqual(['country', 'name', 'address']);
+        expect(state.catalog).toHaveLength(1);
+        expect(state.fetching).toBe(false);
+    });
+
+    it('records a fetch failure', () => {
+        const fetching = reducer(initial, startFetchGuidedModeration());
+        expect(fetching.fetching).toBe(true);
+
+        const failed = reducer(fetching, failFetchGuidedModeration(['nope']));
+        expect(failed.fetching).toBe(false);
+        expect(failed.error).toEqual(['nope']);
+    });
+
+    /*
+     * A tag action returns only the sections, not the catalog or header, so
+     * the reducer must keep what it already has rather than blanking the page.
+     */
+    it('keeps the catalog and header when only sections come back', () => {
+        const fetched = reducer(
+            initial,
+            completeFetchGuidedModeration(payload),
+        );
+
+        const applied = reducer(
+            fetched,
+            completeApplyGuidedModerationTag({
+                changed: [2],
+                unchanged: [],
+                counts: { total: 2, to_remove: 2, to_approve: 0 },
+                to_remove: [row(1, [criticalTag]), row(2, [criticalTag])],
+                to_approve: [],
+            }),
+        );
+
+        expect(applied.toRemove).toHaveLength(2);
+        expect(applied.toApprove).toHaveLength(0);
+        expect(applied.catalog).toHaveLength(1);
+        expect(applied.columns).toEqual(['country', 'name', 'address']);
+        expect(applied.list.name).toBe('Test List');
+    });
+
+    it('toggles a row in and out of the selection', () => {
+        const selected = reducer(initial, toggleGuidedModerationRow(3));
+        expect(selected.selected).toEqual([3]);
+
+        const both = reducer(selected, toggleGuidedModerationRow(4));
+        expect(both.selected).toEqual([3, 4]);
+
+        const back = reducer(both, toggleGuidedModerationRow(3));
+        expect(back.selected).toEqual([4]);
+    });
+
+    it('clears the selection', () => {
+        const selected = reducer(initial, toggleGuidedModerationRow(3));
+
+        expect(
+            reducer(selected, clearGuidedModerationSelection()).selected,
+        ).toEqual([]);
+    });
+
+    it('clears everything when the page unmounts', () => {
+        const fetched = reducer(
+            initial,
+            completeFetchGuidedModeration(payload),
+        );
+
+        expect(reducer(fetched, clearGuidedModeration())).toEqual(initial);
+    });
+});
+
+describe('GuidedModerationSection component', () => {
+    const renderSection = (props = {}) =>
+        renderWithProviders(
+            <MemoryRouter>
+                <GuidedModerationSection
+                    title="Rows to remove"
+                    description="Rows held back."
+                    rows={[row(1, [criticalTag])]}
+                    columns={['country', 'name', 'address']}
+                    selected={[]}
+                    onToggleRow={jest.fn()}
+                    {...props}
+                />
+            </MemoryRouter>,
+        );
+
+    it('shows the row count in the heading', () => {
+        renderSection();
+
+        expect(screen.getByText('Rows to remove (1)')).toBeInTheDocument();
+    });
+
+    it('renders the columns the contributor submitted', () => {
+        renderSection();
+
+        expect(screen.getByText('PO Box 1')).toBeInTheDocument();
+        expect(screen.getByText('Facility 1')).toBeInTheDocument();
+    });
+
+    it('names the error tags on a row', () => {
+        renderSection();
+
+        expect(
+            screen.getByText('PO Box address (address)'),
+        ).toBeInTheDocument();
+    });
+
+    it('numbers rows as the uploaded file does, not from zero', () => {
+        // row_index 1 is the second data row, which is row 3 of the file
+        // once the header is counted - the same offset the rest of the
+        // dashboard and the ingest contract use.
+        renderSection();
+
+        expect(screen.getByText('3')).toBeInTheDocument();
+        expect(screen.getByLabelText('Select row 3')).toBeInTheDocument();
+    });
+
+    it('says so when a section is empty', () => {
+        renderSection({ rows: [] });
+
+        expect(screen.getByText('No rows.')).toBeInTheDocument();
+        expect(screen.getByText('Rows to remove (0)')).toBeInTheDocument();
+    });
+
+    it('reports a row whose automated checks did not finish', () => {
+        renderSection({
+            rows: [{ ...row(1), automated_check_incomplete: true }],
+        });
+
+        expect(
+            screen.getByText(/Automated checks did not finish/),
+        ).toBeInTheDocument();
+    });
+
+    it('calls back with the row id when a row is selected', () => {
+        const onToggleRow = jest.fn();
+        renderSection({ onToggleRow });
+
+        fireEvent.click(screen.getByLabelText('Select row 3'));
+
+        expect(onToggleRow).toHaveBeenCalledWith(1);
+    });
+});
+
+jest.mock('../../util/apiRequest');
+
+describe('DashboardGuidedModeration page', () => {
+    const renderPage = () =>
+        renderWithProviders(
+            <MemoryRouter>
+                <DashboardGuidedModeration match={{ params: { listID: '7' } }} />
+            </MemoryRouter>,
+        );
+
+    beforeEach(() => {
+        jest.clearAllMocks();
+        apiRequest.get.mockResolvedValue({ data: payload });
+        apiRequest.post.mockResolvedValue({
+            data: {
+                changed: [2],
+                unchanged: [],
+                counts: { total: 2, to_remove: 2, to_approve: 0 },
+                to_remove: [row(1, [criticalTag]), row(2, [criticalTag])],
+                to_approve: [],
+            },
+        });
+    });
+
+    it('fetches the list it was routed to', async () => {
+        renderPage();
+
+        await screen.findByText('Test List');
+
+        expect(apiRequest.get).toHaveBeenCalledWith(
+            '/api/facility-lists/7/guided-moderation/',
+        );
+    });
+
+    it('opens the list split into the two sections', async () => {
+        renderPage();
+
+        expect(await screen.findByText('Rows to remove (1)')).toBeInTheDocument();
+        expect(screen.getByText('Rows to approve (1)')).toBeInTheDocument();
+        expect(
+            screen.getByText(/2 rows from Acme\. 1 to remove, 1 to approve\./),
+        ).toBeInTheDocument();
+    });
+
+    it('offers the catalog as tag choices', async () => {
+        renderPage();
+        await screen.findByText('Test List');
+
+        expect(screen.getByText('Choose an error tag')).toBeInTheDocument();
+    });
+
+    it('labels the tag picker on the element a person reaches', async () => {
+        // MUI puts inputProps on a hidden input; the display div is what a
+        // screen reader and a click actually land on.
+        renderPage();
+        await screen.findByText('Test List');
+
+        expect(
+            document.querySelector(
+                'div[role="button"][aria-label="Error tag"]',
+            ),
+        ).not.toBeNull();
+    });
+
+    it('will not apply a tag until rows and a tag are chosen', async () => {
+        renderPage();
+        await screen.findByText('Test List');
+
+        expect(screen.getByText('Select rows to tag')).toBeInTheDocument();
+        expect(screen.getByText('Add tag').closest('button')).toBeDisabled();
+        expect(screen.getByText('Remove tag').closest('button')).toBeDisabled();
+    });
+
+    it('reports a failure to load rather than rendering an empty page', async () => {
+        apiRequest.get.mockRejectedValue(new Error('boom'));
+        renderPage();
+
+        await screen.findByText(/error/i);
+
+        expect(screen.queryByText('Rows to remove (1)')).not.toBeInTheDocument();
+    });
+});

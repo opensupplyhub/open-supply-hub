@@ -178,6 +178,16 @@ export const makeSingleFacilityListItemsURL = id =>
 export const createRemoveFacilityListItemURL = listID =>
     `/api/facility-lists/${listID}/remove/`;
 
+export const makeGuidedModerationLink = listID =>
+    `/dashboard/guided-moderation/${listID}`;
+
+export const makeGuidedModerationURL = listID =>
+    `/api/facility-lists/${listID}/guided-moderation/`;
+export const makeGuidedModerationAddTagURL = listID =>
+    `/api/facility-lists/${listID}/guided-moderation/add-tag/`;
+export const makeGuidedModerationRemoveTagURL = listID =>
+    `/api/facility-lists/${listID}/guided-moderation/remove-tag/`;
+
 export const makeApproveFacilityListURL = listID =>
     `/api/facility-lists/${listID}/approve/`;
 

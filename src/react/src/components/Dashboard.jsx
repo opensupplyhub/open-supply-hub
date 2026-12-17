@@ -17,6 +17,7 @@ import DashboardApiBlock from './DashboardApiBlock';
 import DashboardLinkToOsId from './DashboardLinkToOsId';
 import DashboardGeocoder from './DashboardGeocoder';
 import DashboardModerationQueue from './Dashboard/DashboardModerationQueue';
+import DashboardGuidedModeration from './Dashboard/DashboardGuidedModeration';
 import DashboardContributionRecord from './Dashboard/DashboardContributionRecord';
 import ClaimsV2Dashboard from './ClaimsV2/ClaimsV2Dashboard';
 import FeatureFlag from './FeatureFlag';
@@ -45,6 +46,7 @@ import {
     dashboardLinkOsIdRoute,
     dashboardModerationQueueRoute,
     dashboardContributionRecordRoute,
+    dashboardGuidedModerationRoute,
 } from '../util/constants';
 
 import AppGrid from './AppGrid';
@@ -303,6 +305,17 @@ function Dashboard({
                                         },
                                     )}
                                 />
+                                <Route
+                                    exact
+                                    path={dashboardGuidedModerationRoute}
+                                    render={makeClickableDashboardLinkFn(
+                                        'Guided Moderation',
+                                        {
+                                            route: dashboardListsRoute,
+                                            screenTitle: 'Contributor Lists',
+                                        },
+                                    )}
+                                />
                             </Switch>
                         }
                     >
@@ -341,6 +354,11 @@ function Dashboard({
                                 exact
                                 path={dashboardContributionRecordRoute}
                                 component={DashboardContributionRecord}
+                            />
+                            <Route
+                                exact
+                                path={dashboardGuidedModerationRoute}
+                                component={DashboardGuidedModeration}
                             />
                             <Route
                                 exact

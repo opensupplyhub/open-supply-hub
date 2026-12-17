@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { arrayOf, bool, func, number, shape, string } from 'prop-types';
 import ReactSelect from 'react-select';
 import { connect } from 'react-redux';
+import { Link } from 'react-router-dom';
 
 import sum from 'lodash/sum';
 import moment from 'moment';
@@ -41,6 +42,7 @@ import {
 import {
     makeDashboardContributorListLink,
     makeFacilityListItemsDetailLink,
+    makeGuidedModerationLink,
     createPaginationOptionsFromQueryString,
     getDashboardListParamsFromQueryString,
 } from '../util/util';
@@ -292,6 +294,7 @@ function DashboardLists({
                         <TableCell padding="dense">Error</TableCell>
                         <TableCell padding="dense">Potential Match</TableCell>
                         <TableCell padding="dense">Active</TableCell>
+                        <TableCell padding="dense">Moderate</TableCell>
                     </TableRow>
                 </TableHead>
                 <TableBody>
@@ -353,6 +356,19 @@ function DashboardLists({
                             />
                             <TableCell padding="dense">
                                 {list.is_active ? 'Active' : 'Inactive'}
+                            </TableCell>
+                            <TableCell padding="dense">
+                                {/*
+                                 * The row itself navigates to the list
+                                 * detail page, so this link stops the
+                                 * click reaching it.
+                                 */}
+                                <Link
+                                    to={makeGuidedModerationLink(list.id)}
+                                    onClick={event => event.stopPropagation()}
+                                >
+                                    Guided
+                                </Link>
                             </TableCell>
                         </TableRow>
                     ))}
