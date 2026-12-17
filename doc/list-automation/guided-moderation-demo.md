@@ -27,10 +27,10 @@ docker compose up -d
 
 ## 2. Apply the migrations
 
-Eight migrations ship with this work, `0294` through `0301`. `0294` also
+Nine migrations ship with this work, `0294` through `0302`. `0294` also
 seeds the error tag catalog with the twenty codes the list-cleaning
-pipeline emits today, and `0299` creates the auto-approval switch in the
-off position.
+pipeline emits today, and `0299` and `0302` create the two waffle
+switches, both in the off position.
 
 ```bash
 ./scripts/manage migrate

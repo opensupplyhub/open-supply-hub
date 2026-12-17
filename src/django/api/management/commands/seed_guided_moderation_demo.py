@@ -24,6 +24,7 @@ from api.list_automation import (
     row_number_for,
 )
 from api.list_automation.auto_approval import SWITCH, auto_approve
+from api.list_automation.feature import SWITCH as FEATURE_SWITCH
 from api.list_automation.pending import pending_queryset
 from api.list_automation.review_requests import raise_request
 from api.models import (
@@ -177,6 +178,16 @@ class Command(BaseCommand):
         moderator = self._moderator(moderator_email, password)
         contributor = self._contributor(contributor_email, password)
 
+        # Seeding a list behind an inactive switch produces a database full
+        # of demo data and a site that looks untouched: every endpoint
+        # answers 404 and none of the UI appears. Nothing in the output
+        # would say why, so turn the feature on here rather than leave it
+        # as a step to miss.
+        self._turn_on(FEATURE_SWITCH, (
+            'Guided moderation is reachable on this database now; with it '
+            'off, every page this demo prints answers 404.'
+        ))
+
         facility_list, source, report = self._seed_list(
             contributor, options['name']
         )
@@ -196,6 +207,25 @@ class Command(BaseCommand):
             facility_list, held_list, challenged, moderator, contributor,
             password,
         )
+
+    def _turn_on(self, name, consequence):
+        '''
+        Activate a waffle switch this demo needs, and say what it changes.
+
+        Both switches ship inactive. Turning one on changes behaviour for
+        every list on this database, not only the demo's, which is worth
+        saying out loud on a database someone may also be using for
+        something else.
+        '''
+        switch, _ = Switch.objects.get_or_create(name=name)
+        if switch.active:
+            return
+        switch.active = True
+        switch.save()
+        self.stdout.write(self.style.WARNING(
+            f'Turned the {name} switch ON. {consequence} Turn it off in the '
+            f'Django admin, under Waffle switches.'
+        ))
 
     def _v2_name(self, name):
         '''
@@ -266,15 +296,10 @@ class Command(BaseCommand):
         `auto_approve` rather than by setting statuses, so what the demo
         shows is what the switch actually does.
         '''
-        switch, _ = Switch.objects.get_or_create(name=SWITCH)
-        if not switch.active:
-            switch.active = True
-            switch.save()
-            self.stdout.write(self.style.WARNING(
-                f'Turned the {SWITCH} switch ON. Every list decided on this '
-                f'database from now on goes through automatic approval. '
-                f'Turn it off in the Django admin, under Waffle switches.'
-            ))
+        self._turn_on(SWITCH, (
+            'Every list decided on this database from now on goes through '
+            'automatic approval.'
+        ))
 
         facility_list, source, report = self._seed_list(
             contributor, name, judged_every_row=True

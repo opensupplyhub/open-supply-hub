@@ -4,9 +4,11 @@ from allauth.account.models import EmailAddress
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import TestCase
+from waffle.models import Switch
 from waffle.testutils import override_switch
 
 from api.list_automation.auto_approval import SWITCH
+from api.list_automation.feature import SWITCH as FEATURE_SWITCH
 from api.models import (
     FacilityList,
     FacilityListItem,
@@ -39,6 +41,27 @@ class SeedGuidedModerationDemoTest(TestCase):
         self.assertEqual(items.count(), 10)
         self.assertGreater(FacilityListItemErrorTag.objects.count(), 0)
         self.assertIn(str(facility_list.pk), output)
+
+    def test_it_turns_the_feature_on_and_says_so(self):
+        # Without this the command seeds a database that looks untouched:
+        # every page it prints answers 404 and nothing in the output says
+        # why. The plain demo needs it, not only --with-v2.
+        self.assertFalse(Switch.objects.filter(
+            name=FEATURE_SWITCH, active=True
+        ).exists())
+
+        output = self.seed()
+
+        self.assertTrue(Switch.objects.get(name=FEATURE_SWITCH).active)
+        self.assertIn(FEATURE_SWITCH, output)
+
+    @override_switch(FEATURE_SWITCH, active=True)
+    def test_it_can_be_run_when_the_feature_is_already_on(self):
+        output = self.seed()
+
+        self.assertTrue(Switch.objects.get(name=FEATURE_SWITCH).active)
+        # Nothing was changed, so nothing is announced.
+        self.assertNotIn(f'Turned the {FEATURE_SWITCH}', output)
 
     def test_every_tag_is_attributed_to_the_automated_checks(self):
         self.seed()
@@ -304,8 +327,9 @@ class SeedDemoWithV2Test(TestCase):
             ).count(),
             1,
         )
-        # Nothing was changed, so it does not claim to have changed it.
-        self.assertNotIn('Turned the', output)
+        # This switch was already on, so it does not claim to have
+        # changed it. The feature switch is a separate announcement.
+        self.assertNotIn(f'Turned the {SWITCH}', output)
 
     @override_switch(SWITCH, active=True)
     def test_the_v1_list_is_still_left_for_a_moderator(self):
