@@ -1,5 +1,6 @@
 import React from 'react';
-import { arrayOf, bool, func, number, shape, string } from 'prop-types';
+import { withStyles } from '@material-ui/core/styles';
+import { arrayOf, bool, func, number, object, shape, string } from 'prop-types';
 import Button from '@material-ui/core/Button';
 import CircularProgress from '@material-ui/core/CircularProgress';
 import Dialog from '@material-ui/core/Dialog';
@@ -8,6 +9,7 @@ import DialogContent from '@material-ui/core/DialogContent';
 import DialogTitle from '@material-ui/core/DialogTitle';
 import TextField from '@material-ui/core/TextField';
 import Typography from '@material-ui/core/Typography';
+import { makeKeepRowWaitingDialogStyles } from '../../util/styles';
 
 /*
  * Answering a contributor by leaving their row where it is.
@@ -17,18 +19,6 @@ import Typography from '@material-ui/core/Typography';
  * they cannot publish and nothing to do about it, which is the position this
  * whole feature exists to get them out of.
  */
-const styles = Object.freeze({
-    said: Object.freeze({
-        whiteSpace: 'pre-wrap',
-        margin: '12px 0',
-        padding: '12px',
-        background: '#f5f5f5',
-        borderLeft: '3px solid #ccc',
-    }),
-    field: Object.freeze({ marginTop: '12px' }),
-    error: Object.freeze({ color: '#b00020', marginTop: '8px' }),
-    note: Object.freeze({ marginTop: '12px', fontStyle: 'italic' }),
-});
 
 const NOT_AN_ANSWER =
     'This does not change the row. It stays held and off Open Supply Hub, ' +
@@ -36,6 +26,7 @@ const NOT_AN_ANSWER =
     'instead, close this and delete the error tag holding it.';
 
 const KeepRowWaitingDialog = ({
+    classes,
     request,
     response,
     saving,
@@ -59,7 +50,7 @@ const KeepRowWaitingDialog = ({
                 <Typography variant="body1">
                     {`${request.name || '(no name)'} - ${request.address}`}
                 </Typography>
-                <Typography variant="body1" style={styles.said}>
+                <Typography variant="body1" className={classes.said}>
                     {request.message}
                 </Typography>
                 <TextField
@@ -69,14 +60,14 @@ const KeepRowWaitingDialog = ({
                     multiline
                     rows={5}
                     fullWidth
-                    style={styles.field}
+                    className={classes.field}
                     inputProps={{ 'aria-label': 'Why the row stays as it is' }}
                 />
-                <Typography variant="body1" style={styles.note}>
+                <Typography variant="body1" className={classes.note}>
                     {NOT_AN_ANSWER}
                 </Typography>
                 {error && (
-                    <Typography style={styles.error}>
+                    <Typography className={classes.error}>
                         {Array.isArray(error) ? error.join(' ') : String(error)}
                     </Typography>
                 )}
@@ -89,7 +80,12 @@ const KeepRowWaitingDialog = ({
                     variant="contained"
                     color="primary"
                     disabled={!canSend}
-                    onClick={() => onConfirm(request.item_id, response)}
+                    onClick={() =>
+                        // The request's own id as well as the row's: the
+                        // server refuses an answer against anything other
+                        // than the request this dialog was opened on.
+                        onConfirm(request.item_id, request.id, response)
+                    }
                 >
                     Keep waiting
                 </Button>
@@ -105,7 +101,9 @@ KeepRowWaitingDialog.defaultProps = {
 };
 
 KeepRowWaitingDialog.propTypes = {
+    classes: object.isRequired,
     request: shape({
+        id: number.isRequired,
         item_id: number.isRequired,
         row_number: number,
         message: string,
@@ -118,4 +116,4 @@ KeepRowWaitingDialog.propTypes = {
     onConfirm: func.isRequired,
 };
 
-export default KeepRowWaitingDialog;
+export default withStyles(makeKeepRowWaitingDialogStyles)(KeepRowWaitingDialog);

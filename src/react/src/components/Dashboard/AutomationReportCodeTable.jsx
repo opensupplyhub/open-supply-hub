@@ -1,11 +1,13 @@
 import React from 'react';
-import { arrayOf, bool, func, number, shape, string } from 'prop-types';
+import { withStyles } from '@material-ui/core/styles';
+import { arrayOf, bool, func, number, object, shape, string } from 'prop-types';
 import Table from '@material-ui/core/Table';
 import TableBody from '@material-ui/core/TableBody';
 import TableCell from '@material-ui/core/TableCell';
 import TableHead from '@material-ui/core/TableHead';
 import TableRow from '@material-ui/core/TableRow';
 import Typography from '@material-ui/core/Typography';
+import { makeAutomationReportCodeTableStyles } from '../../util/styles';
 
 /*
  * Per error code: what the checks did with it, and what people did about
@@ -40,24 +42,6 @@ const NOTHING_TOUCHED =
     'nobody having said otherwise, which on a quiet month is also what ' +
     'nobody looking produces.';
 
-const styles = Object.freeze({
-    note: Object.freeze({
-        fontStyle: 'italic',
-        marginBottom: '12px',
-    }),
-    retired: Object.freeze({ color: '#666' }),
-    numeric: Object.freeze({ textAlign: 'right' }),
-    toggle: Object.freeze({
-        background: 'none',
-        border: 'none',
-        padding: 0,
-        color: '#1a73e8',
-        cursor: 'pointer',
-        font: 'inherit',
-        textDecoration: 'underline',
-    }),
-});
-
 export const touchedByAHuman = row =>
     Boolean(row.moderator_deleted || row.moderator_added || row.challenged);
 
@@ -74,6 +58,7 @@ export const describeCode = row => {
 };
 
 const AutomationReportCodeTable = ({
+    classes,
     codes,
     showEveryCode,
     onToggleEveryCode,
@@ -84,24 +69,24 @@ const AutomationReportCodeTable = ({
 
     return (
         <>
-            <Typography variant="body1" style={styles.note}>
+            <Typography variant="body1" className={classes.note}>
                 {NOT_A_TOTAL}
             </Typography>
-            <Typography variant="body1" style={styles.note}>
+            <Typography variant="body1" className={classes.note}>
                 {STANDING_NOW}
             </Typography>
 
             {touched.length === 0 && !showEveryCode && (
-                <Typography variant="body1" style={styles.note}>
+                <Typography variant="body1" className={classes.note}>
                     {NOTHING_TOUCHED}
                 </Typography>
             )}
 
             {hidden > 0 && (
-                <Typography variant="body1" style={styles.note}>
+                <Typography variant="body1" className={classes.note}>
                     <button
                         type="button"
-                        style={styles.toggle}
+                        className={classes.toggle}
                         onClick={onToggleEveryCode}
                     >
                         {showEveryCode
@@ -116,18 +101,24 @@ const AutomationReportCodeTable = ({
                     <TableRow>
                         <TableCell>Code</TableCell>
                         <TableCell>Kind</TableCell>
-                        <TableCell style={styles.numeric}>
+                        <TableCell className={classes.numeric}>
                             Standing now
                         </TableCell>
-                        <TableCell style={styles.numeric}>
+                        <TableCell className={classes.numeric}>
                             Moderator deleted
                         </TableCell>
-                        <TableCell style={styles.numeric}>
+                        <TableCell className={classes.numeric}>
                             Moderator added
                         </TableCell>
-                        <TableCell style={styles.numeric}>Challenged</TableCell>
-                        <TableCell style={styles.numeric}>Upheld</TableCell>
-                        <TableCell style={styles.numeric}>Refused</TableCell>
+                        <TableCell className={classes.numeric}>
+                            Challenged
+                        </TableCell>
+                        <TableCell className={classes.numeric}>
+                            Upheld
+                        </TableCell>
+                        <TableCell className={classes.numeric}>
+                            Refused
+                        </TableCell>
                     </TableRow>
                 </TableHead>
                 <TableBody>
@@ -135,27 +126,29 @@ const AutomationReportCodeTable = ({
                         <TableRow key={row.code}>
                             <TableCell>
                                 <div>{row.label}</div>
-                                <div style={styles.retired}>{row.code}</div>
+                                <div className={classes.retired}>
+                                    {row.code}
+                                </div>
                             </TableCell>
-                            <TableCell style={styles.retired}>
+                            <TableCell className={classes.retired}>
                                 {describeCode(row)}
                             </TableCell>
-                            <TableCell style={styles.numeric}>
+                            <TableCell className={classes.numeric}>
                                 {row.applied_now}
                             </TableCell>
-                            <TableCell style={styles.numeric}>
+                            <TableCell className={classes.numeric}>
                                 {row.moderator_deleted}
                             </TableCell>
-                            <TableCell style={styles.numeric}>
+                            <TableCell className={classes.numeric}>
                                 {row.moderator_added}
                             </TableCell>
-                            <TableCell style={styles.numeric}>
+                            <TableCell className={classes.numeric}>
                                 {row.challenged}
                             </TableCell>
-                            <TableCell style={styles.numeric}>
+                            <TableCell className={classes.numeric}>
                                 {row.challenge_upheld}
                             </TableCell>
-                            <TableCell style={styles.numeric}>
+                            <TableCell className={classes.numeric}>
                                 {row.challenge_refused}
                             </TableCell>
                         </TableRow>
@@ -167,6 +160,7 @@ const AutomationReportCodeTable = ({
 };
 
 AutomationReportCodeTable.propTypes = {
+    classes: object.isRequired,
     codes: arrayOf(
         shape({
             code: string.isRequired,
@@ -185,4 +179,6 @@ AutomationReportCodeTable.propTypes = {
     onToggleEveryCode: func.isRequired,
 };
 
-export default AutomationReportCodeTable;
+export default withStyles(makeAutomationReportCodeTableStyles)(
+    AutomationReportCodeTable,
+);

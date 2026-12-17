@@ -1897,3 +1897,227 @@ export const filterSidebarHeaderStyles = theme =>
             fontWeight: 800,
         }),
     });
+
+export const makeHeldRowsStyles = theme =>
+    Object.freeze({
+        intro: Object.freeze({ marginBottom: '24px' }),
+        /*
+         * Full width, or each card sizes to its own longest line and the
+         * rows render as a ragged staircase of different widths.
+         */
+        row: Object.freeze({
+            padding: '16px',
+            marginBottom: '16px',
+            width: '100%',
+            boxSizing: 'border-box',
+        }),
+        rowHeading: Object.freeze({ marginBottom: '8px' }),
+        error: Object.freeze({
+            color: COLOURS.RED,
+            marginBottom: '16px',
+        }),
+        fix: Object.freeze({ marginBottom: '8px' }),
+        field: Object.freeze({
+            fontWeight: theme.typography.fontWeightSemiBold,
+        }),
+        note: Object.freeze({ fontStyle: 'italic', marginTop: '8px' }),
+        answer: Object.freeze({
+            marginTop: '12px',
+            padding: '12px',
+            background: COLOURS.HOVER_GREY,
+            borderLeft: `3px solid ${COLOURS.LIGHT_BORDER}`,
+            whiteSpace: 'pre-wrap',
+        }),
+        actions: Object.freeze({ marginTop: '12px' }),
+    });
+
+export const makeAskAboutRowDialogStyles = Object.freeze({
+    held: Object.freeze({ margin: '12px 0' }),
+    field: Object.freeze({ marginTop: '12px' }),
+    note: Object.freeze({ marginTop: '12px', fontStyle: 'italic' }),
+    error: Object.freeze({ color: COLOURS.RED, marginTop: '8px' }),
+});
+
+export const makeDashboardAutomationReportStyles = theme =>
+    Object.freeze({
+        section: Object.freeze({
+            padding: '16px',
+            marginBottom: '24px',
+            width: '100%',
+            boxSizing: 'border-box',
+        }),
+        title: Object.freeze({ marginBottom: '16px' }),
+        heading: Object.freeze({ marginBottom: '8px' }),
+        intro: Object.freeze({ marginBottom: '16px' }),
+        note: Object.freeze({ fontStyle: 'italic', marginTop: '12px' }),
+        stale: Object.freeze({
+            color: COLOURS.AMBER_800,
+            marginBottom: '16px',
+        }),
+        error: Object.freeze({
+            color: COLOURS.RED,
+            marginBottom: '16px',
+        }),
+        stats: Object.freeze({
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: '24px',
+        }),
+        stat: Object.freeze({ minWidth: '140px' }),
+        statValue: Object.freeze({
+            fontSize: '28px',
+            fontWeight: theme.typography.fontWeightSemiBold,
+        }),
+        statLabel: Object.freeze({ color: COLOURS.DARK_GREY }),
+        windows: Object.freeze({
+            display: 'flex',
+            gap: '12px',
+            marginBottom: '16px',
+        }),
+        window: Object.freeze({
+            background: 'none',
+            // The same border MUI gives an outlined button, so the
+            // unchosen windows read as a set with the rest of the page.
+            border: '1px solid rgba(0, 0, 0, 0.23)',
+            borderRadius: '4px',
+            padding: '6px 12px',
+            cursor: 'pointer',
+            font: 'inherit',
+        }),
+        windowChosen: Object.freeze({
+            background: COLOURS.NEAR_BLACK,
+            border: `1px solid ${COLOURS.NEAR_BLACK}`,
+            borderRadius: '4px',
+            color: COLOURS.WHITE,
+            padding: '6px 12px',
+            cursor: 'pointer',
+            font: 'inherit',
+        }),
+        caveat: Object.freeze({ marginBottom: '8px' }),
+    });
+
+export const makeAutomationReportCodeTableStyles = Object.freeze({
+    note: Object.freeze({
+        fontStyle: 'italic',
+        marginBottom: '12px',
+    }),
+    retired: Object.freeze({ color: COLOURS.MEDIUM_GREY }),
+    numeric: Object.freeze({ textAlign: 'right' }),
+    toggle: Object.freeze({
+        background: 'none',
+        border: 'none',
+        padding: 0,
+        color: COLOURS.MATERIAL_BLUE,
+        cursor: 'pointer',
+        font: 'inherit',
+        textDecoration: 'underline',
+    }),
+});
+
+export const makeRowReviewQueueStyles = Object.freeze({
+    section: Object.freeze({ marginBottom: '32px' }),
+    heading: Object.freeze({ marginBottom: '8px' }),
+    empty: Object.freeze({ padding: '16px', fontStyle: 'italic' }),
+    message: Object.freeze({
+        whiteSpace: 'pre-wrap',
+        maxWidth: '420px',
+        display: 'block',
+    }),
+    error: Object.freeze({ color: COLOURS.RED, marginBottom: '8px' }),
+    waited: Object.freeze({ whiteSpace: 'nowrap' }),
+});
+
+export const makeKeepRowWaitingDialogStyles = Object.freeze({
+    said: Object.freeze({
+        whiteSpace: 'pre-wrap',
+        margin: '12px 0',
+        padding: '12px',
+        background: COLOURS.HOVER_GREY,
+        borderLeft: `3px solid ${COLOURS.LIGHT_BORDER}`,
+    }),
+    field: Object.freeze({ marginTop: '12px' }),
+    error: Object.freeze({ color: COLOURS.RED, marginTop: '8px' }),
+    note: Object.freeze({ marginTop: '12px', fontStyle: 'italic' }),
+});
+
+export const makeDashboardGuidedModerationStyles = Object.freeze({
+    /*
+     * The controls stay with the moderator down the page. In the split view
+     * there are two scrolling boxes stacked, so the page itself still
+     * scrolls and the tag picker would otherwise leave the viewport while
+     * they work through the second section.
+     */
+    controls: Object.freeze({
+        padding: '16px',
+        marginBottom: '24px',
+        display: 'flex',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: '12px',
+        position: 'sticky',
+        top: 0,
+        zIndex: 3,
+    }),
+    select: Object.freeze({ minWidth: '260px' }),
+    decision: Object.freeze({
+        padding: '16px',
+        marginBottom: '24px',
+        display: 'flex',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: '12px',
+    }),
+    error: Object.freeze({ color: COLOURS.RED, marginBottom: '16px' }),
+    summary: Object.freeze({ marginBottom: '16px' }),
+    spacer: Object.freeze({ flexGrow: 1 }),
+});
+
+export const makeGuidedModerationSectionStyles = Object.freeze({
+    section: Object.freeze({ marginBottom: '32px' }),
+    heading: Object.freeze({ marginBottom: '8px' }),
+    empty: Object.freeze({ padding: '16px', fontStyle: 'italic' }),
+    criticalChip: Object.freeze({ marginRight: '4px' }),
+    suggestionChip: Object.freeze({ marginRight: '4px', opacity: 0.65 }),
+    incomplete: Object.freeze({ fontStyle: 'italic' }),
+    /*
+     * The whole list goes on one page, so the box scrolls rather than the
+     * page: a moderator keeps the controls and the headers in view while
+     * working down a list of any length.
+     */
+    scrollBox: Object.freeze({
+        maxHeight: '60vh',
+        overflow: 'auto',
+    }),
+    /*
+     * MUI v3's Table collapses its borders, and a browser does not honour
+     * `position: sticky` on a cell inside a collapsed-border table.
+     * Separating them (with no spacing, so nothing moves) is what makes the
+     * header pin - the same thing MUI v4's `stickyHeader` does.
+     */
+    table: Object.freeze({
+        borderCollapse: 'separate',
+        borderSpacing: 0,
+    }),
+    /*
+     * Sticky goes on each header cell, not on the row: a row's background
+     * does not paint over the cells scrolling beneath it, so a sticky row
+     * shows the body through itself.
+     */
+    stickyCell: Object.freeze({
+        position: 'sticky',
+        top: 0,
+        zIndex: 2,
+        backgroundColor: COLOURS.WHITE,
+    }),
+});
+
+export const makeGuidedModerationEmailDialogStyles = Object.freeze({
+    field: Object.freeze({ marginBottom: '16px' }),
+    note: Object.freeze({ marginBottom: '16px' }),
+    warning: Object.freeze({
+        color: COLOURS.AMBER_800,
+        marginBottom: '16px',
+    }),
+    error: Object.freeze({ color: COLOURS.RED, marginBottom: '16px' }),
+    spacer: Object.freeze({ flexGrow: 1 }),
+});

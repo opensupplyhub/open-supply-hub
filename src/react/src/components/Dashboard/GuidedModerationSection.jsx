@@ -1,10 +1,12 @@
 import React from 'react';
+import { withStyles } from '@material-ui/core/styles';
 import {
     arrayOf,
     bool,
     func,
     instanceOf,
     number,
+    object,
     shape,
     string,
 } from 'prop-types';
@@ -18,6 +20,7 @@ import TableHead from '@material-ui/core/TableHead';
 import TableRow from '@material-ui/core/TableRow';
 import TableSortLabel from '@material-ui/core/TableSortLabel';
 import Typography from '@material-ui/core/Typography';
+import { makeGuidedModerationSectionStyles } from '../../util/styles';
 
 import {
     ASC,
@@ -29,45 +32,6 @@ import {
     fileRowNumber,
     sortRows,
 } from './guidedModerationSorting';
-
-const styles = Object.freeze({
-    section: Object.freeze({ marginBottom: '32px' }),
-    heading: Object.freeze({ marginBottom: '8px' }),
-    empty: Object.freeze({ padding: '16px', fontStyle: 'italic' }),
-    criticalChip: Object.freeze({ marginRight: '4px' }),
-    suggestionChip: Object.freeze({ marginRight: '4px', opacity: 0.65 }),
-    incomplete: Object.freeze({ fontStyle: 'italic' }),
-    /*
-     * The whole list goes on one page, so the box scrolls rather than the
-     * page: a moderator keeps the controls and the headers in view while
-     * working down a list of any length.
-     */
-    scrollBox: Object.freeze({
-        maxHeight: '60vh',
-        overflow: 'auto',
-    }),
-    /*
-     * MUI v3's Table collapses its borders, and a browser does not honour
-     * `position: sticky` on a cell inside a collapsed-border table. Separating
-     * them (with no spacing, so nothing moves) is what makes the header pin -
-     * the same thing MUI v4's `stickyHeader` does.
-     */
-    table: Object.freeze({
-        borderCollapse: 'separate',
-        borderSpacing: 0,
-    }),
-    /*
-     * Sticky goes on each header cell, not on the row: a row's background does
-     * not paint over the cells scrolling beneath it, so a sticky row shows the
-     * body through itself.
-     */
-    stickyCell: Object.freeze({
-        position: 'sticky',
-        top: 0,
-        zIndex: 2,
-        backgroundColor: '#fff',
-    }),
-});
 
 const SectionLabel = ({ section }) => (
     <Typography variant="caption">
@@ -83,6 +47,7 @@ SectionLabel.propTypes = { section: string.isRequired };
  * renders what it is handed, and sorting only changes the order.
  */
 const GuidedModerationSection = ({
+    classes,
     title,
     description,
     rows,
@@ -113,7 +78,7 @@ const GuidedModerationSection = ({
     const sortableHeader = (key, label) => (
         <TableCell
             key={key}
-            style={styles.stickyCell}
+            className={classes.stickyCell}
             // Tells a screen reader which column is sorted, and which way.
             sortDirection={sortBy === key ? order : false}
         >
@@ -128,24 +93,24 @@ const GuidedModerationSection = ({
     );
 
     return (
-        <div style={styles.section}>
-            <Typography variant="title" style={styles.heading}>
+        <div className={classes.section}>
+            <Typography variant="title" className={classes.heading}>
                 {`${title} (${rows.length})`}
             </Typography>
-            <Typography variant="body1" style={styles.heading}>
+            <Typography variant="body1" className={classes.heading}>
                 {description}
             </Typography>
             <Paper>
                 {rows.length === 0 ? (
-                    <Typography style={styles.empty}>No rows.</Typography>
+                    <Typography className={classes.empty}>No rows.</Typography>
                 ) : (
-                    <div style={styles.scrollBox}>
-                        <Table style={styles.table}>
+                    <div className={classes.scrollBox}>
+                        <Table className={classes.table}>
                             <TableHead>
                                 <TableRow>
                                     <TableCell
                                         padding="checkbox"
-                                        style={styles.stickyCell}
+                                        className={classes.stickyCell}
                                     />
                                     {showSection &&
                                         sortableHeader(SORT_SECTION, 'Section')}
@@ -213,17 +178,19 @@ const GuidedModerationSection = ({
                                                             ? 'secondary'
                                                             : 'default'
                                                     }
-                                                    style={
+                                                    className={
                                                         tag.is_critical
-                                                            ? styles.criticalChip
-                                                            : styles.suggestionChip
+                                                            ? classes.criticalChip
+                                                            : classes.suggestionChip
                                                     }
                                                 />
                                             ))}
                                             {row.automated_check_incomplete && (
                                                 <Typography
                                                     variant="caption"
-                                                    style={styles.incomplete}
+                                                    className={
+                                                        classes.incomplete
+                                                    }
                                                 >
                                                     Automated checks did not
                                                     finish for this row.
@@ -250,6 +217,7 @@ GuidedModerationSection.defaultProps = {
 };
 
 GuidedModerationSection.propTypes = {
+    classes: object.isRequired,
     title: string.isRequired,
     description: string.isRequired,
     rows: arrayOf(
@@ -284,4 +252,6 @@ GuidedModerationSection.propTypes = {
     numericColumns: instanceOf(Set),
 };
 
-export default GuidedModerationSection;
+export default withStyles(makeGuidedModerationSectionStyles)(
+    GuidedModerationSection,
+);

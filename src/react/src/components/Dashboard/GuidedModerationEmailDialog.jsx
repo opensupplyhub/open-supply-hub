@@ -1,5 +1,6 @@
 import React from 'react';
-import { arrayOf, bool, func, number, shape, string } from 'prop-types';
+import { withStyles } from '@material-ui/core/styles';
+import { arrayOf, bool, func, number, object, shape, string } from 'prop-types';
 import Button from '@material-ui/core/Button';
 import CircularProgress from '@material-ui/core/CircularProgress';
 import Dialog from '@material-ui/core/Dialog';
@@ -8,16 +9,9 @@ import DialogContent from '@material-ui/core/DialogContent';
 import DialogTitle from '@material-ui/core/DialogTitle';
 import TextField from '@material-ui/core/TextField';
 import Typography from '@material-ui/core/Typography';
+import { makeGuidedModerationEmailDialogStyles } from '../../util/styles';
 
 const APPROVE = 'approve';
-
-const styles = Object.freeze({
-    field: Object.freeze({ marginBottom: '16px' }),
-    note: Object.freeze({ marginBottom: '16px' }),
-    warning: Object.freeze({ color: '#8a6d00', marginBottom: '16px' }),
-    error: Object.freeze({ color: '#b00020', marginBottom: '16px' }),
-    spacer: Object.freeze({ flexGrow: 1 }),
-});
 
 const approveNote = rowsNotApproved =>
     rowsNotApproved === 0
@@ -38,6 +32,7 @@ const REJECT_NOTE =
  * confirm button here, not by the button that opened it.
  */
 const GuidedModerationEmailDialog = ({
+    classes,
     email,
     deciding,
     decideError,
@@ -82,14 +77,14 @@ const GuidedModerationEmailDialog = ({
                     <CircularProgress />
                 ) : (
                     <div>
-                        <Typography style={styles.note}>
+                        <Typography className={classes.note}>
                             {approving
                                 ? approveNote(email.rowsNotApproved)
                                 : REJECT_NOTE}
                         </Typography>
 
                         {email.error && (
-                            <Typography style={styles.error}>
+                            <Typography className={classes.error}>
                                 {Array.isArray(email.error)
                                     ? email.error.join(' ')
                                     : String(email.error)}
@@ -103,7 +98,7 @@ const GuidedModerationEmailDialog = ({
                              * only way a moderator finds out before sending
                              * that an error they can see is not described.
                              */
-                            <Typography style={styles.warning}>
+                            <Typography className={classes.warning}>
                                 {'These errors are on the list but have no ' +
                                     'contributor wording, so they are not ' +
                                     `described below: ${email.codesWithoutWording.join(
@@ -119,7 +114,7 @@ const GuidedModerationEmailDialog = ({
                                 onEdit('subject', event.target.value)
                             }
                             fullWidth
-                            style={styles.field}
+                            className={classes.field}
                             inputProps={{ 'aria-label': 'Email subject' }}
                         />
                         <TextField
@@ -131,12 +126,12 @@ const GuidedModerationEmailDialog = ({
                             fullWidth
                             multiline
                             rows={18}
-                            style={styles.field}
+                            className={classes.field}
                             inputProps={{ 'aria-label': 'Email message' }}
                         />
 
                         {decideError && (
-                            <Typography style={styles.error}>
+                            <Typography className={classes.error}>
                                 {Array.isArray(decideError)
                                     ? decideError.join(' ')
                                     : String(decideError)}
@@ -151,7 +146,7 @@ const GuidedModerationEmailDialog = ({
                         Edited from the generated email.
                     </Typography>
                 )}
-                <div style={styles.spacer} />
+                <div className={classes.spacer} />
                 {deciding && <CircularProgress size={24} />}
                 <Button onClick={onClose} disabled={deciding}>
                     Cancel
@@ -161,7 +156,12 @@ const GuidedModerationEmailDialog = ({
                     color="primary"
                     disabled={!ready}
                     onClick={() =>
-                        onConfirm(email.decision, email.subject, email.body)
+                        onConfirm(
+                            email.decision,
+                            email.subject,
+                            email.body,
+                            email.revision,
+                        )
                     }
                 >
                     {approving ? 'Approve and send' : 'Reject and send'}
@@ -176,6 +176,7 @@ GuidedModerationEmailDialog.defaultProps = {
 };
 
 GuidedModerationEmailDialog.propTypes = {
+    classes: object.isRequired,
     email: shape({
         open: bool.isRequired,
         decision: string,
@@ -194,4 +195,6 @@ GuidedModerationEmailDialog.propTypes = {
     onConfirm: func.isRequired,
 };
 
-export default GuidedModerationEmailDialog;
+export default withStyles(makeGuidedModerationEmailDialogStyles)(
+    GuidedModerationEmailDialog,
+);

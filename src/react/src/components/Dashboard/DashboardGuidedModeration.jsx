@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
+import { withStyles } from '@material-ui/core/styles';
 import { connect } from 'react-redux';
-import { arrayOf, bool, func, number, shape, string } from 'prop-types';
+import { arrayOf, bool, func, number, object, shape, string } from 'prop-types';
 import Button from '@material-ui/core/Button';
 import CircularProgress from '@material-ui/core/CircularProgress';
 import FormControlLabel from '@material-ui/core/FormControlLabel';
@@ -14,6 +15,7 @@ import GuidedModerationSection from './GuidedModerationSection';
 import GuidedModerationEmailDialog from './GuidedModerationEmailDialog';
 import RowReviewQueue from './RowReviewQueue';
 import KeepRowWaitingDialog from './KeepRowWaitingDialog';
+import { makeDashboardGuidedModerationStyles } from '../../util/styles';
 import {
     ASC,
     SORT_ROW,
@@ -24,7 +26,7 @@ import {
 } from './guidedModerationSorting';
 import {
     addGuidedModerationTag,
-    clearGuidedModeration,
+    abandonGuidedModeration,
     closeGuidedModerationEmail,
     decideGuidedModeration,
     editGuidedModerationEmail,
@@ -93,9 +95,22 @@ const RELEASING_TO_REMOVE_DESCRIPTION =
  * would send a moderator looking for a tag to clear that is not there.
  */
 const RELEASING_TO_APPROVE_DESCRIPTION =
-    'No critical error holds these rows back, and most are already on Open ' +
-    'Supply Hub. Any still marked waiting are held because their automated ' +
-    'checks did not finish, which clearing a tag here will not resolve.';
+    'No critical error holds these rows back. They are waiting because ' +
+    'their automated checks did not finish, which clearing a tag here will ' +
+    'not resolve.';
+
+/*
+ * A releasing list sends only the rows it is still holding. The rest went
+ * to Open Supply Hub when it was approved and nothing here can act on
+ * them, so the page said as much by greying their checkboxes - and a long
+ * list could not be opened at all, which is what left a held row on a
+ * 2,001-row list with nothing able to release it. The summary still
+ * counts the whole list, so this says which part is on screen.
+ */
+const RELEASING_SUMMARY =
+    'The rest of the list is already on Open Supply Hub. Only the rows ' +
+    'still being held are shown here, because they are the only ones this ' +
+    'page can still change.';
 
 const decidedMessage = (decision, list) => {
     /*
@@ -122,39 +137,17 @@ const COMBINED_DESCRIPTION =
     'Every submitted row, in one list. The Section column says which side a ' +
     'row is on, and sorting by it brings the rows to remove to the top.';
 
-const styles = Object.freeze({
-    /*
-     * The controls stay with the moderator down the page. In the split view
-     * there are two scrolling boxes stacked, so the page itself still scrolls
-     * and the tag picker would otherwise leave the viewport while they work
-     * through the second section.
-     */
-    controls: Object.freeze({
-        padding: '16px',
-        marginBottom: '24px',
-        display: 'flex',
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        gap: '12px',
-        position: 'sticky',
-        top: 0,
-        zIndex: 3,
-    }),
-    select: Object.freeze({ minWidth: '260px' }),
-    decision: Object.freeze({
-        padding: '16px',
-        marginBottom: '24px',
-        display: 'flex',
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        gap: '12px',
-    }),
-    error: Object.freeze({ color: '#b00020', marginBottom: '16px' }),
-    summary: Object.freeze({ marginBottom: '16px' }),
-    spacer: Object.freeze({ flexGrow: 1 }),
-});
+/*
+ * Same table, but a releasing list only holds the rows still waiting, so
+ * calling them "every submitted row" would be wrong about the list.
+ */
+const RELEASING_COMBINED_DESCRIPTION =
+    'Every row still being held, in one list. The Section column says ' +
+    'whether a critical error is what is holding a row. The rest of the ' +
+    'list is already on Open Supply Hub.';
 
 const DashboardGuidedModeration = ({
+    classes,
     listID,
     fetching,
     error,
@@ -232,7 +225,7 @@ const DashboardGuidedModeration = ({
 
     if (error) {
         return (
-            <Typography style={styles.error}>
+            <Typography className={classes.error}>
                 {Array.isArray(error) ? error.join(' ') : String(error)}
             </Typography>
         );
@@ -299,7 +292,7 @@ const DashboardGuidedModeration = ({
     return (
         <div>
             <Typography variant="headline">{list.name}</Typography>
-            <Typography variant="body1" style={styles.summary}>
+            <Typography variant="body1" className={classes.summary}>
                 {`${counts.total} rows from ${
                     list.contributor || 'an unknown contributor'
                 }. ${counts.to_remove} to remove, ${
@@ -307,13 +300,13 @@ const DashboardGuidedModeration = ({
                 } to approve.`}
                 {stillReleasing &&
                     ` ${counts.waiting || 0} row(s) are still waiting for
-                      their contributor.`}
+                      their contributor. ${RELEASING_SUMMARY}`}
                 {counts.incomplete_checks > 0 &&
                     ` ${counts.incomplete_checks} row(s) were not fully
                       checked.`}
             </Typography>
 
-            <Paper style={styles.controls}>
+            <Paper className={classes.controls}>
                 <Typography>
                     {selected.length === 0
                         ? 'Select rows to tag'
@@ -323,7 +316,7 @@ const DashboardGuidedModeration = ({
                     value={code}
                     onChange={event => setCode(event.target.value)}
                     displayEmpty
-                    style={styles.select}
+                    className={classes.select}
                     inputProps={{ 'aria-label': 'Error tag' }}
                     /*
                      * `inputProps` labels the hidden input the form submits.
@@ -361,7 +354,7 @@ const DashboardGuidedModeration = ({
                 >
                     Remove tag
                 </Button>
-                <div style={styles.spacer} />
+                <div className={classes.spacer} />
                 <FormControlLabel
                     control={
                         <Switch
@@ -378,14 +371,14 @@ const DashboardGuidedModeration = ({
             </Paper>
 
             {applyError && (
-                <Typography style={styles.error}>
+                <Typography className={classes.error}>
                     {Array.isArray(applyError)
                         ? applyError.join(' ')
                         : String(applyError)}
                 </Typography>
             )}
 
-            <Paper style={styles.decision}>
+            <Paper className={classes.decision}>
                 {stillReleasing ? (
                     <Typography>{RELEASING_HELP}</Typography>
                 ) : null}
@@ -395,7 +388,7 @@ const DashboardGuidedModeration = ({
                 {!decided && (
                     <React.Fragment>
                         <Typography>{DECIDE_HELP}</Typography>
-                        <div style={styles.spacer} />
+                        <div className={classes.spacer} />
                         {/*
                          * Not while a tag action is in flight: the draft is
                          * built from the tags as they stand, and asking for
@@ -443,8 +436,8 @@ const DashboardGuidedModeration = ({
                 error={reviewQueue.saveError}
                 onEdit={editAnswer}
                 onClose={closeAnswer}
-                onConfirm={(itemID, response) =>
-                    sendAnswer(listID, itemID, response)
+                onConfirm={(itemID, requestRowID, response) =>
+                    sendAnswer(listID, itemID, requestRowID, response)
                 }
             />
 
@@ -454,15 +447,19 @@ const DashboardGuidedModeration = ({
                 decideError={decideError}
                 onEdit={(field, value) => editEmail({ field, value })}
                 onClose={closeEmail}
-                onConfirm={(whichDecision, subject, body) =>
-                    decide(listID, whichDecision, subject, body)
+                onConfirm={(whichDecision, subject, body, revision) =>
+                    decide(listID, whichDecision, subject, body, revision)
                 }
             />
 
             {combined ? (
                 <GuidedModerationSection
                     title="All rows"
-                    description={COMBINED_DESCRIPTION}
+                    description={
+                        stillReleasing
+                            ? RELEASING_COMBINED_DESCRIPTION
+                            : COMBINED_DESCRIPTION
+                    }
                     rows={allRows}
                     columns={columns}
                     selected={selected}
@@ -533,6 +530,7 @@ DashboardGuidedModeration.defaultProps = {
 };
 
 DashboardGuidedModeration.propTypes = {
+    classes: object.isRequired,
     listID: string.isRequired,
     fetching: bool.isRequired,
     // logErrorAndDispatchFailure dispatches a list of messages, not an object.
@@ -632,7 +630,7 @@ function mapStateToProps(
 function mapDispatchToProps(dispatch) {
     return {
         fetchList: listID => dispatch(fetchGuidedModeration(listID)),
-        clearList: () => dispatch(clearGuidedModeration()),
+        clearList: () => dispatch(abandonGuidedModeration()),
         toggleRow: itemID => dispatch(toggleGuidedModerationRow(itemID)),
         addTag: (listID, itemIDs, code) =>
             dispatch(addGuidedModerationTag(listID, itemIDs, code)),
@@ -642,19 +640,27 @@ function mapDispatchToProps(dispatch) {
             dispatch(fetchGuidedModerationEmail(listID, decision)),
         editEmail: edit => dispatch(editGuidedModerationEmail(edit)),
         closeEmail: () => dispatch(closeGuidedModerationEmail()),
-        decide: (listID, decision, subject, body) =>
-            dispatch(decideGuidedModeration(listID, decision, subject, body)),
+        decide: (listID, decision, subject, body, revision) =>
+            dispatch(
+                decideGuidedModeration(
+                    listID,
+                    decision,
+                    subject,
+                    body,
+                    revision,
+                ),
+            ),
         fetchQueue: listID => dispatch(fetchRowReviewQueue(listID)),
         openAnswer: reviewRequest =>
             dispatch(openKeepRowWaiting(reviewRequest)),
         editAnswer: value => dispatch(editKeepRowWaiting(value)),
         closeAnswer: () => dispatch(closeKeepRowWaiting()),
-        sendAnswer: (listID, itemID, response) =>
-            dispatch(keepRowWaiting(listID, itemID, response)),
+        sendAnswer: (listID, itemID, requestRowID, response) =>
+            dispatch(keepRowWaiting(listID, itemID, requestRowID, response)),
     };
 }
 
 export default connect(
     mapStateToProps,
     mapDispatchToProps,
-)(DashboardGuidedModeration);
+)(withStyles(makeDashboardGuidedModerationStyles)(DashboardGuidedModeration));

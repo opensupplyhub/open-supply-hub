@@ -1,15 +1,17 @@
 import React, { useEffect, useState } from 'react';
+import { withStyles } from '@material-ui/core/styles';
 import { connect } from 'react-redux';
-import { arrayOf, bool, func, number, shape, string } from 'prop-types';
+import { arrayOf, bool, func, number, object, shape, string } from 'prop-types';
 import CircularProgress from '@material-ui/core/CircularProgress';
 import Paper from '@material-ui/core/Paper';
 import Typography from '@material-ui/core/Typography';
 
 import AutomationReportCodeTable from './AutomationReportCodeTable';
+import { makeDashboardAutomationReportStyles } from '../../util/styles';
 import {
     fetchAutomationReport,
     setAutomationReportWindow,
-    clearAutomationReport,
+    abandonAutomationReport,
 } from '../../actions/automationReport';
 
 /*
@@ -60,55 +62,6 @@ const STRANDED =
     'for - so they are not a queue anyone can work through. They are ' +
     'counted apart so they do not inflate the backlog above.';
 
-const styles = Object.freeze({
-    section: Object.freeze({
-        padding: '16px',
-        marginBottom: '24px',
-        width: '100%',
-        boxSizing: 'border-box',
-    }),
-    title: Object.freeze({ marginBottom: '16px' }),
-    heading: Object.freeze({ marginBottom: '8px' }),
-    intro: Object.freeze({ marginBottom: '16px' }),
-    note: Object.freeze({ fontStyle: 'italic', marginTop: '12px' }),
-    stale: Object.freeze({
-        color: '#8a6d00',
-        marginBottom: '16px',
-    }),
-    error: Object.freeze({ color: '#b00020', marginBottom: '16px' }),
-    stats: Object.freeze({
-        display: 'flex',
-        flexWrap: 'wrap',
-        gap: '24px',
-    }),
-    stat: Object.freeze({ minWidth: '140px' }),
-    statValue: Object.freeze({ fontSize: '28px', fontWeight: 600 }),
-    statLabel: Object.freeze({ color: '#555' }),
-    windows: Object.freeze({
-        display: 'flex',
-        gap: '12px',
-        marginBottom: '16px',
-    }),
-    window: Object.freeze({
-        background: 'none',
-        border: '1px solid rgba(0, 0, 0, 0.23)',
-        borderRadius: '4px',
-        padding: '6px 12px',
-        cursor: 'pointer',
-        font: 'inherit',
-    }),
-    windowChosen: Object.freeze({
-        background: '#0d1128',
-        border: '1px solid #0d1128',
-        borderRadius: '4px',
-        color: '#fff',
-        padding: '6px 12px',
-        cursor: 'pointer',
-        font: 'inherit',
-    }),
-    caveat: Object.freeze({ marginBottom: '8px' }),
-});
-
 /*
  * The server sends an ISO timestamp. Shown as the reader's local time,
  * falling back to the raw string rather than to nothing: a stale-data
@@ -147,19 +100,23 @@ export const dayCount = days => {
  */
 export const withoutBackticks = text => String(text).replace(/`/g, '');
 
-export const Stat = ({ value, label }) => (
-    <div style={styles.stat}>
-        <div style={styles.statValue}>{value}</div>
-        <div style={styles.statLabel}>{label}</div>
+const StatBase = ({ classes, value, label }) => (
+    <div className={classes.stat}>
+        <div className={classes.statValue}>{value}</div>
+        <div className={classes.statLabel}>{label}</div>
     </div>
 );
 
-Stat.propTypes = {
+StatBase.propTypes = {
+    classes: object.isRequired,
     value: string.isRequired,
     label: string.isRequired,
 };
 
+export const Stat = withStyles(makeDashboardAutomationReportStyles)(StatBase);
+
 const DashboardAutomationReport = ({
+    classes,
     fetching,
     error,
     windowDays,
@@ -183,7 +140,7 @@ const DashboardAutomationReport = ({
     useEffect(() => clearReport, [clearReport]);
 
     const heading = (
-        <Typography variant="headline" style={styles.title}>
+        <Typography variant="headline" className={classes.title}>
             {TITLE}
         </Typography>
     );
@@ -201,7 +158,7 @@ const DashboardAutomationReport = ({
         return (
             <div>
                 {heading}
-                <Typography style={styles.error}>
+                <Typography className={classes.error}>
                     {Array.isArray(error) ? error.join(' ') : String(error)}
                 </Typography>
             </div>
@@ -230,16 +187,16 @@ const DashboardAutomationReport = ({
         <div>
             {heading}
 
-            <div style={styles.windows}>
+            <div className={classes.windows}>
                 {WINDOWS.map(({ days, label }) => (
                     <button
                         key={days}
                         type="button"
                         aria-pressed={days === windowDays}
-                        style={
+                        className={
                             days === windowDays
-                                ? styles.windowChosen
-                                : styles.window
+                                ? classes.windowChosen
+                                : classes.window
                         }
                         onClick={() => chooseWindow(days)}
                     >
@@ -253,29 +210,39 @@ const DashboardAutomationReport = ({
              * page has to say which it is showing. Numbers that are merely
              * old are more use than none, but only if nobody mistakes them
              * for current ones.
+             *
+             * The window has to be named in the failure case too, not only
+             * while loading. Selecting "Last year" and having that request
+             * fail leaves 30-day figures under a highlighted "Last year"
+             * button, and an error notice that talks only about age says
+             * nothing about the period - which is the more misleading of
+             * the two.
              */}
             {error && (
-                <Typography style={styles.stale}>
+                <Typography className={classes.stale}>
                     {`This could not be refreshed, so these are the figures from the last reading, taken ${readableTime(
                         report.generated_at,
                     )}.`}
+                    {windowIsStale
+                        ? ` They are the last ${shownWindow} days, not the window selected above.`
+                        : ''}
                 </Typography>
             )}
 
             {windowIsStale && !error && (
-                <Typography style={styles.stale}>
+                <Typography className={classes.stale}>
                     {`Still loading. Everything below is the last ${shownWindow} days, not the window selected above.`}
                 </Typography>
             )}
 
-            <Paper style={styles.section}>
-                <Typography variant="title" style={styles.heading}>
+            <Paper className={classes.section}>
+                <Typography variant="title" className={classes.heading}>
                     Decided without a person
                 </Typography>
-                <Typography variant="body1" style={styles.intro}>
+                <Typography variant="body1" className={classes.intro}>
                     {DECIDING_INTRO}
                 </Typography>
-                <div style={styles.stats}>
+                <div className={classes.stats}>
                     <Stat
                         value={String(decisions.approved_automatically)}
                         label="approved automatically"
@@ -305,20 +272,20 @@ const DashboardAutomationReport = ({
                  * the anomaly it is.
                  */}
                 {decisions.approved_by_neither > 0 && (
-                    <Typography variant="body1" style={styles.note}>
+                    <Typography variant="body1" className={classes.note}>
                         {`${decisions.approved_by_neither} list(s) were approved by neither the automation nor a moderator this system recorded - set directly in the admin, or by a fixture. They are counted here but belong to neither column above.`}
                     </Typography>
                 )}
             </Paper>
 
-            <Paper style={styles.section}>
-                <Typography variant="title" style={styles.heading}>
+            <Paper className={classes.section}>
+                <Typography variant="title" className={classes.heading}>
                     Who is waiting
                 </Typography>
-                <Typography variant="body1" style={styles.intro}>
+                <Typography variant="body1" className={classes.intro}>
                     {WAITING_INTRO}
                 </Typography>
-                <div style={styles.stats}>
+                <div className={classes.stats}>
                     <Stat value={String(waiting.rows_held)} label="rows held" />
                     <Stat
                         value={String(waiting.lists_with_rows_held)}
@@ -337,21 +304,21 @@ const DashboardAutomationReport = ({
                         label="longest unanswered"
                     />
                 </div>
-                <Typography variant="body1" style={styles.note}>
+                <Typography variant="body1" className={classes.note}>
                     {NOBODY_IS_TOLD}
                 </Typography>
                 {waiting.rows_held_on_closed_lists > 0 && (
-                    <Typography variant="body1" style={styles.note}>
+                    <Typography variant="body1" className={classes.note}>
                         {`${waiting.rows_held_on_closed_lists} row(s) on ${waiting.lists_closed_holding_rows} closed list(s). ${STRANDED}`}
                     </Typography>
                 )}
             </Paper>
 
-            <Paper style={styles.section}>
-                <Typography variant="title" style={styles.heading}>
+            <Paper className={classes.section}>
+                <Typography variant="title" className={classes.heading}>
                     Where people disagreed
                 </Typography>
-                <Typography variant="body1" style={styles.intro}>
+                <Typography variant="body1" className={classes.intro}>
                     {CODES_INTRO}
                 </Typography>
                 <AutomationReportCodeTable
@@ -361,8 +328,8 @@ const DashboardAutomationReport = ({
                 />
             </Paper>
 
-            <Paper style={styles.section}>
-                <Typography variant="title" style={styles.heading}>
+            <Paper className={classes.section}>
+                <Typography variant="title" className={classes.heading}>
                     What this cannot tell you
                 </Typography>
                 {/*
@@ -374,7 +341,7 @@ const DashboardAutomationReport = ({
                     <Typography
                         key={caveat}
                         variant="body1"
-                        style={styles.caveat}
+                        className={classes.caveat}
                     >
                         {withoutBackticks(caveat)}
                     </Typography>
@@ -390,6 +357,7 @@ DashboardAutomationReport.defaultProps = {
 };
 
 DashboardAutomationReport.propTypes = {
+    classes: object.isRequired,
     fetching: bool.isRequired,
     error: arrayOf(string),
     windowDays: number.isRequired,
@@ -416,11 +384,11 @@ function mapDispatchToProps(dispatch) {
         fetchReport: windowDays => dispatch(fetchAutomationReport(windowDays)),
         chooseWindow: windowDays =>
             dispatch(setAutomationReportWindow(windowDays)),
-        clearReport: () => dispatch(clearAutomationReport()),
+        clearReport: () => dispatch(abandonAutomationReport()),
     };
 }
 
 export default connect(
     mapStateToProps,
     mapDispatchToProps,
-)(DashboardAutomationReport);
+)(withStyles(makeDashboardAutomationReportStyles)(DashboardAutomationReport));

@@ -1,5 +1,6 @@
 import React from 'react';
-import { arrayOf, bool, func, number, shape, string } from 'prop-types';
+import { withStyles } from '@material-ui/core/styles';
+import { arrayOf, bool, func, number, object, shape, string } from 'prop-types';
 import Button from '@material-ui/core/Button';
 import CircularProgress from '@material-ui/core/CircularProgress';
 import Dialog from '@material-ui/core/Dialog';
@@ -8,6 +9,7 @@ import DialogContent from '@material-ui/core/DialogContent';
 import DialogTitle from '@material-ui/core/DialogTitle';
 import TextField from '@material-ui/core/TextField';
 import Typography from '@material-ui/core/Typography';
+import { makeAskAboutRowDialogStyles } from '../util/styles';
 
 /*
  * Asking a person to look at a held row.
@@ -31,14 +33,8 @@ const NOT_AN_APPEAL =
  */
 const MAX_MESSAGE_LENGTH = 2000;
 
-const styles = Object.freeze({
-    held: Object.freeze({ margin: '12px 0' }),
-    field: Object.freeze({ marginTop: '12px' }),
-    note: Object.freeze({ marginTop: '12px', fontStyle: 'italic' }),
-    error: Object.freeze({ color: '#b00020', marginTop: '8px' }),
-});
-
 const AskAboutRowDialog = ({
+    classes,
     row,
     message,
     sending,
@@ -64,7 +60,7 @@ const AskAboutRowDialog = ({
                     <Typography
                         key={`${rowError.code}-${rowError.field || ''}`}
                         variant="body1"
-                        style={styles.held}
+                        className={classes.held}
                     >
                         {rowError.what_to_do}
                     </Typography>
@@ -76,7 +72,14 @@ const AskAboutRowDialog = ({
                     multiline
                     rows={5}
                     fullWidth
-                    style={styles.field}
+                    /*
+                     * Send captures the message as it stands. Left
+                     * editable, anything the contributor added while the
+                     * request was in flight would not be in it, and the
+                     * reducer clears the box on success without saying so.
+                     */
+                    disabled={sending}
+                    className={classes.field}
                     helperText={`${message.length} of ${MAX_MESSAGE_LENGTH} characters`}
                     inputProps={{
                         maxLength: MAX_MESSAGE_LENGTH,
@@ -84,11 +87,11 @@ const AskAboutRowDialog = ({
                             'What should a moderator know about this row?',
                     }}
                 />
-                <Typography variant="body1" style={styles.note}>
+                <Typography variant="body1" className={classes.note}>
                     {NOT_AN_APPEAL}
                 </Typography>
                 {error && (
-                    <Typography style={styles.error}>
+                    <Typography className={classes.error}>
                         {Array.isArray(error) ? error.join(' ') : String(error)}
                     </Typography>
                 )}
@@ -117,6 +120,7 @@ AskAboutRowDialog.defaultProps = {
 };
 
 AskAboutRowDialog.propTypes = {
+    classes: object.isRequired,
     row: shape({
         id: number.isRequired,
         row_number: number,
@@ -130,4 +134,4 @@ AskAboutRowDialog.propTypes = {
     onConfirm: func.isRequired,
 };
 
-export default AskAboutRowDialog;
+export default withStyles(makeAskAboutRowDialogStyles)(AskAboutRowDialog);

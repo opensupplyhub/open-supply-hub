@@ -1,5 +1,6 @@
 import React from 'react';
-import { arrayOf, func, number, shape, string } from 'prop-types';
+import { withStyles } from '@material-ui/core/styles';
+import { arrayOf, func, number, object, shape, string } from 'prop-types';
 import Button from '@material-ui/core/Button';
 import Paper from '@material-ui/core/Paper';
 import Table from '@material-ui/core/Table';
@@ -8,6 +9,7 @@ import TableCell from '@material-ui/core/TableCell';
 import TableHead from '@material-ui/core/TableHead';
 import TableRow from '@material-ui/core/TableRow';
 import Typography from '@material-ui/core/Typography';
+import { makeRowReviewQueueStyles } from '../../util/styles';
 
 /*
  * A contributor whose row is held can ask for a person to look at it. This
@@ -24,19 +26,6 @@ const QUEUE_HELP =
     'being held. To agree with one, delete the error tag on their row in ' +
     'the sections below - that releases the row and answers them. To ' +
     'disagree, leave the row waiting and say why.';
-
-const styles = Object.freeze({
-    section: Object.freeze({ marginBottom: '32px' }),
-    heading: Object.freeze({ marginBottom: '8px' }),
-    empty: Object.freeze({ padding: '16px', fontStyle: 'italic' }),
-    message: Object.freeze({
-        whiteSpace: 'pre-wrap',
-        maxWidth: '420px',
-        display: 'block',
-    }),
-    error: Object.freeze({ color: '#b00020', marginBottom: '8px' }),
-    waited: Object.freeze({ whiteSpace: 'nowrap' }),
-});
 
 /*
  * Whole days, from the contributor's side of it. The server sends the
@@ -64,7 +53,14 @@ export const waitedLabel = days => {
     return days === 1 ? '1 day' : `${days} days`;
 };
 
-const RowReviewQueue = ({ requests, count, answered, error, onAnswer }) => {
+const RowReviewQueue = ({
+    classes,
+    requests,
+    count,
+    answered,
+    error,
+    onAnswer,
+}) => {
     /*
      * Nothing to show on a list nobody has asked about - which is most of
      * them - but once this moderator has answered something the section
@@ -81,15 +77,15 @@ const RowReviewQueue = ({ requests, count, answered, error, onAnswer }) => {
     }
 
     return (
-        <div style={styles.section}>
-            <Typography variant="title" style={styles.heading}>
+        <div className={classes.section}>
+            <Typography variant="title" className={classes.heading}>
                 {`Rows a contributor has asked about (${requests.length})`}
             </Typography>
-            <Typography variant="body1" style={styles.heading}>
+            <Typography variant="body1" className={classes.heading}>
                 {QUEUE_HELP}
             </Typography>
             {error && (
-                <Typography style={styles.error}>
+                <Typography className={classes.error}>
                     {`${
                         Array.isArray(error) ? error.join(' ') : String(error)
                     } Until this loads, treat this list as though someone may `}
@@ -98,7 +94,7 @@ const RowReviewQueue = ({ requests, count, answered, error, onAnswer }) => {
             )}
             <Paper>
                 {requests.length === 0 ? (
-                    <Typography style={styles.empty}>
+                    <Typography className={classes.empty}>
                         {(() => {
                             if (error) {
                                 return 'The review requests could not be read, so this is not a list of them.';
@@ -146,11 +142,11 @@ const RowReviewQueue = ({ requests, count, answered, error, onAnswer }) => {
                                             : request.codes.join(', ')}
                                     </TableCell>
                                     <TableCell>
-                                        <span style={styles.message}>
+                                        <span className={classes.message}>
                                             {request.message}
                                         </span>
                                     </TableCell>
-                                    <TableCell style={styles.waited}>
+                                    <TableCell className={classes.waited}>
                                         {waitedLabel(
                                             daysWaiting(request.created_at),
                                         )}
@@ -179,6 +175,7 @@ RowReviewQueue.defaultProps = {
 };
 
 RowReviewQueue.propTypes = {
+    classes: object.isRequired,
     requests: arrayOf(
         shape({
             id: number.isRequired,
@@ -196,4 +193,4 @@ RowReviewQueue.propTypes = {
     onAnswer: func.isRequired,
 };
 
-export default RowReviewQueue;
+export default withStyles(makeRowReviewQueueStyles)(RowReviewQueue);

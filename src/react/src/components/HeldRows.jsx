@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
+import { withStyles } from '@material-ui/core/styles';
 import { connect } from 'react-redux';
-import { arrayOf, bool, func, number, shape, string } from 'prop-types';
+import { arrayOf, bool, func, number, object, shape, string } from 'prop-types';
 import Button from '@material-ui/core/Button';
 import CircularProgress from '@material-ui/core/CircularProgress';
 import Paper from '@material-ui/core/Paper';
@@ -9,9 +10,10 @@ import Typography from '@material-ui/core/Typography';
 import AppGrid from './AppGrid';
 import RequireAuthNotice from './RequireAuthNotice';
 import AskAboutRowDialog from './AskAboutRowDialog';
+import { makeHeldRowsStyles } from '../util/styles';
 import {
     fetchHeldRows,
-    clearHeldRows,
+    abandonHeldRows,
     openRowReviewRequest,
     editRowReviewRequest,
     closeRowReviewRequest,
@@ -25,12 +27,21 @@ const TITLE = 'Rows waiting on you';
  * distinction that matters to them is that the row has not been deleted and
  * is still theirs to fix - which is the whole difference this feature makes
  * to them, and not something they would infer from a list of errors.
+ *
+ * It does not say that fixing a row releases it by itself, because today
+ * nothing a contributor can do from here runs the checks again: a held row
+ * is released either by a moderator deleting the error or by the next run
+ * of the automated checks over this list, and only an operator starts one.
+ * Promising a fix goes up "on its own" would leave a contributor watching
+ * a row that nothing they can reach is going to move.
  */
 const INTRO =
     'These rows from your list are not on Open Supply Hub yet. They have ' +
-    'not been deleted - fix what is listed against a row and it goes up ' +
-    'on its own, without anyone having to approve the list again. The rest ' +
-    'of your list is already live.';
+    'not been deleted. Correct what is listed against a row in your own ' +
+    'file, and it goes up the next time the automated checks run over this ' +
+    'list - the list does not have to be approved again. If you think a ' +
+    'row is already right, ask a person to look at it. The rest of your ' +
+    'list is already live.';
 
 const NOTHING_WAITING =
     'Nothing from this list is waiting. Every row has either gone up on ' +
@@ -47,33 +58,6 @@ const CHECKS_DID_NOT_FINISH =
 const ASKED_ALREADY =
     'You have asked for a person to look at this row. It stays where it is ' +
     'until they answer - asking does not put it up.';
-
-const styles = Object.freeze({
-    intro: Object.freeze({ marginBottom: '24px' }),
-    /*
-     * Full width, or each card sizes to its own longest line and the rows
-     * render as a ragged staircase of different widths.
-     */
-    row: Object.freeze({
-        padding: '16px',
-        marginBottom: '16px',
-        width: '100%',
-        boxSizing: 'border-box',
-    }),
-    rowHeading: Object.freeze({ marginBottom: '8px' }),
-    error: Object.freeze({ color: '#b00020', marginBottom: '16px' }),
-    fix: Object.freeze({ marginBottom: '8px' }),
-    field: Object.freeze({ fontWeight: 600 }),
-    note: Object.freeze({ fontStyle: 'italic', marginTop: '8px' }),
-    answer: Object.freeze({
-        marginTop: '12px',
-        padding: '12px',
-        background: '#f5f5f5',
-        borderLeft: '3px solid #ccc',
-        whiteSpace: 'pre-wrap',
-    }),
-    actions: Object.freeze({ marginTop: '12px' }),
-});
 
 /*
  * A moderator who answered by leaving the row where it is had to write a
@@ -93,14 +77,14 @@ const answerFor = reviewRequest => {
     return null;
 };
 
-export const HeldRow = ({ row, onAsk }) => {
+const HeldRowBase = ({ classes, row, onAsk }) => {
     const request = row.review_request || null;
     const answer = answerFor(request);
     const waitingOnAPerson = request !== null && !request.outcome;
 
     return (
-        <Paper style={styles.row}>
-            <Typography variant="title" style={styles.rowHeading}>
+        <Paper className={classes.row}>
+            <Typography variant="title" className={classes.rowHeading}>
                 {`Row ${row.row_number}: ${row.name || '(no name)'}`}
             </Typography>
             <Typography variant="body1">{row.address}</Typography>
@@ -109,17 +93,19 @@ export const HeldRow = ({ row, onAsk }) => {
                 <Typography
                     key={`${error.code}-${error.field || ''}`}
                     variant="body1"
-                    style={styles.fix}
+                    className={classes.fix}
                 >
                     {error.field && (
-                        <span style={styles.field}>{`${error.field}: `}</span>
+                        <span
+                            className={classes.field}
+                        >{`${error.field}: `}</span>
                     )}
                     {error.what_to_do}
                 </Typography>
             ))}
 
             {row.checks_did_not_finish && (
-                <Typography variant="body1" style={styles.note}>
+                <Typography variant="body1" className={classes.note}>
                     {CHECKS_DID_NOT_FINISH}
                 </Typography>
             )}
@@ -131,20 +117,20 @@ export const HeldRow = ({ row, onAsk }) => {
              * that asking for a person exists to get out of.
              */}
             {row.needs_a_moderator && !row.checks_did_not_finish && (
-                <Typography variant="body1" style={styles.note}>
+                <Typography variant="body1" className={classes.note}>
                     {NEEDS_A_PERSON}
                 </Typography>
             )}
 
             {answer && (
-                <Typography variant="body1" style={styles.answer}>
+                <Typography variant="body1" className={classes.answer}>
                     {answer}
                 </Typography>
             )}
 
-            <div style={styles.actions}>
+            <div className={classes.actions}>
                 {waitingOnAPerson ? (
-                    <Typography variant="body1" style={styles.note}>
+                    <Typography variant="body1" className={classes.note}>
                         {ASKED_ALREADY}
                     </Typography>
                 ) : (
@@ -159,7 +145,8 @@ export const HeldRow = ({ row, onAsk }) => {
     );
 };
 
-HeldRow.propTypes = {
+HeldRowBase.propTypes = {
+    classes: object.isRequired,
     row: shape({
         id: number.isRequired,
         row_number: number,
@@ -168,7 +155,10 @@ HeldRow.propTypes = {
     onAsk: func.isRequired,
 };
 
+export const HeldRow = withStyles(makeHeldRowsStyles)(HeldRowBase);
+
 const HeldRows = ({
+    classes,
     listID,
     fetching,
     error,
@@ -220,7 +210,7 @@ const HeldRows = ({
     if (error) {
         return (
             <AppGrid title={TITLE}>
-                <Typography style={styles.error}>
+                <Typography className={classes.error}>
                     {Array.isArray(error) ? error.join(' ') : String(error)}
                 </Typography>
             </AppGrid>
@@ -229,7 +219,7 @@ const HeldRows = ({
 
     return (
         <AppGrid title={list ? `${TITLE}: ${list.name}` : TITLE}>
-            <Typography variant="body1" style={styles.intro}>
+            <Typography variant="body1" className={classes.intro}>
                 {rows.length === 0 ? NOTHING_WAITING : INTRO}
             </Typography>
 
@@ -258,6 +248,7 @@ HeldRows.defaultProps = {
 };
 
 HeldRows.propTypes = {
+    classes: object.isRequired,
     listID: string.isRequired,
     fetching: bool.isRequired,
     error: arrayOf(string),
@@ -315,7 +306,7 @@ function mapStateToProps(
 function mapDispatchToProps(dispatch) {
     return {
         fetchRows: listID => dispatch(fetchHeldRows(listID)),
-        clearRows: () => dispatch(clearHeldRows()),
+        clearRows: () => dispatch(abandonHeldRows()),
         openAsk: row => dispatch(openRowReviewRequest(row)),
         editAsk: value => dispatch(editRowReviewRequest(value)),
         closeAsk: () => dispatch(closeRowReviewRequest()),
@@ -324,4 +315,7 @@ function mapDispatchToProps(dispatch) {
     };
 }
 
-export default connect(mapStateToProps, mapDispatchToProps)(HeldRows);
+export default connect(
+    mapStateToProps,
+    mapDispatchToProps,
+)(withStyles(makeHeldRowsStyles)(HeldRows));
