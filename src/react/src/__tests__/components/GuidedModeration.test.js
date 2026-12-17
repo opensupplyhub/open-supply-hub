@@ -46,7 +46,7 @@ const criticalTag = {
 };
 
 const payload = {
-    list: { id: 7, name: 'Test List', status: 'PARSED', contributor: 'Acme' },
+    list: { id: 7, name: 'Test List', status: 'PENDING', contributor: 'Acme' },
     columns: ['country', 'name', 'address'],
     counts: { total: 2, to_remove: 1, to_approve: 1, incomplete_checks: 0 },
     to_remove: [row(1, [criticalTag])],

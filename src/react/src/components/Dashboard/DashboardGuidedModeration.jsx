@@ -11,17 +11,23 @@ import Switch from '@material-ui/core/Switch';
 import Typography from '@material-ui/core/Typography';
 
 import GuidedModerationSection from './GuidedModerationSection';
+import GuidedModerationEmailDialog from './GuidedModerationEmailDialog';
 import {
     ASC,
     SORT_ROW,
     SORT_SECTION,
     combineSections,
     nextSort,
+    numericSortColumns,
 } from './guidedModerationSorting';
 import {
     addGuidedModerationTag,
     clearGuidedModeration,
+    closeGuidedModerationEmail,
+    decideGuidedModeration,
+    editGuidedModerationEmail,
     fetchGuidedModeration,
+    fetchGuidedModerationEmail,
     removeGuidedModerationTag,
     toggleGuidedModerationRow,
 } from '../../actions/guidedModeration';
@@ -34,6 +40,37 @@ const TO_REMOVE_DESCRIPTION =
 const TO_APPROVE_DESCRIPTION =
     'Nothing on these rows holds them back. Adding a critical error to a ' +
     'row moves it up to the rows to remove.';
+
+/*
+ * A moderator presses Approve even when nothing is being removed: with lists
+ * as OS Hub stores them, approving is the step that loads the rows, so a list
+ * left undecided never reaches the site at all.
+ */
+const DECIDE_HELP =
+    'When the two sections are right, approve or reject the list. You read ' +
+    'and can edit the contributor email before anything happens. Approve ' +
+    'even when there is nothing to remove - it is what loads the rows.';
+
+const decidedMessage = (decision, list) => {
+    /*
+     * The list was decided before this page was opened, so there is no
+     * outcome from this session to report - only the state it is now in.
+     */
+    if (decision === null) {
+        return list.status === 'APPROVED'
+            ? 'This list has already been approved. Its rows have been ' +
+                  'loaded and its contributor has been emailed.'
+            : 'This list has already been rejected. No rows were loaded ' +
+                  'and its contributor has been emailed.';
+    }
+    const sent = decision.feedback_email.will_send
+        ? `The email was sent to ${decision.feedback_email.recipient}.`
+        : 'No contributor email address was on file, so no email was sent.';
+    return decision.list.status === 'APPROVED'
+        ? `Approved. ${decision.removed_item_ids.length} row(s) were removed ` +
+              `and the rest are being loaded. ${sent}`
+        : `Rejected. No rows were loaded. ${sent}`;
+};
 
 const COMBINED_DESCRIPTION =
     'Every submitted row, in one list. The Section column says which side a ' +
@@ -58,6 +95,14 @@ const styles = Object.freeze({
         zIndex: 3,
     }),
     select: Object.freeze({ minWidth: '260px' }),
+    decision: Object.freeze({
+        padding: '16px',
+        marginBottom: '24px',
+        display: 'flex',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: '12px',
+    }),
     error: Object.freeze({ color: '#b00020', marginBottom: '16px' }),
     summary: Object.freeze({ marginBottom: '16px' }),
     spacer: Object.freeze({ flexGrow: 1 }),
@@ -76,11 +121,19 @@ const DashboardGuidedModeration = ({
     toApprove,
     catalog,
     selected,
+    email,
+    deciding,
+    decideError,
+    decision,
     fetchList,
     clearList,
     toggleRow,
     addTag,
     removeTag,
+    openEmail,
+    editEmail,
+    closeEmail,
+    decide,
 }) => {
     const [code, setCode] = useState('');
     const [combined, setCombined] = useState(false);
@@ -136,7 +189,24 @@ const DashboardGuidedModeration = ({
         return null;
     }
 
-    const canApply = selected.length > 0 && code !== '' && !applying;
+    /*
+     * Decided from the list's own status as well as from this page's state,
+     * so returning to a list someone already approved does not offer the
+     * buttons again - the server refuses a second decision, but only after
+     * the moderator has read and edited an email that could never be sent.
+     */
+    const decided =
+        decision !== null ||
+        list.status === 'APPROVED' ||
+        list.status === 'REJECTED';
+    const canApply =
+        selected.length > 0 && code !== '' && !applying && !decided;
+    /*
+     * Both sections decide together which columns are numbers, so the same
+     * header cannot sort as numbers in one table and as text in the other.
+     */
+    const allRows = combineSections(toRemove, toApprove);
+    const numericColumns = numericSortColumns(allRows, columns);
 
     return (
         <div>
@@ -224,17 +294,62 @@ const DashboardGuidedModeration = ({
                 </Typography>
             )}
 
+            <Paper style={styles.decision}>
+                {decided ? (
+                    <Typography>{decidedMessage(decision, list)}</Typography>
+                ) : (
+                    <React.Fragment>
+                        <Typography>{DECIDE_HELP}</Typography>
+                        <div style={styles.spacer} />
+                        {/*
+                         * Not while a tag action is in flight: the draft is
+                         * built from the tags as they stand, and asking for
+                         * it before the tag commits would show the moderator
+                         * an email describing a different split from the one
+                         * the decision then acts on.
+                         */}
+                        <Button
+                            variant="outlined"
+                            disabled={applying}
+                            onClick={() => openEmail(listID, 'reject')}
+                        >
+                            Reject list
+                        </Button>
+                        <Button
+                            variant="contained"
+                            color="primary"
+                            disabled={applying}
+                            onClick={() => openEmail(listID, 'approve')}
+                        >
+                            Approve list
+                        </Button>
+                    </React.Fragment>
+                )}
+            </Paper>
+
+            <GuidedModerationEmailDialog
+                email={email}
+                deciding={deciding}
+                decideError={decideError}
+                onEdit={(field, value) => editEmail({ field, value })}
+                onClose={closeEmail}
+                onConfirm={(whichDecision, subject, body) =>
+                    decide(listID, whichDecision, subject, body)
+                }
+            />
+
             {combined ? (
                 <GuidedModerationSection
                     title="All rows"
                     description={COMBINED_DESCRIPTION}
-                    rows={combineSections(toRemove, toApprove)}
+                    rows={allRows}
                     columns={columns}
                     selected={selected}
                     onToggleRow={toggleRow}
                     sortBy={sort.sortBy}
                     order={sort.order}
                     onSort={onSort}
+                    numericColumns={numericColumns}
                     showSection
                 />
             ) : (
@@ -249,6 +364,7 @@ const DashboardGuidedModeration = ({
                         sortBy={sort.sortBy}
                         order={sort.order}
                         onSort={onSort}
+                        numericColumns={numericColumns}
                     />
                     <GuidedModerationSection
                         title="Rows to approve"
@@ -260,6 +376,7 @@ const DashboardGuidedModeration = ({
                         sortBy={sort.sortBy}
                         order={sort.order}
                         onSort={onSort}
+                        numericColumns={numericColumns}
                     />
                 </React.Fragment>
             )}
@@ -270,7 +387,9 @@ const DashboardGuidedModeration = ({
 DashboardGuidedModeration.defaultProps = {
     error: null,
     applyError: null,
+    decideError: null,
     list: null,
+    decision: null,
 };
 
 DashboardGuidedModeration.propTypes = {
@@ -287,11 +406,23 @@ DashboardGuidedModeration.propTypes = {
     toApprove: arrayOf(shape({ id: number })).isRequired,
     catalog: arrayOf(shape({ code: string })).isRequired,
     selected: arrayOf(number).isRequired,
+    email: shape({ open: bool.isRequired }).isRequired,
+    deciding: bool.isRequired,
+    decideError: arrayOf(string),
+    decision: shape({
+        list: shape({ status: string }),
+        removed_item_ids: arrayOf(number),
+        feedback_email: shape({ will_send: bool, recipient: string }),
+    }),
     fetchList: func.isRequired,
     clearList: func.isRequired,
     toggleRow: func.isRequired,
     addTag: func.isRequired,
     removeTag: func.isRequired,
+    openEmail: func.isRequired,
+    editEmail: func.isRequired,
+    closeEmail: func.isRequired,
+    decide: func.isRequired,
 };
 
 function mapStateToProps(
@@ -308,6 +439,10 @@ function mapStateToProps(
             toApprove,
             catalog,
             selected,
+            email,
+            deciding,
+            decideError,
+            decision,
         },
     },
     {
@@ -329,6 +464,10 @@ function mapStateToProps(
         toApprove,
         catalog,
         selected,
+        email,
+        deciding,
+        decideError,
+        decision,
     };
 }
 
@@ -341,6 +480,12 @@ function mapDispatchToProps(dispatch) {
             dispatch(addGuidedModerationTag(listID, itemIDs, code)),
         removeTag: (listID, itemIDs, code) =>
             dispatch(removeGuidedModerationTag(listID, itemIDs, code)),
+        openEmail: (listID, decision) =>
+            dispatch(fetchGuidedModerationEmail(listID, decision)),
+        editEmail: edit => dispatch(editGuidedModerationEmail(edit)),
+        closeEmail: () => dispatch(closeGuidedModerationEmail()),
+        decide: (listID, decision, subject, body) =>
+            dispatch(decideGuidedModeration(listID, decision, subject, body)),
     };
 }
 
