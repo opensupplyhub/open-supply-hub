@@ -247,6 +247,45 @@ class FacilityListItem(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    # Guided moderation splits a submitted list into exactly these two
+    # sections. They are derived from the row's current critical error tags,
+    # never stored, so adding or deleting a tag moves the row with no second
+    # field to keep in step.
+    SECTION_TO_REMOVE = 'TO_REMOVE'
+    SECTION_TO_APPROVE = 'TO_APPROVE'
+
+    @property
+    def critical_error_tags(self):
+        '''
+        The row's currently applied tags that count as critical errors.
+
+        Reads `self.error_tags.all()` rather than filtering in the database so
+        that a caller which has already prefetched the tags (guided moderation
+        renders a whole list at once) does not issue a query per row. The
+        trade-off is that an un-prefetched caller loads every tag on the row
+        to find the critical ones, which is bounded by the number of distinct
+        error codes and so is small.
+        '''
+        return [
+            tag for tag in self.error_tags.all()
+            if tag.error_tag.is_critical
+        ]
+
+    @property
+    def is_flagged(self):
+        '''
+        True when the row still carries at least one critical error, i.e. it
+        must not go on OS Hub as it stands.
+        '''
+        return len(self.critical_error_tags) > 0
+
+    @property
+    def moderation_section(self):
+        return (
+            self.SECTION_TO_REMOVE if self.is_flagged
+            else self.SECTION_TO_APPROVE
+        )
+
     @property
     def has_active_complete_match(self):
         from .facility_match import FacilityMatch
