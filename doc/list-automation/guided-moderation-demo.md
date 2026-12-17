@@ -207,16 +207,23 @@ released onto Open Supply Hub.
 
 ## Speak to human
 
-As the list's **contributor** (not the superuser), visit:
+Sign in as the list's **contributor** (not the superuser) and open their
+list at `/lists/<list id>`. A list holding rows now carries a **"N rows
+waiting"** button; it is the only way into the page, and until contributors
+are emailed it is also the only way they would learn anything is waiting.
 
-```
-/api/facility-lists/<list id>/held-rows/
-```
+The page leads with what they would not otherwise guess: the rows were not
+deleted, they are still theirs to fix, and fixing one publishes it without
+anyone approving the list again. Each row says what to change in the
+wording written for contributors rather than an internal code. A row held
+because its checks did not finish carries no tag and says so, and says it
+is not something they did. A row held with nothing listed to act on — a tag
+with no contributor wording, or one whose code has since stopped being
+critical — says a person is needed rather than showing an empty card.
 
-It lists their held rows with the contributor-facing wording for what is
-holding each one, and `POST .../held-rows/request-review/` asks a person to
-look at one. A row held because its checks did not finish carries no tag,
-and says so explicitly rather than returning an empty list of errors.
+The endpoints behind it are `GET /api/facility-lists/<list id>/held-rows/`
+and `POST .../held-rows/request-review/`, if you would rather drive it
+directly.
 
 Asking does **not** release the row. It stays off Open Supply Hub until the
 tag holding it is gone; all the request changes is that a person is now
@@ -236,14 +243,20 @@ and answers them as a consequence of the row actually moving.
 ./scripts/manage list_automation_report --window-days 90 --json
 ```
 
-Or as a superuser in the browser: `/api/list-automation/report/`.
+Or as a superuser in the browser: **What the Automated Checks Are Doing**
+on the dashboard (`/dashboard/list-automation-report`), which reads
+`/api/list-automation/report/`.
 
 It answers three questions: how much is being decided without a person,
 where humans disagreed with the checks and about which error codes, and who
 is still waiting. **It publishes no accuracy rate**, deliberately — nothing
 records how often a code was applied over time, so the denominator does not
 exist, and the gap is named in the `caveats` that travel with the numbers
-rather than papered over with a figure that looks like accuracy.
+rather than papered over with a figure that looks like accuracy. The page
+shows those caveats beside the figures rather than behind a control, keeps
+the two ways one disagreement is recorded in separate columns with a note
+that they must not be added, and says so when its numbers are not yet the
+window selected above them.
 
 ---
 
@@ -260,10 +273,10 @@ docker compose exec django python manage.py test \
   api.tests.test_held_rows_api api.tests.test_automation_report
 
 docker compose exec react yarn test --watchAll=false \
-  --testPathPattern "GuidedModeration|RowReviewQueue"
+  --testPathPattern "GuidedModeration|RowReviewQueue|HeldRows|heldRows|AutomationReport"
 ```
 
-That is 307 Django tests and 109 Jest tests.
+That is 308 Django tests and 156 Jest tests.
 
 The pre-existing `api.tests.test_facility_list_item` and
 `api.tests.test_facility_list_view` are worth running too, since this work
@@ -277,10 +290,6 @@ touches both — 328 in total with them.
   written for a moderator to read and edit before it goes, which the
   automatic path has no moderator to do. Which emails contributors get and
   when is an open decision in the spec, so it is not guessed at here.
-- **No contributor UI for held rows.** The endpoints are there and tested;
-  the page is not built, so the walkthrough above uses the API directly.
-- **No report page.** The report is available as JSON and on the command
-  line; there is no screen for it yet.
 - **Nothing calls the ingest in production.** The hand-off from the
   list-cleaning pipeline is implemented and tested on both sides, but no
   pipeline run reaches it; the demo command and
