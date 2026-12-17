@@ -4,7 +4,9 @@ from django.core.management import call_command
 from django.db.models import Count
 from django.core.management.base import CommandError
 from django.test import TestCase, override_settings
+from waffle.models import Switch
 
+from api.list_automation.auto_approval import SWITCH as AUTO_APPROVE_SWITCH
 from api.management.commands.check_list_locally import CODES
 from api.management.commands.seed_sample_lists import (
     DEFAULT_CONTRIBUTOR,
@@ -62,11 +64,13 @@ class SeedSampleListsTest(TestCase):
 
         self.assertEqual(len(self.lists()), len(SAMPLES))
 
-    def test_every_list_belongs_to_the_contributor_and_waits(self):
+    def test_every_list_belongs_to_the_contributor(self):
+        # Whether a list is waiting or already approved depends on the
+        # flag, so that assertion lives with the run it describes. Who owns
+        # it does not: the contributor pages check it on every request.
         self.seed()
 
         for facility_list in self.lists():
-            self.assertEqual(facility_list.status, FacilityList.PENDING)
             self.assertEqual(
                 facility_list.source.contributor, self.contributor
             )
@@ -231,6 +235,114 @@ class SeedSampleListsTest(TestCase):
             self.seed()
 
         self.assertEqual(self.lists(), [])
+
+
+class SeedSampleListsAutomaticallyTest(SeedSampleListsTest):
+    '''
+    The same five lists, handed to automatic approval the way the hand-off
+    endpoint hands them. Subclassed so every check above still has to hold:
+    the shapes are the point, and approving them must not quietly change
+    what was seeded.
+    '''
+
+    def seed(self, **kwargs):
+        kwargs.setdefault('auto_approve', True)
+        return super().seed(**kwargs)
+
+    def test_it_approves_the_lists_without_a_moderator(self):
+        self.seed()
+
+        approved = [
+            fl for fl in self.lists()
+            if fl.status == FacilityList.APPROVED
+        ]
+        self.assertEqual(len(approved), len(SAMPLES) - 1)
+        for facility_list in approved:
+            # No moderator decided these, and the report counts them by
+            # exactly that.
+            self.assertIsNone(facility_list.status_change_by)
+
+    def test_the_unjudged_list_is_left_for_a_moderator(self):
+        # The guard, seen from the outside: one list refusing while the
+        # others go through is most of what there is to understand about
+        # when a person is still needed.
+        output = self.seed()
+
+        waiting = [
+            fl for fl in self.lists() if fl.status == FacilityList.PENDING
+        ]
+        self.assertEqual(len(waiting), 1)
+        self.assertIn('did not finish', waiting[0].name)
+        self.assertIn('left for a moderator', output)
+
+    def test_a_refusal_does_not_stop_the_other_lists(self):
+        # Reported, not raised. A list automatic approval will not take is
+        # a normal outcome, not a failed run.
+        self.seed()
+
+        self.assertEqual(len(self.lists()), len(SAMPLES))
+
+    def test_the_flagged_rows_are_held_and_the_rest_published(self):
+        self.seed()
+
+        approved = [
+            fl for fl in self.lists()
+            if fl.status == FacilityList.APPROVED and self.codes_on(fl)
+        ]
+        self.assertTrue(approved)
+        for facility_list in approved:
+            rows = self.rows_of(facility_list)
+            self.assertTrue(
+                rows.filter(status=FacilityListItem.ITEM_PENDING).exists(),
+                facility_list.name,
+            )
+            self.assertTrue(
+                rows.filter(status=FacilityListItem.PARSED).exists(),
+                facility_list.name,
+            )
+
+    def test_a_list_with_nothing_wrong_holds_no_rows(self):
+        self.seed()
+
+        clean = [
+            fl for fl in self.lists() if not self.codes_on(fl)
+        ][0]
+        self.assertEqual(clean.status, FacilityList.APPROVED)
+        self.assertFalse(
+            self.rows_of(clean)
+            .filter(status=FacilityListItem.ITEM_PENDING)
+            .exists()
+        )
+
+    def test_it_turns_the_auto_approval_switch_on_and_says_so(self):
+        output = self.seed()
+
+        self.assertTrue(Switch.objects.get(name=AUTO_APPROVE_SWITCH).active)
+        self.assertIn(AUTO_APPROVE_SWITCH, output)
+
+
+class SeedSampleListsLeavesThemWaitingTest(TestCase):
+    @override_settings(ENVIRONMENT='Local')
+    def test_without_the_flag_nothing_is_approved(self):
+        user = User.objects.create(email=DEFAULT_CONTRIBUTOR)
+        Contributor.objects.create(
+            admin=user,
+            name='Demo Contributor',
+            contrib_type=Contributor.OTHER_CONTRIB_TYPE,
+        )
+
+        call_command('seed_sample_lists', stdout=StringIO())
+
+        self.assertFalse(
+            FacilityList.objects.exclude(
+                status=FacilityList.PENDING
+            ).exists()
+        )
+        self.assertFalse(
+            Switch.objects.filter(
+                name=AUTO_APPROVE_SWITCH, active=True
+            ).exists()
+        )
 
 
 class SeedSampleListsEnvironmentTest(TestCase):

@@ -20,7 +20,14 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from api.list_automation import IngestError, ingest_handoff
+from api.list_automation.auto_approval import (
+    SWITCH as AUTO_APPROVE_SWITCH,
+    AutoApprovalError,
+    auto_approve,
+)
 from api.management.commands.check_list_locally import CODES, build_payload
+from waffle.models import Switch
+
 from api.models import (
     Contributor,
     FacilityList,
@@ -172,6 +179,15 @@ class Command(BaseCommand):
             ),
         )
         parser.add_argument(
+            '--auto-approve',
+            action='store_true',
+            help=(
+                'Hand each list to automatic approval afterwards, the way '
+                'the hand-off endpoint does, instead of leaving it for a '
+                'moderator. Turns the auto-approval switch on.'
+            ),
+        )
+        parser.add_argument(
             '--prefix',
             default='',
             help=(
@@ -192,18 +208,60 @@ class Command(BaseCommand):
         contributor = self._contributor(options['contributor_email'])
         severities = self._severities()
         prefix = options['prefix'].strip()
+        automatic = options['auto_approve']
+        if automatic:
+            self._turn_on_auto_approval()
 
         created = []
         for name, rows, incomplete, note in SAMPLES:
             if rows is None:
                 rows = _long_list()
             full_name = f'{prefix} {name}'.strip() if prefix else name
-            facility_list, tagged = self._seed(
-                contributor, full_name, rows, incomplete, severities
+            facility_list, tagged, outcome = self._seed(
+                contributor, full_name, rows, incomplete, severities,
+                automatic,
             )
-            created.append((facility_list, len(rows), tagged, note))
+            created.append((facility_list, len(rows), tagged, note, outcome))
 
-        self._report(created)
+        self._report(created, automatic)
+
+    def _turn_on_auto_approval(self):
+        '''
+        Turn the auto-approval switch on, and say so.
+
+        It changes how every list decided on this database behaves, not
+        only the ones seeded here, which is worth saying out loud on a
+        database someone may also be using for something else.
+        '''
+        switch, _ = Switch.objects.get_or_create(name=AUTO_APPROVE_SWITCH)
+        if switch.active:
+            return
+        switch.active = True
+        switch.save()
+        self.stdout.write(self.style.WARNING(
+            f'Turned the {AUTO_APPROVE_SWITCH} switch ON. Every list '
+            f'decided on this database from now on goes through automatic '
+            f'approval. Turn it off in the Django admin, under Waffle '
+            f'switches.'
+        ))
+
+    def _auto_approve(self, facility_list, source, checked_rows):
+        '''
+        Approve the list the way the hand-off endpoint would.
+
+        A refusal is reported, not raised. A list automatic approval will
+        not take is not a failure here - it is the guard doing its job, and
+        seeing one list refuse while the others go through is most of what
+        there is to understand about when a moderator is still needed.
+        '''
+        try:
+            report = auto_approve(facility_list, source, checked_rows)
+        except AutoApprovalError as exc:
+            return f'left for a moderator: {exc}'
+        return (
+            f'approved automatically: {report.approved_rows} row(s) '
+            f'published, {report.pending_rows} held for the contributor'
+        )
 
     def _contributor(self, email):
         email = email.strip().lower()
@@ -244,7 +302,9 @@ class Command(BaseCommand):
             for code, severity in found.items()
         }
 
-    def _seed(self, contributor, name, rows, incomplete, severities):
+    def _seed(
+        self, contributor, name, rows, incomplete, severities, automatic,
+    ):
         facility_list = FacilityList.objects.create(
             header=HEADER,
             file_name=f'sample-{uuid.uuid4().hex[:8]}.csv',
@@ -285,23 +345,38 @@ class Command(BaseCommand):
             raise CommandError(
                 f'The hand-off for "{name}" was refused: {exc}'
             ) from exc
-        return facility_list, report.tags_created
 
-    def _report(self, created):
+        outcome = ''
+        if automatic:
+            outcome = self._auto_approve(
+                facility_list, source, report.rows
+            )
+        return facility_list, report.tags_created, outcome
+
+    def _report(self, created, automatic):
         self.stdout.write(self.style.SUCCESS(
             f'Created {len(created)} list(s), each already checked and '
-            f'waiting for a decision.'
+            + ('handed to automatic approval.' if automatic
+               else 'waiting for a decision.')
         ))
         self.stdout.write('')
-        for facility_list, rows, tagged, note in created:
+        for facility_list, rows, tagged, note, outcome in created:
             self.stdout.write(
                 f'  /dashboard/guided-moderation/{facility_list.pk}'.ljust(42)
                 + f'{rows} rows, {tagged} tag(s)'
             )
             self.stdout.write(f'      {facility_list.name}')
             self.stdout.write(f'      {note}')
+            if outcome:
+                self.stdout.write(f'      {outcome}')
             self.stdout.write('')
         self.stdout.write(
             'Sign in as a superuser. They are also under Dashboard - View '
             'Contributor Lists, with a Guided link on each.'
         )
+        if automatic:
+            self.stdout.write(
+                'The approved ones show their held rows rather than two '
+                'sections. The contributor sees those at /lists/<id>/'
+                'held-rows, signed in as the account that owns them.'
+            )

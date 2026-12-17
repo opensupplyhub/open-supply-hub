@@ -150,6 +150,23 @@ that first; `--contributor-email` points them at another account. `--prefix`
 puts a word in front of every name, which is how you tell one run from
 another on a database you have seeded before.
 
+`--auto-approve` hands each list to automatic approval afterwards, the way
+the hand-off endpoint does, instead of leaving it for a moderator. Seed the
+set twice to see both halves side by side:
+
+```bash
+./scripts/manage seed_sample_lists --prefix v1
+./scripts/manage seed_sample_lists --prefix v2 --auto-approve
+```
+
+The v2 run approves four of the five with no moderator - their clean rows go
+live and their flagged rows are held for the contributor - and leaves
+*Sample 4* waiting, because a list with rows the checks did not judge is
+refused by design. The refusal is printed, not raised: a list automatic
+approval will not take is a normal outcome, not a failed run. It also turns
+the `enable_list_auto_approval` switch on, which changes how every list
+decided on that database behaves.
+
 ### Moderating a list of your own
 
 One fixed list is a demonstration, not a trial. To moderate a list you
