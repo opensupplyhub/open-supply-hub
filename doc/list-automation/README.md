@@ -172,13 +172,11 @@ change under `src/django` needs `docker compose restart django`, because
 gunicorn does not reload. Only a change to `package.json` or `yarn.lock`
 needs `docker compose build react`.
 
-**`has no contributor record, so it cannot own a list`** from
-`seed_sample_lists --contributor-email <your own address>`. A list needs a
-contributor to own it, and an account made with `createsuperuser` has none.
-You do not need one for the demo — sign in as the moderator and open the
-lists by id. If you want them in your own `/lists`, first see which
-accounts exist, since `User matching query does not exist` means the
-address you typed is not one of them:
+**`No account for <address>`** from `seed_sample_lists
+--contributor-email <your own address>`. The address is not one in the
+database. Nothing else is wrong: the command creates the contributor
+record an account needs to own a list if it has none, so the only thing it
+needs from you is an address that exists. To see which do:
 
 ```bash
 ./scripts/manage shell -c "
@@ -194,28 +192,17 @@ error, which is indistinguishable from output that scrolled. `USERS: 0`
 means the database was dropped — `docker compose down -v` does that — so
 run `./scripts/demo_list_automation` again.
 
-Then give that account a contributor, **by the id printed above** rather
-than by address, since the address is what the failing lookup already
-disagreed with you about:
-
-```bash
-./scripts/manage shell -c "
-from api.models import User, Contributor
-u = User.objects.get(id=1)
-c, made = Contributor.objects.get_or_create(
-    admin=u,
-    defaults={'name': 'Local demo', 'contrib_type': Contributor.OTHER_CONTRIB_TYPE},
-)
-print('created' if made else 'already had one', '->', u.email, '->', c.name)
-"
-```
-
-Then seed a set onto that account, which is what puts them in `/lists`:
+Then seed a set onto one of them, which is what puts lists in your own
+`/lists`:
 
 ```bash
 ./scripts/manage seed_sample_lists --prefix mine \
     --contributor-email you@example.com
 ```
+
+If that account had no contributor record, the command makes one, names it
+after the address, and says so. Rename it in the Django admin under
+*Contributors* if you want it to read as something else.
 
 ## Messages that look like failures and are not
 

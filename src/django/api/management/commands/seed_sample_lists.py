@@ -274,13 +274,35 @@ class Command(BaseCommand):
                 f'contributor and a moderator to sign in as - or pass '
                 f'--contributor-email for an account that exists.'
             ) from exc
-        try:
-            return Contributor.objects.get(admin=user)
-        except Contributor.DoesNotExist as exc:
-            raise CommandError(
-                f'{email} has no contributor record, so it cannot own a '
-                f'list.'
-            ) from exc
+        return self._contributor_record(user)
+
+    def _contributor_record(self, user):
+        '''
+        The contributor row the account needs to own a list, made if the
+        account has none.
+
+        An account made with `createsuperuser` has no contributor, so
+        pointing this command at your own login failed with an error whose
+        fix was a shell snippet. Nothing here is a judgement about who
+        should be a contributor on a real instance: this command only runs
+        against a local database, and it has just been asked to give this
+        account lists, which is the thing a contributor record is for.
+        '''
+        contributor, made = Contributor.objects.get_or_create(
+            admin=user,
+            defaults={
+                'name': user.email.split('@')[0] or 'Local demo',
+                'contrib_type': Contributor.OTHER_CONTRIB_TYPE,
+            },
+        )
+        if made:
+            self.stdout.write(self.style.WARNING(
+                f'{user.email} had no contributor record, so one was '
+                f'created to own these lists. That account now appears as '
+                f'a contributor named "{contributor.name}" - rename it in '
+                f'the Django admin, under Contributors.'
+            ))
+        return contributor
 
     def _severities(self):
         found = dict(

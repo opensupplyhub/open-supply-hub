@@ -44,8 +44,11 @@ class SeedSampleListsTest(TestCase):
         call_command('seed_sample_lists', stdout=out, **kwargs)
         return out.getvalue()
 
-    def lists(self):
-        return list(FacilityList.objects.all().order_by('pk'))
+    def lists(self, contributor=None):
+        found = FacilityList.objects.all()
+        if contributor is not None:
+            found = found.filter(source__contributor=contributor)
+        return list(found.order_by('pk'))
 
     def codes_on(self, facility_list):
         return sorted(set(
@@ -198,13 +201,46 @@ class SeedSampleListsTest(TestCase):
 
         self.assertIn('seed_guided_moderation_demo', str(caught.exception))
 
-    def test_it_refuses_an_account_that_cannot_own_a_list(self):
-        User.objects.create(email='no-contributor@example.com')
+    def test_it_gives_an_account_with_no_contributor_record_one(self):
+        '''
+        An account made with createsuperuser has no contributor, so asking
+        this command for lists on your own login used to fail with an
+        error whose fix was a shell snippet.
+        '''
+        user = User.objects.create(email='no-contributor@example.com')
 
-        with self.assertRaises(CommandError) as caught:
-            self.seed(contributor_email='no-contributor@example.com')
+        output = self.seed(contributor_email='no-contributor@example.com')
 
-        self.assertIn('no contributor record', str(caught.exception))
+        contributor = Contributor.objects.get(admin=user)
+        self.assertEqual(len(self.lists(contributor)), len(SAMPLES))
+        self.assertIn('had no contributor record', output)
+
+    def test_it_names_the_contributor_it_made_after_the_account(self):
+        # Rather than something generic, so a database with several reads
+        # as the accounts it was seeded for.
+        User.objects.create(email='kim@example.com')
+
+        self.seed(contributor_email='kim@example.com')
+
+        self.assertEqual(
+            Contributor.objects.get(admin__email='kim@example.com').name,
+            'kim',
+        )
+
+    def test_it_leaves_a_contributor_record_that_is_already_there(self):
+        user = User.objects.create(email='has-one@example.com')
+        Contributor.objects.create(
+            admin=user,
+            name='Already Named',
+            contrib_type=Contributor.OTHER_CONTRIB_TYPE,
+        )
+
+        output = self.seed(contributor_email='has-one@example.com')
+
+        self.assertEqual(
+            Contributor.objects.get(admin=user).name, 'Already Named'
+        )
+        self.assertNotIn('had no contributor record', output)
 
     def test_it_matches_an_address_whatever_case_it_is_given_in(self):
         # User.save lowercases the address, so an uppercase lookup would
