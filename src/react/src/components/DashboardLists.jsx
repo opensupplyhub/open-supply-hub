@@ -98,19 +98,21 @@ const selectStyles = {
 /*
  * Whether the contributor list is still worth asking for.
  *
- * `!error` is load-bearing, not caution. A failed fetch leaves `data`
- * empty and flips `fetching` back to false, and `fetching` is one of the
- * dependencies of the effect that calls this - so without the error check
- * the effect re-runs on the failure, finds the same empty data, and
- * fetches again. Forever, as fast as the request round trips, re-rendering
- * the page every cycle. That was the flicker, and it only appeared when
- * the API was failing, which is why it came and went.
+ * It reads whether the list has been *asked for*, never whether it came
+ * back with anything. Those are different questions, and conflating them
+ * was an unbounded request loop: an account with no contributors gets a
+ * perfectly good `200 []`, which leaves `data` empty, so a guard reading
+ * emptiness asks again, gets `[]` again, and never stops - thousands of
+ * requests, the page re-rendering on each one. Emptiness is an answer.
  *
- * One attempt is right here anyway: the contributor list does not change
+ * `!error` covers the same hazard on the failing side: a failed fetch
+ * also leaves `data` empty and flips `fetching` back to false.
+ *
+ * One attempt is right either way: the contributor list does not change
  * while the page is open, and a failure is on screen for the moderator.
  */
 export const shouldFetchContributors = contributors =>
-    !contributors.data.length && !contributors.fetching && !contributors.error;
+    !contributors.fetched && !contributors.fetching && !contributors.error;
 
 function DashboardLists({
     dashboardLists: {

@@ -20,6 +20,17 @@ const initialState = Object.freeze({
         data: Object.freeze([]),
         fetching: false,
         error: null,
+        /*
+         * Whether the contributor list has been asked for at all, as
+         * opposed to whether it came back with anything.
+         *
+         * They are not the same question, and treating them as one was an
+         * unbounded request loop: an account with no contributors gets a
+         * perfectly good `200 []`, which leaves `data` empty, so a guard
+         * reading emptiness asks again, gets `[]` again, and never stops.
+         * Emptiness is an answer, not a reason to re-ask.
+         */
+        fetched: false,
     }),
     facilityListsCount: null,
     facilityLists: Object.freeze({
@@ -43,6 +54,7 @@ export default createReducer(
                 contributors: {
                     fetching: { $set: false },
                     error: { $set: payload },
+                    fetched: { $set: true },
                 },
             }),
         [completeFetchDashboardListContributors]: (state, payload) =>
@@ -51,6 +63,7 @@ export default createReducer(
                     fetching: { $set: false },
                     error: { $set: null },
                     data: { $set: payload },
+                    fetched: { $set: true },
                 },
             }),
         [setDashboardListContributor]: (state, payload) =>
