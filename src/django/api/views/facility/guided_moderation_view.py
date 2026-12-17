@@ -15,6 +15,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
 
+from api.list_automation.feedback_email import build_draft
 from api.list_automation.moderation import (
     ModerationError,
     add_tag,
@@ -309,3 +310,41 @@ def remove_error_tag(request, pk):
         )
 
     return _override_request(request, pk, apply)
+
+
+@api_view(['GET'])
+@permission_classes([IsSuperuser])
+def feedback_email_draft(request, pk):
+    '''
+    GET /api/facility-lists/{id}/guided-moderation/feedback-email/
+
+    The email as the sender would write it, for the moderator to read and
+    edit before confirming. Nothing is sent or stored here - this is a draft,
+    and it is rebuilt from the tags each time it is asked for, so it always
+    describes the list as the moderator is looking at it now.
+    '''
+    facility_list, source = _get_list_and_source(pk)
+    too_large = _too_large_response(source)
+    if too_large is not None:
+        return too_large
+
+    draft = build_draft(facility_list, moderation_queryset(source))
+
+    return Response({
+        'subject': draft.subject,
+        'body': draft.body,
+        'rows_not_approved': draft.rows_not_approved,
+        'groups': [
+            {
+                'code': group.code,
+                'label': group.label,
+                'feedback_text': group.feedback_text,
+                'row_numbers': group.row_numbers,
+                'row_count': group.row_count,
+            }
+            for group in draft.groups
+        ],
+        # Named so a catalog entry nobody wrote contributor wording for is
+        # visible to the moderator rather than quietly missing from the email.
+        'codes_without_wording': draft.codes_without_wording,
+    })

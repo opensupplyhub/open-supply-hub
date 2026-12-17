@@ -85,6 +85,7 @@ from .extended_field import (
 )
 from .list_error_tag import ListErrorTag
 from .list_moderation_override import ListModerationOverride
+from .list_feedback_email import ListFeedbackEmail
 from .nonstandard_field import NonstandardField
 from .partner_field import PartnerField
 from .isic_crosswalk_entry import IsicCrosswalkEntry

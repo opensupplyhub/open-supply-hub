@@ -314,6 +314,11 @@ internal_apis = [
         views.remove_error_tag,
         name='facility-list-guided-moderation-remove-tag',
     ),
+    path(
+        'api/facility-lists/<int:pk>/guided-moderation/feedback-email/',
+        views.feedback_email_draft,
+        name='facility-list-guided-moderation-feedback-email',
+    ),
     path('api/geocoder/', views.get_geocoding, name='get_geocoding'),
 ] + static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)
 
