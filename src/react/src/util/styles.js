@@ -2074,7 +2074,17 @@ export const makeDashboardGuidedModerationStyles = Object.freeze({
      * These are paragraphs a moderator reads once and then acts on - what
      * the list is, and what approving will do - so they are set at 1rem.
      */
-    prose: Object.freeze({ fontSize: '1rem' }),
+    prose: Object.freeze({
+        fontSize: '1rem',
+        /*
+         * Its own line, always. Sharing one with the buttons, it held them
+         * on the right of the panel until the sentence grew long enough to
+         * wrap - and then they dropped to a line of their own. Where the
+         * buttons sit should not depend on how wide the window is.
+         */
+        flexBasis: '100%',
+        marginBottom: '4px',
+    }),
     decision: Object.freeze({
         padding: '16px',
         marginBottom: '24px',
