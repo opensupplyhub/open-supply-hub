@@ -5,6 +5,7 @@ import { withStyles } from '@material-ui/core/styles';
 import MenuItem from '@material-ui/core/MenuItem';
 import MenuList from '@material-ui/core/MenuList';
 import Tab from '@material-ui/icons/Tab';
+import BarChart from '@material-ui/icons/BarChart';
 import Typography from '@material-ui/core/Typography';
 import OverviewIcon from '../../../Icons/Overview';
 import GeneralInformationIcon from '../../../Icons/GeneralInformation';
@@ -13,6 +14,11 @@ import OperationalDetailsIcon from '../../../Icons/OperationalDetails';
 import { setScrollTargetSection } from '../../../../actions/sectionNavigation';
 import { getClaimDisplayData } from '../../../../selectors/claimDataSelectors';
 import { getVisiblePartnerGroups } from '../../../../selectors/partnerFieldGroupsSelectors';
+import useProfileCompleteness from '../../ProfileCompleteness/hooks';
+import {
+    PROFILE_COMPLETENESS_LABEL,
+    PROFILE_COMPLETENESS_SECTION_ID,
+} from '../../ProfileCompleteness/constants';
 import navBarStyles from './styles';
 import { getIconURL, scrollToSection } from './utils';
 
@@ -21,7 +27,15 @@ const NavBar = ({
     partnerFieldGroups: { groups },
     dispatch,
     hasOperationalDetails,
+    osId,
+    isEmbed,
 }) => {
+    // The profile completeness section is last on the page, so it is last here.
+    const profileCompleteness = useProfileCompleteness(osId, {
+        skip: isEmbed,
+    });
+    const hasProfileCompleteness = !!profileCompleteness?.level;
+
     const navItems = useMemo(() => {
         function handleOperationalDetailsClick(event) {
             event.preventDefault();
@@ -89,8 +103,21 @@ const NavBar = ({
                       )
                     : () => <Tab style={{ height: 18, width: 18 }} />,
             })),
+            ...(hasProfileCompleteness
+                ? [
+                      {
+                          to: `#${PROFILE_COMPLETENESS_SECTION_ID}`,
+                          label: PROFILE_COMPLETENESS_LABEL,
+                          Icon: BarChart,
+                          handler: handleGroupClick(
+                              PROFILE_COMPLETENESS_SECTION_ID,
+                          ),
+                          testId: 'jump-to-profile-completeness-link',
+                      },
+                  ]
+                : []),
         ];
-    }, [groups, hasOperationalDetails]);
+    }, [groups, hasOperationalDetails, hasProfileCompleteness]);
 
     return (
         <div
@@ -155,6 +182,8 @@ const mapStateToProps = state => {
             fetching,
         },
         hasOperationalDetails: hasDisplayableFields,
+        osId: state.facilities?.singleFacility?.data?.properties?.os_id ?? null,
+        isEmbed: !!state.embeddedMap?.embed,
     };
 };
 

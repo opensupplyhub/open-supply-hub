@@ -1,17 +1,15 @@
 import React from 'react';
-import { func, number, object, shape, string } from 'prop-types';
+import { number, object, shape, string } from 'prop-types';
 import { withStyles } from '@material-ui/core/styles';
 
-import { BETA_LABEL, PROFILE_COMPLETENESS_LABEL } from './constants';
+import { PROFILE_COMPLETENESS_LABEL } from './constants';
 import { formatLevel } from './utils';
 import profileCompletenessStyles from './styles';
 
 /*
-The header indicator: one to three filled bars under the claim status,
-which stays the most prominent status on the page. Clicking it opens the
-breakdown below the header. Labelled beta until the launch settles.
+One to three filled bars with the level's name, shown next to the score.
 */
-const ProfileCompletenessIndicator = ({ classes, score, onClick }) => {
+const ProfileCompletenessIndicator = ({ classes, score }) => {
     if (!score?.level) {
         return null;
     }
@@ -20,13 +18,12 @@ const ProfileCompletenessIndicator = ({ classes, score, onClick }) => {
     const bars = Array.from({ length: maxLevel }, (_, index) => index + 1);
 
     return (
-        <button
-            type="button"
+        <span
             className={classes.indicator}
-            onClick={onClick}
-            aria-label={`${PROFILE_COMPLETENESS_LABEL} (${BETA_LABEL.toLowerCase()}): ${formatLevel(
+            aria-label={`${PROFILE_COMPLETENESS_LABEL}: ${formatLevel(
                 score,
-            )}. Show how it is calculated.`}
+            )}`}
+            role="img"
             data-testid="profile-completeness-indicator"
         >
             <span className={classes.bars} aria-hidden="true">
@@ -48,9 +45,6 @@ const ProfileCompletenessIndicator = ({ classes, score, onClick }) => {
                     />
                 ))}
             </span>
-            <span className={classes.indicatorLabel}>
-                {PROFILE_COMPLETENESS_LABEL}
-            </span>
             {levelName && (
                 <span
                     className={classes.levelName}
@@ -59,13 +53,7 @@ const ProfileCompletenessIndicator = ({ classes, score, onClick }) => {
                     {levelName}
                 </span>
             )}
-            <span
-                className={classes.betaChip}
-                data-testid="profile-completeness-beta"
-            >
-                {BETA_LABEL}
-            </span>
-        </button>
+        </span>
     );
 };
 
@@ -76,12 +64,10 @@ ProfileCompletenessIndicator.propTypes = {
         level_name: string,
         max_level: number,
     }),
-    onClick: func,
 };
 
 ProfileCompletenessIndicator.defaultProps = {
     score: null,
-    onClick: () => {},
 };
 
 export default withStyles(profileCompletenessStyles)(

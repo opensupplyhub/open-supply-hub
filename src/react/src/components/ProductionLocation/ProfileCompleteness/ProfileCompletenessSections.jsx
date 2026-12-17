@@ -1,146 +1,201 @@
 import React from 'react';
+import { connect } from 'react-redux';
 import { arrayOf, bool, func, number, object, shape, string } from 'prop-types';
 import { withStyles } from '@material-ui/core/styles';
+import Typography from '@material-ui/core/Typography';
+import InfoOutlined from '@material-ui/icons/InfoOutlined';
 
+import IconComponent from '../../Shared/IconComponent/IconComponent';
+
+import BetaChip from '../../Shared/BetaChip/BetaChip';
+import { toggleSectionOpen } from '../../../actions/sectionNavigation';
+import { useScrollToSection } from '../PartnerSection/PartnerSectionItem/useScrollToSection';
 import CollapsibleSection from './CollapsibleSection';
+import LevelsInfo from './LevelsInfo';
+
 import {
-    BETA_LABEL,
-    BETA_NOTE,
-    CALCULATION_SECTION_TITLE,
+    CALCULATION_HEADING,
+    COMPONENT_INFO,
+    PROFILE_COMPLETENESS_LABEL,
     PROFILE_COMPLETENESS_SECTION_ID,
-    STRENGTHEN_SECTION_INTRO,
+    STEP_ACTOR_LABELS,
+    STEP_ACTORS,
     STRENGTHEN_SECTION_TITLE,
 } from './constants';
 import {
     formatComponentValue,
-    formatLevel,
-    formatRunDate,
+    formatLevelDescription,
     formatScore,
     getStrengthenSteps,
 } from './utils';
 import profileCompletenessStyles from './styles';
 
+const StepActor = ({ classes, actor }) => {
+    return (
+        <span
+            className={`${classes.stepActor} ${classes[`stepActor_${actor}`]}`}
+            title={`Action for the ${
+                actor === STEP_ACTORS.FACILITY ? 'facility' : 'supply network'
+            }`}
+        >
+            {STEP_ACTOR_LABELS[actor]}
+        </span>
+    );
+};
+
 /*
-The two sections under the header: how the level was reached and what
-would strengthen the profile. Both carry the beta label.
+The profile completeness section, after the other sections and opening and
+closing like them. The level itself is shown in the sidebar card; this
+section holds the score, how it was reached and what would strengthen the
+profile.
 */
 const ProfileCompletenessSections = ({
     classes,
     className,
     profileCompleteness: score,
-    isCalculationOpen,
-    onToggleCalculation,
-    isStrengthenOpen,
-    onToggleStrengthen,
+    isOpen,
+    scrollTargetId,
+    dispatch,
 }) => {
+    // Opened and scrolled to from the sidebar card and "Jump to", the same
+    // way as Operational Details.
+    const containerRef = useScrollToSection(
+        scrollTargetId,
+        PROFILE_COMPLETENESS_SECTION_ID,
+        dispatch,
+    );
+
     if (!score?.level) {
         return null;
     }
 
     const steps = getStrengthenSteps(score.components);
-    const runDate = formatRunDate(score.run_date);
-    const betaChip = <span className={classes.betaChip}>{BETA_LABEL}</span>;
 
     return (
         <div
             id={PROFILE_COMPLETENESS_SECTION_ID}
+            ref={containerRef}
             className={`${classes.sections} ${className}`}
         >
             <CollapsibleSection
                 classes={classes}
-                testId="profile-completeness-calculation"
-                title={CALCULATION_SECTION_TITLE}
+                testId="profile-completeness-section"
+                title={PROFILE_COMPLETENESS_LABEL}
                 meta={
                     <>
-                        <span className={classes.headerMeta}>
-                            {`${formatLevel(score)} · score ${formatScore(
-                                score.value,
-                            )}`}
+                        <LevelsInfo testId="profile-completeness-levels-info" />
+                        <span
+                            className={classes.headerBeta}
+                            data-testid="profile-completeness-beta"
+                        >
+                            <BetaChip />
                         </span>
-                        {betaChip}
                     </>
                 }
-                isOpen={isCalculationOpen}
-                onToggle={onToggleCalculation}
+                isOpen={isOpen}
+                onToggle={() =>
+                    dispatch(toggleSectionOpen(PROFILE_COMPLETENESS_SECTION_ID))
+                }
             >
-                <p className={`${classes.note} ${classes.betaNote}`}>
-                    {BETA_NOTE}
-                </p>
-                <ul className={classes.breakdown}>
-                    {score.components.map(component => (
-                        <li key={component.key} className={classes.component}>
-                            <span className={classes.componentName}>
-                                {component.label}
-                            </span>
-                            <span className={classes.componentValue}>
-                                {formatComponentValue(component.value)}
-                            </span>
-                            <span className={classes.componentTrack}>
-                                <span
-                                    className={classes.componentFill}
-                                    style={{
-                                        width: `${
-                                            (component.value || 0) * 100
-                                        }%`,
-                                        display: 'block',
-                                    }}
-                                />
-                            </span>
-                        </li>
-                    ))}
-                </ul>
-                <div className={classes.totalLine}>
-                    <span
-                        className={classes.totalValue}
-                        data-testid="profile-completeness-score"
+                <div data-testid="profile-completeness-calculation">
+                    <div className={classes.totalLine}>
+                        <span
+                            className={classes.totalValue}
+                            data-testid="profile-completeness-score"
+                        >
+                            {formatScore(score.value)}
+                        </span>
+                        <p
+                            className={classes.levelDescription}
+                            data-testid="profile-completeness-level-description"
+                        >
+                            {formatLevelDescription(score)}
+                        </p>
+                    </div>
+                    <Typography
+                        variant="title"
+                        component="h4"
+                        className={classes.subheading}
                     >
-                        {formatScore(score.value)}
-                    </span>
-                    <p className={classes.note}>
-                        The average of the components above, from 0 to 1. It
-                        reflects how complete, recent and widely contributed-to
-                        this profile is, not whether the data is correct.
-                        {score.scorer_version || runDate
-                            ? ` Scorer ${[score.scorer_version, runDate]
-                                  .filter(Boolean)
-                                  .join(', ')}.`
-                            : ''}
+                        {CALCULATION_HEADING}
+                    </Typography>
+                    <p className={`${classes.note} ${classes.calculationNote}`}>
+                        Completeness is the average of the components below,
+                        from 0 to 1.
+                        It reflects how complete, recent and widely
+                        contributed-to this profile is.
                     </p>
-                </div>
-            </CollapsibleSection>
-            {steps.length > 0 && (
-                <CollapsibleSection
-                    classes={classes}
-                    testId="profile-completeness-strengthen"
-                    title={STRENGTHEN_SECTION_TITLE}
-                    meta={
-                        <>
-                            <span className={classes.headerMeta}>
-                                {`${steps.length} suggested next step${
-                                    steps.length === 1 ? '' : 's'
-                                }`}
-                            </span>
-                            {betaChip}
-                        </>
-                    }
-                    isOpen={isStrengthenOpen}
-                    onToggle={onToggleStrengthen}
-                >
-                    <p className={classes.note}>{STRENGTHEN_SECTION_INTRO}</p>
-                    <ul className={classes.steps}>
-                        {steps.map(step => (
-                            <li key={step.key} className={classes.step}>
-                                <div className={classes.stepText}>
-                                    {step.text}
-                                </div>
-                                <div className={classes.stepDetail}>
-                                    {step.detail}
-                                </div>
+                    <ul className={classes.breakdown}>
+                        {score.components.map(component => (
+                            <li
+                                key={component.key}
+                                className={classes.component}
+                            >
+                                <span className={classes.componentName}>
+                                    {component.label}
+                                    {COMPONENT_INFO[component.key] && (
+                                        <IconComponent
+                                            title={COMPONENT_INFO[component.key]}
+                                            icon={InfoOutlined}
+                                            className={classes.componentInfoIcon}
+                                            data-testid={`profile-completeness-info-${component.key}`}
+                                        />
+                                    )}
+                                </span>
+                                <span className={classes.componentValue}>
+                                    {formatComponentValue(component.value)}
+                                </span>
+                                <span className={classes.componentTrack}>
+                                    <span
+                                        className={classes.componentFill}
+                                        style={{
+                                            width: `${
+                                                (component.value || 0) * 100
+                                            }%`,
+                                            display: 'block',
+                                        }}
+                                    />
+                                </span>
                             </li>
                         ))}
                     </ul>
-                </CollapsibleSection>
-            )}
+                </div>
+
+                {steps.length > 0 && (
+                    <div
+                        className={classes.strengthen}
+                        data-testid="profile-completeness-strengthen"
+                    >
+                        <Typography
+                            variant="title"
+                            component="h4"
+                            className={classes.subheading}
+                        >
+                            {STRENGTHEN_SECTION_TITLE}
+                        </Typography>
+                        <ul className={classes.steps}>
+                            {steps.map(step => (
+                                <li
+                                    key={step.key}
+                                    className={classes.step}
+                                    data-testid="profile-completeness-step"
+                                >
+                                    <div className={classes.stepText}>
+                                        {step.text}
+                                    </div>
+                                    <div className={classes.stepDetail}>
+                                        {step.detail}
+                                    </div>
+                                    <StepActor
+                                        classes={classes}
+                                        actor={step.actor}
+                                    />
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
+                )}
+            </CollapsibleSection>
         </div>
     );
 };
@@ -163,17 +218,24 @@ ProfileCompletenessSections.propTypes = {
         scorer_version: string,
         run_date: string,
     }),
-    isCalculationOpen: bool.isRequired,
-    onToggleCalculation: func.isRequired,
-    isStrengthenOpen: bool.isRequired,
-    onToggleStrengthen: func.isRequired,
+    isOpen: bool.isRequired,
+    scrollTargetId: string,
+    dispatch: func.isRequired,
 };
 
 ProfileCompletenessSections.defaultProps = {
     className: '',
     profileCompleteness: null,
+    scrollTargetId: null,
 };
 
-export default withStyles(profileCompletenessStyles)(
-    ProfileCompletenessSections,
+const mapStateToProps = ({
+    sectionNavigation: { openSectionIds, scrollTargetId },
+}) => ({
+    isOpen: !!openSectionIds[PROFILE_COMPLETENESS_SECTION_ID],
+    scrollTargetId,
+});
+
+export default connect(mapStateToProps)(
+    withStyles(profileCompletenessStyles)(ProfileCompletenessSections),
 );
