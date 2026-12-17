@@ -72,6 +72,17 @@ def clean(column):
     return column
 
 
+def exact_duplicate_key(country_code, clean_name, clean_address):
+    """
+    The key the list parser removes exact duplicates by: the first row
+    with a key is kept and every later row with the same key is marked
+    DUPLICATE (OSDEV-3935). The list-cleaning service recomputes it to
+    tell the cleaning pipeline which copy survived, so both must use
+    this one function.
+    """
+    return '{}-{}-{}'.format(country_code, clean_name, clean_address)
+
+
 def format_custom_text(contributor_id, value):
     return '{}|{}'.format(contributor_id, value.strip().lower())
 
