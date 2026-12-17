@@ -289,6 +289,12 @@ internal_apis = [
     path('tile/<layer>/<cachekey>/<int:z>/<int:x>/<int:y>.<ext>',
          views.get_tile, name='tile'),
     path('api/current_tile_cache_key/', views.current_tile_cache_key),
+    # Internal: read by the production location page only, so it is kept
+    # out of the public API docs. Under api/ so CloudFront routes it to
+    # Django.
+    path('api/profile-completeness/<str:os_id>/',
+         views.profile_completeness,
+         name='profile_completeness'),
     path(
         'api-blocks/',
         views.ApiBlockViewSet.as_view({'get': 'list'}),
