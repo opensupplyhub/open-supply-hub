@@ -179,14 +179,27 @@ const GuidedModerationSection = ({
                                                 />
                                             ))}
                                             {row.automated_check_incomplete && (
+                                                /*
+                                                 * A row can be unfinished
+                                                 * and still sit here among
+                                                 * the errors: the rules
+                                                 * report as they go, and
+                                                 * it is the judgment pass
+                                                 * that may not come back.
+                                                 * Said beside the errors,
+                                                 * or it reads as a row
+                                                 * filed in the wrong
+                                                 * section.
+                                                 */
                                                 <Typography
                                                     variant="caption"
                                                     className={
                                                         classes.incomplete
                                                     }
                                                 >
-                                                    Automated checks did not
-                                                    finish for this row.
+                                                    {row.tags.length > 0
+                                                        ? `Automated checks did not finish. What is listed was found before they stopped; there may be more.`
+                                                        : `Automated checks did not finish for this row, and found nothing before they stopped.`}
                                                 </Typography>
                                             )}
                                         </TableCell>

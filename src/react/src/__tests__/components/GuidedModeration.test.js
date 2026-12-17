@@ -186,6 +186,36 @@ describe('GuidedModerationSection component', () => {
         expect(screen.getByText('Edit', { selector: 'th' })).toBeVisible();
     });
 
+    it('says what an unfinished row with errors still means', () => {
+        /*
+         * Such a row sits among the errors, because approving removes the
+         * rows the server holds a critical error for whatever section the
+         * page draws them in. Unexplained it reads as a row filed wrong.
+         */
+        renderSection({
+            rows: [
+                {
+                    ...row(1, [criticalTag]),
+                    automated_check_incomplete: true,
+                },
+            ],
+        });
+
+        expect(
+            screen.getByText(/What is listed was found before they stopped/),
+        ).toBeInTheDocument();
+    });
+
+    it('says an unfinished row with no errors found nothing yet', () => {
+        renderSection({
+            rows: [{ ...row(1), automated_check_incomplete: true }],
+        });
+
+        expect(
+            screen.getByText(/found nothing before they stopped/),
+        ).toBeInTheDocument();
+    });
+
     it('puts the edit button at the end of the row', () => {
         // After the errors, which are what the moderator reads before
         // deciding whether to open it.

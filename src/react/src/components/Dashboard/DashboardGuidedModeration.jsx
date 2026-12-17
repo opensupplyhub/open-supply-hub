@@ -40,10 +40,20 @@ import {
     keepRowWaiting,
 } from '../../actions/guidedModeration';
 
+/*
+ * The last sentence is here because a row can be unfinished and still
+ * belong in this section, which reads as a row filed in the wrong place.
+ * Moving it would be worse than confusing: approving the list removes the
+ * rows the server holds a critical error for, whatever section the page
+ * draws them in, so a row shown above as merely unjudged would vanish on
+ * approve with nothing on the page having said it would.
+ */
 const TO_REMOVE_DESCRIPTION =
     'These rows carry an error serious enough that they should not go on ' +
     'Open Supply Hub until it is fixed. Clearing every such error on a row ' +
-    'moves it down to the rows to approve.';
+    'moves it down to the rows to approve. A row here whose checks did not ' +
+    'finish is still a row to remove: the error was found before they ' +
+    'stopped, and it is enough on its own.';
 
 const TO_APPROVE_DESCRIPTION =
     'Nothing on these rows holds them back. Adding a critical error to a ' +
