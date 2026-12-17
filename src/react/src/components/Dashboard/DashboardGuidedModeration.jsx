@@ -20,6 +20,7 @@ import {
     SORT_ROW,
     SORT_SECTION,
     combineSections,
+    splitUnfinished,
     nextSort,
     numericSortColumns,
 } from './guidedModerationSorting';
@@ -47,6 +48,21 @@ const TO_REMOVE_DESCRIPTION =
 const TO_APPROVE_DESCRIPTION =
     'Nothing on these rows holds them back. Adding a critical error to a ' +
     'row moves it up to the rows to remove.';
+
+/*
+ * First on the page, because it is the only group the automated checks
+ * cannot speak for. A row here may well carry errors: the deterministic
+ * rules ran and reported what they found, and it is the judgment pass that
+ * never came back - so what is listed is real, and what is missing is
+ * unknown. A row with a critical error is not here; it is under "to
+ * remove", where the error that was found decides.
+ */
+const UNFINISHED_DESCRIPTION =
+    'The automated checks did not finish on these rows. Any errors shown ' +
+    'were found before they stopped, so they are real - but nothing ' +
+    'finished judging these rows, and an empty list here is not a clean ' +
+    'row. Read each one. Approving the list loads them along with the ' +
+    'rows to approve, so tag any that should not go up.';
 
 /*
  * A moderator presses Approve even when nothing is being removed: with lists
@@ -304,6 +320,12 @@ const DashboardGuidedModeration = ({
      */
     const allRows = combineSections(toRemove, toApprove);
     /*
+     * Split in the page, not by the server: the server's two sections are
+     * derived from the critical errors on a row, and whether the checks
+     * finished is a different question about the same row.
+     */
+    const { unfinished, approved } = splitUnfinished(toApprove);
+    /*
      * Looked up every render rather than stored: a tag change replaces
      * these arrays, and the dialog has to show what the server now says is
      * on the row. A row that is no longer there closes the dialog instead
@@ -476,6 +498,20 @@ const DashboardGuidedModeration = ({
                 />
             ) : (
                 <React.Fragment>
+                    {unfinished.length > 0 && (
+                        <GuidedModerationSection
+                            title="Checks did not finish"
+                            description={UNFINISHED_DESCRIPTION}
+                            rows={unfinished}
+                            columns={columns}
+                            selectableRowIds={selectableRowIds}
+                            onEditRow={setEditingRowId}
+                            sortBy={sort.sortBy}
+                            order={sort.order}
+                            onSort={onSort}
+                            numericColumns={numericColumns}
+                        />
+                    )}
                     <GuidedModerationSection
                         title={
                             stillReleasing
@@ -507,7 +543,7 @@ const DashboardGuidedModeration = ({
                                 ? RELEASING_TO_APPROVE_DESCRIPTION
                                 : TO_APPROVE_DESCRIPTION
                         }
-                        rows={toApprove}
+                        rows={approved}
                         columns={columns}
                         selectableRowIds={selectableRowIds}
                         onEditRow={setEditingRowId}

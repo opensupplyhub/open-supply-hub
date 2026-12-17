@@ -209,6 +209,14 @@ Sign in as the moderator, then either:
 
 # v1: guided moderation
 
+**Checks that did not finish.** A list with rows the checks never finished
+on opens with a third section above the other two, **Checks did not
+finish**. These rows may well carry errors - the deterministic rules report
+as they go, and it is the judgment pass that can fail to come back - so
+what is listed on them is real and what is missing is unknown. A row with a
+critical error is not here: it is under *Rows to remove*, where the error
+that was found decides. Sample 4 is the list to open for this.
+
 **The two sections.** The list opens split. Six rows sit in *Rows to
 remove*, each because of a specific critical error. Four sit in *Rows to
 approve* — including row 9, whose spelling note is a suggestion rather than

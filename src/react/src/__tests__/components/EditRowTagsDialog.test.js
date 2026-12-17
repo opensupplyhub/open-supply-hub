@@ -78,14 +78,25 @@ describe('EditRowTagsDialog', () => {
         expect(screen.getAllByText('(blank)')).toHaveLength(2);
     });
 
-    it('says when nothing judged the row', () => {
+    it('says the checks did not finish, without denying what they found', () => {
+        /*
+         * A row can carry errors and still be unfinished: the rules report
+         * as they go and the judgment pass is what may never come back. The
+         * warning used to say nothing had judged the row, which contradicted
+         * the tags listed directly beneath it.
+         */
         renderDialog({
-            row: { ...row(), automated_check_incomplete: true },
+            row: {
+                ...row([tag('address_po_box', 'PO Box address', true)]),
+                automated_check_incomplete: true,
+            },
         });
 
         expect(
-            screen.getByText(/No errors here does not mean there are none/),
+            screen.getByText(/found before they stopped, so it is real/),
         ).toBeInTheDocument();
+        expect(screen.getByText('PO Box address')).toBeInTheDocument();
+        expect(screen.queryByText(/nothing has judged it/)).toBeNull();
     });
 
     it('lists the errors on the row', () => {

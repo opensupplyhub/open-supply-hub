@@ -374,6 +374,77 @@ describe('DashboardGuidedModeration page', () => {
         expect(screen.getByText(/Open a row to see and change/)).toBeInTheDocument();
     });
 
+    it('gives the rows nothing finished judging their own section', async () => {
+        apiRequest.get.mockResolvedValue({
+            data: {
+                ...payload,
+                counts: { ...payload.counts, incomplete_checks: 1 },
+                to_approve: [
+                    { ...row(2), automated_check_incomplete: true },
+                    row(5),
+                ],
+            },
+        });
+        renderPage();
+        await screen.findByText('Test List');
+
+        expect(screen.getByText('Checks did not finish (1)')).toBeVisible();
+        expect(screen.getByText('Rows to approve (1)')).toBeVisible();
+        expect(screen.getByText('Rows to remove (1)')).toBeVisible();
+    });
+
+    it('reads the unfinished rows before anything else', async () => {
+        // They are the only group the checks cannot speak for, so they are
+        // read before the sections that state what is true.
+        apiRequest.get.mockResolvedValue({
+            data: {
+                ...payload,
+                to_approve: [{ ...row(2), automated_check_incomplete: true }],
+            },
+        });
+        renderPage();
+        await screen.findByText('Test List');
+
+        const order = Array.from(document.querySelectorAll('*'));
+        expect(order.indexOf(screen.getByText(/^Checks did not finish/)),
+        ).toBeLessThan(order.indexOf(screen.getByText(/^Rows to remove/)));
+    });
+
+    it('leaves a critical row under "to remove" though it is unfinished', async () => {
+        /*
+         * The error was found before the checks stopped and decides on its
+         * own, so moving it would hide a row that must come off the list.
+         */
+        apiRequest.get.mockResolvedValue({
+            data: {
+                ...payload,
+                to_remove: [
+                    {
+                        ...row(1, [criticalTag]),
+                        automated_check_incomplete: true,
+                    },
+                ],
+                to_approve: [row(2)],
+            },
+        });
+        renderPage();
+        await screen.findByText('Test List');
+
+        expect(screen.getByText('Rows to remove (1)')).toBeVisible();
+        expect(
+            screen.queryByText(/^Checks did not finish/),
+        ).not.toBeInTheDocument();
+    });
+
+    it('says nothing about unfinished checks when every row was judged', async () => {
+        renderPage();
+        await screen.findByText('Test List');
+
+        expect(
+            screen.queryByText(/^Checks did not finish/),
+        ).not.toBeInTheDocument();
+    });
+
     it('puts the decision above the rows it decides on', async () => {
         // Approve is the step that loads the rows, so a moderator who never
         // scrolls past the table never finds it.

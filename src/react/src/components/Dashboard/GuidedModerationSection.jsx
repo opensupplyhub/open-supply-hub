@@ -25,7 +25,9 @@ import { makeGuidedModerationSectionStyles } from '../../util/styles';
 
 import {
     ASC,
+    SECTION_TO_APPROVE,
     SECTION_TO_REMOVE,
+    SECTION_UNFINISHED,
     SORT_ERRORS,
     SORT_ROW,
     SORT_SECTION,
@@ -34,9 +36,15 @@ import {
     sortRows,
 } from './guidedModerationSorting';
 
+const SECTION_LABELS = Object.freeze({
+    [SECTION_UNFINISHED]: 'Checks did not finish',
+    [SECTION_TO_REMOVE]: 'To remove',
+    [SECTION_TO_APPROVE]: 'To approve',
+});
+
 const SectionLabel = ({ section }) => (
     <Typography variant="caption">
-        {section === SECTION_TO_REMOVE ? 'To remove' : 'To approve'}
+        {SECTION_LABELS[section] || 'To approve'}
     </Typography>
 );
 

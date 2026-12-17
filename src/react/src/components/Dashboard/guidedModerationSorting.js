@@ -6,6 +6,24 @@ export const SORT_SECTION = 'section';
 
 export const SECTION_TO_REMOVE = 'to_remove';
 export const SECTION_TO_APPROVE = 'to_approve';
+/*
+ * Not a section the server knows about: it splits a list in two, by the
+ * critical errors on each row. This is the page drawing the rows whose
+ * checks did not finish out of "to approve", because "no critical error"
+ * means nothing on a row nothing finished judging.
+ *
+ * A row with a critical error stays under "to remove" even when its checks
+ * did not finish: the error was found before they stopped, and it is
+ * decisive on its own.
+ */
+export const SECTION_UNFINISHED = 'unfinished';
+
+export const checksDidNotFinish = row => !!row.automated_check_incomplete;
+
+export const splitUnfinished = toApprove => ({
+    unfinished: toApprove.filter(checksDidNotFinish),
+    approved: toApprove.filter(row => !checksDidNotFinish(row)),
+});
 
 export const ASC = 'asc';
 export const DESC = 'desc';
@@ -43,8 +61,15 @@ const sortValue = (row, sortBy) => {
         return fileRowNumber(row);
     }
     if (sortBy === SORT_SECTION) {
-        // "To remove" first: it is the section that needs the moderator.
-        return row.section === SECTION_TO_REMOVE ? 0 : 1;
+        /*
+         * The order the sections are read in: what nothing finished judging
+         * first, because it is the only group where the page cannot say
+         * what is true, then what a moderator must act on, then the rest.
+         */
+        if (row.section === SECTION_UNFINISHED) {
+            return 0;
+        }
+        return row.section === SECTION_TO_REMOVE ? 1 : 2;
     }
     if (sortBy === SORT_ERRORS) {
         return row.tags.length;
@@ -162,10 +187,14 @@ export const sortRows = (rows, sortBy, order, numericColumns = null) => {
  * The two sections as one list, each row carrying which section it is in so
  * the combined table can say so and sort on it.
  */
-export const combineSections = (toRemove, toApprove) => [
-    ...toRemove.map(row => ({ ...row, section: SECTION_TO_REMOVE })),
-    ...toApprove.map(row => ({ ...row, section: SECTION_TO_APPROVE })),
-];
+export const combineSections = (toRemove, toApprove) => {
+    const { unfinished, approved } = splitUnfinished(toApprove);
+    return [
+        ...unfinished.map(row => ({ ...row, section: SECTION_UNFINISHED })),
+        ...toRemove.map(row => ({ ...row, section: SECTION_TO_REMOVE })),
+        ...approved.map(row => ({ ...row, section: SECTION_TO_APPROVE })),
+    ];
+};
 
 /*
  * Clicking the column already sorted on reverses it; clicking another starts

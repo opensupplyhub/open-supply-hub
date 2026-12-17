@@ -3,11 +3,13 @@ import {
     DESC,
     SECTION_TO_APPROVE,
     SECTION_TO_REMOVE,
+    SECTION_UNFINISHED,
     SORT_ERRORS,
     SORT_ROW,
     SORT_SECTION,
     columnSortKey,
     combineSections,
+    splitUnfinished,
     fileRowNumber,
     nextSort,
     numericSortColumns,
@@ -16,7 +18,17 @@ import {
 
 const tag = code => ({ code, label: code, is_critical: true, field: '' });
 
-const row = (id, { rowIndex, name, address, tags = [], section } = {}) => ({
+const row = (
+    id,
+    {
+        rowIndex,
+        name,
+        address,
+        tags = [],
+        section,
+        automated_check_incomplete: incomplete = false,
+    } = {},
+) => ({
     id,
     row_index: rowIndex === undefined ? id : rowIndex,
     columns: {
@@ -25,6 +37,7 @@ const row = (id, { rowIndex, name, address, tags = [], section } = {}) => ({
     },
     tags,
     section,
+    automated_check_incomplete: incomplete,
 });
 
 const ids = rows => rows.map(r => r.id);
@@ -105,14 +118,16 @@ describe('sortRows', () => {
         expect(ids(sortRows(rows, SORT_ERRORS, ASC))).toEqual([2, 1, 3]);
     });
 
-    it('puts the rows to remove first when sorting by section', () => {
+    it('sorts by section in the order the page reads them', () => {
+        // Unfinished first: it is the only group the checks cannot speak
+        // for. Then what needs acting on, then the rest.
         const rows = [
             row(1, { section: SECTION_TO_APPROVE }),
             row(2, { section: SECTION_TO_REMOVE }),
-            row(3, { section: SECTION_TO_APPROVE }),
+            row(3, { section: SECTION_UNFINISHED }),
         ];
 
-        expect(ids(sortRows(rows, SORT_SECTION, ASC))).toEqual([2, 1, 3]);
+        expect(ids(sortRows(rows, SORT_SECTION, ASC))).toEqual([3, 2, 1]);
     });
 
     it('breaks every tie on the file row number', () => {
@@ -224,6 +239,25 @@ describe('numericSortColumns', () => {
     });
 });
 
+describe('splitUnfinished', () => {
+    it('draws the unjudged rows out of the ones to approve', () => {
+        const { unfinished, approved } = splitUnfinished([
+            row(1),
+            row(2, { automated_check_incomplete: true }),
+        ]);
+
+        expect(ids(unfinished)).toEqual([2]);
+        expect(ids(approved)).toEqual([1]);
+    });
+
+    it('leaves nothing unfinished when every row was judged', () => {
+        const { unfinished, approved } = splitUnfinished([row(1), row(2)]);
+
+        expect(unfinished).toEqual([]);
+        expect(ids(approved)).toEqual([1, 2]);
+    });
+});
+
 describe('combineSections', () => {
     it('marks which section each row came from', () => {
         const combined = combineSections([row(1)], [row(2)]);
@@ -232,6 +266,29 @@ describe('combineSections', () => {
             SECTION_TO_REMOVE,
             SECTION_TO_APPROVE,
         ]);
+    });
+
+    it('marks an unjudged row as its own section, ahead of the rest', () => {
+        const combined = combineSections(
+            [row(1)],
+            [row(2), row(3, { automated_check_incomplete: true })],
+        );
+
+        expect(combined.map(r => [r.id, r.section])).toEqual([
+            [3, SECTION_UNFINISHED],
+            [1, SECTION_TO_REMOVE],
+            [2, SECTION_TO_APPROVE],
+        ]);
+    });
+
+    it('keeps an unjudged row with a critical error under "to remove"', () => {
+        // The error was found before the checks stopped; it decides alone.
+        const combined = combineSections(
+            [row(1, { automated_check_incomplete: true })],
+            [],
+        );
+
+        expect(combined.map(r => r.section)).toEqual([SECTION_TO_REMOVE]);
     });
 
     it('does not change the rows it was given', () => {

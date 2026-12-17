@@ -76,11 +76,20 @@ export const EditRowTagsDialog = ({
                     ))}
                 </div>
 
+                {/*
+                 * Said with the errors in view, so it has to be true with
+                 * errors listed beside it: the deterministic rules report
+                 * as they go, and it is the judgment pass that may never
+                 * come back. What is listed was found; what is missing is
+                 * unknown. "Nothing has judged it" read as a flat
+                 * contradiction of the tags right below.
+                 */}
                 {row.automated_check_incomplete && (
                     <Typography variant="body1" className={classes.warning}>
-                        The automated checks did not finish for this row, so
-                        nothing has judged it. No errors here does not mean
-                        there are none.
+                        The automated checks did not finish for this row.
+                        Anything listed below was found before they stopped, so
+                        it is real - but the list is not complete, and no errors
+                        here would not mean the row is clean.
                     </Typography>
                 )}
 
