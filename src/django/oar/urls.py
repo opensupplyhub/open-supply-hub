@@ -296,6 +296,24 @@ internal_apis = [
     ),
     path('api/admin-facility-lists/', views.AdminFacilityListView.as_view(),
          name='admin-facility-lists'),
+    # Moderator-only, so registered here rather than in `public_apis`: that
+    # list is what the unauthenticated OpenAPI schema at /api/docs/ is built
+    # from, and these paths describe internal moderation workings.
+    path(
+        'api/facility-lists/<int:pk>/guided-moderation/',
+        views.guided_moderation,
+        name='facility-list-guided-moderation',
+    ),
+    path(
+        'api/facility-lists/<int:pk>/guided-moderation/add-tag/',
+        views.add_error_tag,
+        name='facility-list-guided-moderation-add-tag',
+    ),
+    path(
+        'api/facility-lists/<int:pk>/guided-moderation/remove-tag/',
+        views.remove_error_tag,
+        name='facility-list-guided-moderation-remove-tag',
+    ),
     path('api/geocoder/', views.get_geocoding, name='get_geocoding'),
 ] + static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)
 

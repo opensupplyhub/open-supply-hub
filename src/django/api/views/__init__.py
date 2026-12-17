@@ -36,6 +36,11 @@ from .facility.facility_claim_view_set import FacilityClaimViewSet
 from .facility.facilities_view_set import FacilitiesViewSet
 from .facility.facility_list_view_set import FacilityListViewSet
 from .facility.facility_list_deactivate_view import FacilityListDeactivateView
+from .facility.guided_moderation_view import (
+    add_error_tag,
+    guided_moderation,
+    remove_error_tag,
+)
 from .facility.facility_match_view_set import FacilityMatchViewSet
 from .facility.facility_parameters import (
     facility_parameters,
