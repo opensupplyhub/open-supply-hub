@@ -36,6 +36,62 @@ moderator is told their override was - and both want the same wording.
 from api.models import FacilityList, FacilityListItem
 
 
+class PublicationState:
+    '''
+    What has actually reached Open Supply Hub from this list.
+
+    Deliberately a different question from `FacilityList.status`, which is
+    a *workflow* field: it says what was decided, not what went out. For a
+    v1 list the two agree, which is why nothing needed this before. For a
+    v2 list they come apart - the list is APPROVED and most of its rows are
+    live while some are still held - and every caller that wants to tell a
+    person what state the list is in wants this answer, not that one.
+
+    This is the single place that question is answered. Both the moderation
+    page and the list summaries read it rather than each deciding for
+    itself from `status` and a row count, so there is one definition to
+    change rather than several to find. If a real status column is added
+    later, only the body of `publication_state` moves.
+    '''
+
+    # Nobody has decided it yet; nothing from it is on OS Hub.
+    WORKING = 'working'
+    # Approved, and some rows are live while others are still held.
+    PARTIALLY_PUBLISHED = 'partially_published'
+    # Approved with nothing waiting: all of it that was going out has gone.
+    PUBLISHED = 'published'
+    # Approved once, then deactivated by its contributor. Its rows have
+    # come off OS Hub, so it is not "published" and never will be again.
+    WITHDRAWN = 'withdrawn'
+    # Rejected. Nothing from it went out and nothing will.
+    NOT_PUBLISHED = 'not_published'
+
+
+def publication_state(facility_list, source):
+    '''
+    Which `PublicationState` this list is in, or None if it is not a list.
+
+    `None` for a source with no list - an API or single-row submission -
+    because there is no upload whose publication a person could ask about.
+
+    The order of the checks matters. Deactivation is read before the row
+    count, because a withdrawn list can be left holding pending rows and
+    reading those as "partially published" would say some of it is live
+    when none of it is.
+    '''
+    if facility_list is None:
+        return None
+    if facility_list.status == FacilityList.PENDING:
+        return PublicationState.WORKING
+    if facility_list.status != FacilityList.APPROVED:
+        return PublicationState.NOT_PUBLISHED
+    if not source.is_active:
+        return PublicationState.WITHDRAWN
+    if _has_pending_rows(source):
+        return PublicationState.PARTIALLY_PUBLISHED
+    return PublicationState.PUBLISHED
+
+
 def _has_pending_rows(source):
     return FacilityListItem.objects.filter(
         source=source, status=FacilityListItem.ITEM_PENDING
