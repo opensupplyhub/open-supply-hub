@@ -4,6 +4,7 @@ from django.conf import settings
 from django.http import HttpResponse
 from django.shortcuts import render
 
+from api.helpers.rba_instance import is_public_instance
 from api.models import Facility
 
 
@@ -34,8 +35,10 @@ def environment(request):
 
     environment['TILE_CACHE_KEY'] = Facility.current_tile_cache_key()
 
+    # Dark Visitors runs on public OS Hub only: a private instance's project
+    # key secret holds a placeholder (OSDEV-3771).
     environment['DARK_VISITORS_PROJECT_KEY'] = (
-        settings.DARK_VISITORS_PROJECT_KEY
+        settings.DARK_VISITORS_PROJECT_KEY if is_public_instance() else ''
     )
 
     context = {'environment': environment}

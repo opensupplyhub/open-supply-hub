@@ -1,4 +1,4 @@
-from django.test import TestCase, RequestFactory
+from django.test import TestCase, RequestFactory, override_settings
 from django.http import HttpResponse
 from unittest.mock import patch, MagicMock
 from api.middleware import DarkVisitorsMiddleware
@@ -62,5 +62,32 @@ class DarkVisitorsMiddlewareTest(TestCase):
         response = middleware(request)
 
         self.assertEqual(response.status_code, 200)
+        fake_executor.submit.assert_not_called()
+        mock_post.assert_not_called()
+
+    @override_settings(INSTANCE_SOURCE='rba')
+    @patch('api.middleware.requests.post')
+    def test_does_not_send_post_on_rba_instance(self, mock_post):
+        middleware = DarkVisitorsMiddleware(self.get_response)
+        middleware.TOKEN = 'placeholder'
+        fake_executor = MagicMock()
+        middleware.executor = fake_executor
+
+        response = middleware(self.factory.get('/test-url'))
+
+        self.assertEqual(response.status_code, 200)
+        fake_executor.submit.assert_not_called()
+        mock_post.assert_not_called()
+
+    @override_settings(INSTANCE_SOURCE='not-a-known-source')
+    @patch('api.middleware.requests.post')
+    def test_does_not_send_post_when_instance_unrecognized(self, mock_post):
+        middleware = DarkVisitorsMiddleware(self.get_response)
+        middleware.TOKEN = 'placeholder'
+        fake_executor = MagicMock()
+        middleware.executor = fake_executor
+
+        middleware(self.factory.get('/test-url'))
+
         fake_executor.submit.assert_not_called()
         mock_post.assert_not_called()
