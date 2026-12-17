@@ -27,7 +27,7 @@ other, and ingest's "has a moderator started?" check is only meaningful if a
 moderator cannot commit an override alongside it.
 '''
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field as dataclass_field
 
 from django.db import transaction
 
@@ -38,8 +38,9 @@ from api.models import (
     ListModerationOverride,
 )
 
-from .list_state import decided_reason
+from .list_state import closed_reason, pending_only
 from .locking import lock_list
+from .pending import reconcile
 
 
 class ModerationError(Exception):
@@ -50,13 +51,17 @@ class ModerationError(Exception):
 class OverrideResult:
     changed: list
     unchanged: list
+    # Rows this override let go of: pending rows whose last critical tag the
+    # moderator deleted. Empty whenever the list is still being moderated,
+    # where no row is pending in the first place.
+    released: list = dataclass_field(default_factory=list)
 
     @property
     def changed_count(self):
         return len(self.changed)
 
 
-def _items_for(source, item_ids):
+def _items_for(source, item_ids, pending_rows_only=False):
     items = list(
         FacilityListItem.objects
         .filter(source=source, pk__in=item_ids)
@@ -69,6 +74,19 @@ def _items_for(source, item_ids):
             f'{len(missing)} row(s) are not on this list: '
             f'{sorted(missing)[:5]}'
         )
+    if pending_rows_only:
+        # The list has been decided, so the rows that went out are on OS Hub
+        # already. Tagging one of those now would move nothing and be acted
+        # on by nobody; the rows still waiting are the live part of the list.
+        gone = [
+            item.pk for item in items
+            if item.status != FacilityListItem.ITEM_PENDING
+        ]
+        if gone:
+            raise ModerationError(
+                f'{len(gone)} row(s) of this list are no longer waiting, so '
+                f'their error tags cannot be changed: {sorted(gone)[:5]}'
+            )
     return items
 
 
@@ -104,18 +122,51 @@ def _record(item, entry, action, field, moderator):
     )
 
 
-def _check_still_open(facility_list):
+def _check_still_open(facility_list, source):
     '''
-    Refuse an override on a list whose decision has already been made.
+    Refuse an override on a list that is finished with, and say whether only
+    its pending rows may still change.
 
-    Its rows have been removed or handed on to matching, so a tag added now
-    moves a row between sections that no longer mean anything - and writes an
-    override into the log that is meant to measure how far the automated
-    checks can be trusted at the moment a moderator judged the list.
+    A decided list with no rows waiting is finished: its rows have been
+    removed or handed on, so a tag added now moves nothing and writes an
+    override into a log meant to record judgements made while the list was
+    being moderated. A decided list that still has pending rows is halfway
+    through, and those rows are exactly what a moderator may still act on.
     '''
-    reason = decided_reason(facility_list)
+    reason = closed_reason(facility_list, source)
     if reason is not None:
         raise ModerationError(reason)
+    return pending_only(facility_list)
+
+
+def _settle(items, pending_rows_only, moderator):
+    '''
+    Put the rows this override touched back into the right status.
+
+    Only on a list already approved, where a row is held in `ITEM_PENDING`
+    and a moderator deleting its last critical tag is what lets it go. The
+    rows are restricted to the pending ones before they get here, so this
+    can release a row but never hold one: a row already on OS Hub is not
+    taken back by a tag.
+
+    While a list is still being moderated this does nothing at all, and must
+    not - there a flagged row stays `PARSED` until the moderator approves
+    the list, and holding it here would take it out of the removal step the
+    approval runs.
+    '''
+    if not pending_rows_only:
+        return []
+    # Re-read rather than reuse the rows the tags were just written through.
+    # Whether `item.error_tags.all()` still describes the row afterwards
+    # depends on whether that caller happened to prefetch, and a release that
+    # silently stopped working the day someone added a prefetch is not a
+    # dependency worth having.
+    fresh = (
+        FacilityListItem.objects
+        .filter(pk__in=[item.pk for item in items])
+        .prefetch_related('error_tags__error_tag')
+    )
+    return reconcile(fresh, moderator=moderator).released
 
 
 @transaction.atomic
@@ -127,9 +178,9 @@ def add_tag(source, item_ids, code, moderator, field='', note=''):
     Rows that already carry the tag are left alone and reported as unchanged,
     so re-submitting the same action does not inflate the override log.
     '''
-    _check_still_open(lock_list(source))
+    pending_rows_only = _check_still_open(lock_list(source), source)
     entry = _catalog_entry(code)
-    items = _items_for(source, item_ids)
+    items = _items_for(source, item_ids, pending_rows_only)
 
     existing = set(
         FacilityListItemErrorTag.objects
@@ -157,7 +208,11 @@ def add_tag(source, item_ids, code, moderator, field='', note=''):
         )
         changed.append(item.pk)
 
-    return OverrideResult(changed=changed, unchanged=unchanged)
+    return OverrideResult(
+        changed=changed,
+        unchanged=unchanged,
+        released=_settle(items, pending_rows_only, moderator),
+    )
 
 
 @transaction.atomic
@@ -175,9 +230,9 @@ def remove_tag(source, item_ids, code, moderator, field=None):
     override log records who did it either way. A retired code can be deleted
     too, because rows tagged before it was retired still carry it.
     '''
-    _check_still_open(lock_list(source))
+    pending_rows_only = _check_still_open(lock_list(source), source)
     entry = _catalog_entry(code, require_active=False)
-    items = _items_for(source, item_ids)
+    items = _items_for(source, item_ids, pending_rows_only)
 
     applied = FacilityListItemErrorTag.objects.filter(
         facility_list_item__in=items, error_tag=entry
@@ -208,7 +263,11 @@ def remove_tag(source, item_ids, code, moderator, field=None):
         ).delete()
         changed.append(item.pk)
 
-    return OverrideResult(changed=changed, unchanged=unchanged)
+    return OverrideResult(
+        changed=changed,
+        unchanged=unchanged,
+        released=_settle(items, pending_rows_only, moderator),
+    )
 
 
 def moderation_queryset(source):

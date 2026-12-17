@@ -47,7 +47,7 @@ from api.models import (
     ListModerationOverride,
 )
 
-from .list_state import decided_reason
+from .list_state import closed_reason
 from .locking import lock_list
 from .contract import (
     SEVERITY_FROM_PIPELINE,
@@ -338,13 +338,17 @@ def _tag_rows(rows, resolved, catalog, moderator_keys, report):
 @transaction.atomic
 def ingest_handoff(source, payload) -> IngestReport:
     '''Apply `payload` to the list items of `source`. All or nothing.'''
-    # A decided list is finished with, whether or not a moderator overrode
-    # anything. Agreeing with every automated tag and pressing Approve
-    # writes no override at all, so the moderator check below would let a
-    # redelivered hand-off rewrite the tags of a list whose flagged rows had
-    # already been removed - and a row that newly gained a critical tag
-    # would stay in "to remove" for good, because nothing will remove it.
-    reason = decided_reason(lock_list(source))
+    # A list that has been decided and has no rows still waiting is finished
+    # with, whether or not a moderator overrode anything: agreeing with every
+    # automated tag and pressing Approve writes no override at all, so the
+    # moderator check below would let a redelivered hand-off rewrite the tags
+    # of rows that had already gone.
+    #
+    # A decided list that still has pending rows is a different thing. It was
+    # approved without a moderator, its flagged rows are waiting for their
+    # contributor, and running the checks again over what they fixed is the
+    # step that releases them.
+    reason = closed_reason(lock_list(source), source)
     _require(reason is None, reason or '')
     rows = _validate_payload(source, payload)
     _guard_against_overriding_a_moderator(source)
