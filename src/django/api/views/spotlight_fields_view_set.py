@@ -1,6 +1,7 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from rest_framework.decorators import action
+from rest_framework.fields import BooleanField
 from rest_framework.exceptions import (
     NotAuthenticated,
     PermissionDenied,
@@ -11,6 +12,7 @@ from rest_framework.status import HTTP_201_CREATED
 from rest_framework.viewsets import GenericViewSet
 
 from ..models.contributor.contributor import Contributor
+from ..models.partner_field import invalidate_partner_field_cache
 from ..models.spotlight_field import (
     DISPLAY_NAME_RULES,
     FIELD_TYPE_CHOICES,
@@ -32,6 +34,24 @@ PENDING_APPROVAL_MESSAGE = (
 def _as_drf_error(error):
     """Turn a Django validation error into one the API returns as a 400."""
     return ValidationError(error.messages)
+
+
+def _parse_bool(value, field_name):
+    """Read a boolean the same way whether it arrived as JSON or a form.
+
+    `bool()` cannot be used here: DRF's default parsers include
+    `FormParser` and `MultiPartParser`, so a form-encoded `false`
+    arrives as the string `"false"`, and `bool("false")` is `True` --
+    switching a field (or API visibility) on when the caller asked for
+    it off. `BooleanField` accepts the usual JSON and form spellings
+    and rejects anything else as a 400 rather than guessing.
+    """
+    try:
+        return BooleanField().to_internal_value(value)
+    except ValidationError as exc:
+        raise ValidationError(
+            {field_name: [f'Enter true or false for {field_name}.']}
+        ) from exc
 
 
 def serialize_property(prop):
@@ -188,7 +208,8 @@ class SpotlightFieldsViewSet(GenericViewSet):
                     is_admin=False)
             if 'active' in request.data:
                 prop.set_active(
-                    bool(request.data['active']), request.user,
+                    _parse_bool(request.data['active'], 'active'),
+                    request.user,
                     is_admin=False)
         except DjangoValidationError as exc:
             raise _as_drf_error(exc) from exc
@@ -211,6 +232,12 @@ class SpotlightFieldsViewSet(GenericViewSet):
         partner_field = spotlight.partner_field
         for key in ('available_in_api', 'available_in_data_downloads'):
             if key in request.data:
-                setattr(partner_field, key, bool(request.data[key]))
+                setattr(
+                    partner_field, key, _parse_bool(request.data[key], key)
+                )
         partner_field.save()
+        # `PartnerField.save` drops the shared cache only when `active`
+        # flips, so a visibility change alone would keep serving the old
+        # answer for up to the 60s TTL.
+        invalidate_partner_field_cache()
         return Response(self._summary(contributor))

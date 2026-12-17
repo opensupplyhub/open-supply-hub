@@ -23,6 +23,9 @@ from api.models.spotlight_field_admin import (
     EditedByPartnersFilter,
     SpotlightFieldAdmin,
 )
+from api.serializers.facility.partner_field_helper import (
+    partner_field_property_paths,
+)
 
 URL = '/api/spotlight-fields/'
 
@@ -117,6 +120,12 @@ class SpotlightApiTest(TestCase):
         )
         self.assertEqual(spotlight.partner_field.type, 'object')
         self.assertTrue(
+            self.contributor.all_partner_fields_including_inactive.filter(
+                pk=spotlight.partner_field.pk).exists())
+        # Nothing is approved yet, so the containing partner field stays
+        # inactive and the default (active-only) manager does not see it.
+        self.assertFalse(spotlight.partner_field.active)
+        self.assertFalse(
             self.contributor.partner_fields.filter(
                 pk=spotlight.partner_field.pk).exists())
 
@@ -430,3 +439,97 @@ class SpotlightAdminTest(TestCase):
             self.model_admin.has_delete_permission(self.request))
         with self.assertRaises(ValidationError):
             SpotlightFieldProperty.objects.first().delete()
+
+
+class SpotlightVisibilityTest(TestCase):
+    """
+    Spotlight fields must not reach the API or data downloads before an
+    admin has approved them, and a request to switch visibility off must
+    not be read as switching it on (OSDEV-3788 review).
+    """
+
+    def setUp(self):
+        """Create a partner who may also control their own visibility."""
+        self.user, self.contributor = make_contributor(
+            'vis@example.com', 'Visible Partner', visibility=True)
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+        self.client.post(
+            URL,
+            {'name': 'certification_status',
+             'display_name': 'Certification Status'},
+            format='json')
+        self.spotlight = self.contributor.spotlight_field
+        self.prop = self.spotlight.properties.get(
+            name='certification_status')
+
+    def _partner_field(self):
+        """Re-read the containing partner field from the database."""
+        self.spotlight.partner_field.refresh_from_db()
+        return self.spotlight.partner_field
+
+    def test_unapproved_field_is_not_served_anywhere(self):
+        """
+        A field nobody approved contributes no download column: the
+        containing partner field is inactive, so the download
+        serializer's `active and available_in_data_downloads` test
+        excludes it, and the property itself yields no path.
+        """
+        partner_field = self._partner_field()
+        self.assertFalse(partner_field.active)
+        self.assertEqual(partner_field_property_paths(partner_field), [])
+
+    def test_approved_and_activated_field_becomes_servable(self):
+        """Approving and switching a field on puts it back in downloads."""
+        self.prop.approve(self.user, activate=True)
+        partner_field = self._partner_field()
+        self.assertTrue(partner_field.active)
+        self.assertEqual(
+            partner_field_property_paths(partner_field),
+            [('certification_status',)],
+        )
+
+    def test_switching_the_last_field_off_withdraws_the_column(self):
+        """With nothing active the partner field drops out again."""
+        self.prop.approve(self.user, activate=True)
+        self.prop.set_active(False, self.user, is_admin=False)
+        partner_field = self._partner_field()
+        self.assertFalse(partner_field.active)
+        self.assertEqual(partner_field_property_paths(partner_field), [])
+
+    def test_form_encoded_false_switches_a_field_off(self):
+        """
+        A form-encoded `active=false` arrives as the string "false".
+        `bool("false")` is True, so this used to switch the field on.
+        """
+        self.prop.approve(self.user, activate=True)
+        response = self.client.patch(
+            f'{URL}certification_status/',
+            {'active': 'false'},
+            format='multipart')
+        self.assertEqual(response.status_code, 200)
+        self.prop.refresh_from_db()
+        self.assertFalse(self.prop.active)
+
+    def test_form_encoded_false_switches_api_visibility_off(self):
+        """The same coercion bug applied to the visibility endpoint."""
+        response = self.client.patch(
+            f'{URL}visibility/',
+            {'available_in_api': 'false',
+             'available_in_data_downloads': 'false'},
+            format='multipart')
+        self.assertEqual(response.status_code, 200)
+        partner_field = self._partner_field()
+        self.assertFalse(partner_field.available_in_api)
+        self.assertFalse(partner_field.available_in_data_downloads)
+
+    def test_unreadable_boolean_is_rejected(self):
+        """A value that is neither true nor false is a 400, not a guess."""
+        self.prop.approve(self.user, activate=True)
+        response = self.client.patch(
+            f'{URL}certification_status/',
+            {'active': 'maybe'},
+            format='multipart')
+        self.assertEqual(response.status_code, 400)
+        self.prop.refresh_from_db()
+        self.assertTrue(self.prop.active)
