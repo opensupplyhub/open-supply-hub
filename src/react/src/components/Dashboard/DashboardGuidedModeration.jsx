@@ -51,6 +51,45 @@ const DECIDE_HELP =
     'and can edit the contributor email before anything happens. Approve ' +
     'even when there is nothing to remove - it is what loads the rows.';
 
+/*
+ * On a list still releasing, a row the contributor is waiting on. Anything
+ * else has gone out and the server will not take a tag change to it.
+ */
+const WAITING_STATUS = 'ITEM_PENDING';
+
+const allSelectableWaitingRows = (toRemove, toApprove) =>
+    toRemove
+        .concat(toApprove)
+        .filter(row => row.status === WAITING_STATUS)
+        .map(row => row.id);
+
+const RELEASING_HELP =
+    'This list was approved automatically. The rows below that are still ' +
+    'waiting are being held for their contributor to fix - clearing the ' +
+    'last critical error on one releases it onto Open Supply Hub. The rows ' +
+    'that already went out cannot be changed here.';
+
+/*
+ * While a list is releasing, "to remove" and "to approve" no longer describe
+ * what will happen to a row: nothing more is removed, and the clean rows have
+ * already gone. The sections still hold the same rows for the same reason -
+ * a critical error - so they are described by that instead.
+ */
+const RELEASING_TO_REMOVE_DESCRIPTION =
+    'These rows carry a critical error. Any that are still waiting are held ' +
+    'back from Open Supply Hub until it is cleared.';
+
+/*
+ * A row here with no critical error can still be waiting: a row whose
+ * automated checks never finished is held too, and no tag change on this
+ * page releases it. Saying it was "queued to go out" would be untrue, and
+ * would send a moderator looking for a tag to clear that is not there.
+ */
+const RELEASING_TO_APPROVE_DESCRIPTION =
+    'No critical error holds these rows back, and most are already on Open ' +
+    'Supply Hub. Any still marked waiting are held because their automated ' +
+    'checks did not finish, which clearing a tag here will not resolve.';
+
 const decidedMessage = (decision, list) => {
     /*
      * The list was decided before this page was opened, so there is no
@@ -199,8 +238,43 @@ const DashboardGuidedModeration = ({
         decision !== null ||
         list.status === 'APPROVED' ||
         list.status === 'REJECTED';
+
+    /*
+     * A v2 list is approved and still working: its clean rows went out and
+     * its flagged rows are being held for the contributor. Decided, so the
+     * Approve and Reject buttons stay away - but not finished, because
+     * those held rows are exactly what a moderator may still act on, and
+     * clearing a row's last critical error is what releases it.
+     *
+     * Read from the server rather than inferred from the status, which
+     * cannot tell a v2 list still holding rows from a v1 list whose rows
+     * have all gone.
+     */
+    const stillReleasing = Boolean(list.still_releasing);
+
+    /*
+     * Which rows the server would still accept a tag change to, which is
+     * what the page offers a checkbox on - offering one the server refuses
+     * is offering an action that always fails.
+     *
+     *   undecided     every row; the list is still being moderated
+     *   releasing     the held rows only; the rest are on OS Hub
+     *   decided       none; the list is closed
+     *
+     * `null` means every row, so that the ordinary case passes no list.
+     */
+    let selectableRowIds = null;
+    if (stillReleasing) {
+        selectableRowIds = allSelectableWaitingRows(toRemove, toApprove);
+    } else if (decided) {
+        selectableRowIds = [];
+    }
+
     const canApply =
-        selected.length > 0 && code !== '' && !applying && !decided;
+        selected.length > 0 &&
+        code !== '' &&
+        !applying &&
+        (!decided || stillReleasing);
     /*
      * Both sections decide together which columns are numbers, so the same
      * header cannot sort as numbers in one table and as text in the other.
@@ -217,6 +291,9 @@ const DashboardGuidedModeration = ({
                 }. ${counts.to_remove} to remove, ${
                     counts.to_approve
                 } to approve.`}
+                {stillReleasing &&
+                    ` ${counts.waiting || 0} row(s) are still waiting for
+                      their contributor.`}
                 {counts.incomplete_checks > 0 &&
                     ` ${counts.incomplete_checks} row(s) were not fully
                       checked.`}
@@ -295,9 +372,13 @@ const DashboardGuidedModeration = ({
             )}
 
             <Paper style={styles.decision}>
-                {decided ? (
+                {stillReleasing ? (
+                    <Typography>{RELEASING_HELP}</Typography>
+                ) : null}
+                {decided && !stillReleasing ? (
                     <Typography>{decidedMessage(decision, list)}</Typography>
-                ) : (
+                ) : null}
+                {!decided && (
                     <React.Fragment>
                         <Typography>{DECIDE_HELP}</Typography>
                         <div style={styles.spacer} />
@@ -345,6 +426,7 @@ const DashboardGuidedModeration = ({
                     rows={allRows}
                     columns={columns}
                     selected={selected}
+                    selectableRowIds={selectableRowIds}
                     onToggleRow={toggleRow}
                     sortBy={sort.sortBy}
                     order={sort.order}
@@ -355,11 +437,20 @@ const DashboardGuidedModeration = ({
             ) : (
                 <React.Fragment>
                     <GuidedModerationSection
-                        title="Rows to remove"
-                        description={TO_REMOVE_DESCRIPTION}
+                        title={
+                            stillReleasing
+                                ? 'Rows with a critical error'
+                                : 'Rows to remove'
+                        }
+                        description={
+                            stillReleasing
+                                ? RELEASING_TO_REMOVE_DESCRIPTION
+                                : TO_REMOVE_DESCRIPTION
+                        }
                         rows={toRemove}
                         columns={columns}
                         selected={selected}
+                        selectableRowIds={selectableRowIds}
                         onToggleRow={toggleRow}
                         sortBy={sort.sortBy}
                         order={sort.order}
@@ -367,11 +458,20 @@ const DashboardGuidedModeration = ({
                         numericColumns={numericColumns}
                     />
                     <GuidedModerationSection
-                        title="Rows to approve"
-                        description={TO_APPROVE_DESCRIPTION}
+                        title={
+                            stillReleasing
+                                ? 'Rows with no critical error'
+                                : 'Rows to approve'
+                        }
+                        description={
+                            stillReleasing
+                                ? RELEASING_TO_APPROVE_DESCRIPTION
+                                : TO_APPROVE_DESCRIPTION
+                        }
                         rows={toApprove}
                         columns={columns}
                         selected={selected}
+                        selectableRowIds={selectableRowIds}
                         onToggleRow={toggleRow}
                         sortBy={sort.sortBy}
                         order={sort.order}
@@ -399,7 +499,12 @@ DashboardGuidedModeration.propTypes = {
     error: arrayOf(string),
     applying: bool.isRequired,
     applyError: arrayOf(string),
-    list: shape({ name: string, contributor: string }),
+    list: shape({
+        name: string,
+        contributor: string,
+        status: string,
+        still_releasing: bool,
+    }),
     columns: arrayOf(string).isRequired,
     counts: shape({}).isRequired,
     toRemove: arrayOf(shape({ id: number })).isRequired,

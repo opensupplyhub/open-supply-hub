@@ -88,6 +88,7 @@ const GuidedModerationSection = ({
     rows,
     columns,
     selected,
+    selectableRowIds,
     onToggleRow,
     sortBy,
     order,
@@ -96,6 +97,18 @@ const GuidedModerationSection = ({
     numericColumns,
 }) => {
     const sorted = sortRows(rows, sortBy, order, numericColumns);
+
+    /*
+     * `null` means every row may be selected, which is the ordinary case
+     * while a list is being moderated. A list that is still releasing
+     * passes the held rows, and the rows that have gone out are shown
+     * without a working checkbox rather than hidden - a moderator reading
+     * the list needs to see what went out, and offering a checkbox the
+     * server would refuse is worse than showing the row as settled.
+     */
+    const selectable =
+        selectableRowIds === null ? null : new Set(selectableRowIds);
+    const isSelectable = row => selectable === null || selectable.has(row.id);
 
     const sortableHeader = (key, label) => (
         <TableCell
@@ -154,13 +167,20 @@ const GuidedModerationSection = ({
                                                 checked={selected.includes(
                                                     row.id,
                                                 )}
+                                                disabled={!isSelectable(row)}
                                                 onChange={() =>
                                                     onToggleRow(row.id)
                                                 }
                                                 inputProps={{
-                                                    'aria-label': `Select row ${fileRowNumber(
+                                                    'aria-label': isSelectable(
                                                         row,
-                                                    )}`,
+                                                    )
+                                                        ? `Select row ${fileRowNumber(
+                                                              row,
+                                                          )}`
+                                                        : `Row ${fileRowNumber(
+                                                              row,
+                                                          )} has already gone out and cannot be changed`,
                                                 }}
                                             />
                                         </TableCell>
@@ -226,6 +246,7 @@ GuidedModerationSection.defaultProps = {
     order: ASC,
     showSection: false,
     numericColumns: null,
+    selectableRowIds: null,
 };
 
 GuidedModerationSection.propTypes = {
@@ -250,6 +271,9 @@ GuidedModerationSection.propTypes = {
     ).isRequired,
     columns: arrayOf(string).isRequired,
     selected: arrayOf(number).isRequired,
+    // null means every row; a list is only restricted while it is still
+    // releasing rows to their contributor.
+    selectableRowIds: arrayOf(number),
     onToggleRow: func.isRequired,
     sortBy: string,
     order: string,

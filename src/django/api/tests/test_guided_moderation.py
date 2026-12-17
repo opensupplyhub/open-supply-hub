@@ -5,6 +5,8 @@ from django.urls import reverse
 from rest_framework.test import APITestCase
 
 from api.models import (
+    FacilityList,
+    FacilityListItem,
     FacilityListItemErrorTag,
     ListErrorTag,
     ListModerationOverride,
@@ -325,3 +327,141 @@ class GuidedModerationApiTest(APITestCase, GuidedModerationTestBase):
 
         self.assertEqual(response.status_code, 401)
         self.assertEqual(ListModerationOverride.objects.count(), 0)
+
+
+class ReleasingListPayloadTest(APITestCase, GuidedModerationTestBase):
+    '''
+    What the page is told about a v2 list that is approved but still
+    holding rows. The page has no other way to tell such a list from a v1
+    list whose rows have all gone, and it reads APPROVED as finished.
+    '''
+
+    def setUp(self):
+        super().setUp()
+        self.superuser = User.objects.create_superuser(
+            'superuser@example.com', 'superuser'
+        )
+        self.client.login(
+            email='superuser@example.com', password='superuser'
+        )
+        self.held = self.item(0, name='Held Facility')
+        self.gone = self.item(1, name='Published Facility')
+        self.tag(
+            self.held,
+            self.po_box,
+            field='address',
+            source=FacilityListItemErrorTag.Source.AUTOMATED,
+        )
+        self.url = reverse(
+            'facility-list-guided-moderation',
+            args=[self.facility_list.pk],
+        )
+        self.remove_url = reverse(
+            'facility-list-guided-moderation-remove-tag',
+            args=[self.facility_list.pk],
+        )
+
+    def approve_with_the_row_held(self):
+        self.held.status = FacilityListItem.ITEM_PENDING
+        self.held.save()
+        self.facility_list.status = FacilityList.APPROVED
+        self.facility_list.save()
+
+    def test_a_list_being_moderated_is_not_releasing(self):
+        data = self.client.get(self.url).json()
+
+        self.assertFalse(data['list']['still_releasing'])
+        self.assertEqual(data['counts']['waiting'], 0)
+
+    def test_an_approved_list_holding_a_row_is_releasing(self):
+        self.approve_with_the_row_held()
+
+        data = self.client.get(self.url).json()
+
+        self.assertEqual(data['list']['status'], FacilityList.APPROVED)
+        self.assertTrue(data['list']['still_releasing'])
+        self.assertEqual(data['counts']['waiting'], 1)
+
+    def test_an_approved_list_holding_nothing_is_not_releasing(self):
+        self.facility_list.status = FacilityList.APPROVED
+        self.facility_list.save()
+
+        data = self.client.get(self.url).json()
+
+        self.assertFalse(data['list']['still_releasing'])
+        self.assertEqual(data['counts']['waiting'], 0)
+
+    def test_a_rejected_list_is_not_releasing(self):
+        self.held.status = FacilityListItem.ITEM_PENDING
+        self.held.save()
+        self.facility_list.status = FacilityList.REJECTED
+        self.facility_list.save()
+
+        data = self.client.get(self.url).json()
+
+        self.assertFalse(data['list']['still_releasing'])
+        # The row is still held, and still reported as such: a rejected
+        # list is closed, but saying nothing waits would be untrue.
+        self.assertEqual(data['counts']['waiting'], 1)
+
+    def test_a_tag_change_reports_the_list_as_it_now_stands(self):
+        '''
+        Releasing the last held row ends the releasing phase, and the page
+        has to be told, or it goes on offering a mode the server has left.
+        '''
+        self.approve_with_the_row_held()
+
+        response = self.client.post(
+            self.remove_url,
+            json.dumps({
+                'item_ids': [self.held.pk], 'code': 'address_po_box',
+            }),
+            content_type='application/json',
+        )
+
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data['released'], [self.held.pk])
+        self.assertFalse(data['list']['still_releasing'])
+        self.assertEqual(data['counts']['waiting'], 0)
+
+    def test_a_tag_change_leaving_a_row_held_stays_releasing(self):
+        other = self.item(2, name='Other Held Facility')
+        self.tag(
+            other,
+            self.po_box,
+            field='address',
+            source=FacilityListItemErrorTag.Source.AUTOMATED,
+        )
+        other.status = FacilityListItem.ITEM_PENDING
+        other.save()
+        self.approve_with_the_row_held()
+
+        data = self.client.post(
+            self.remove_url,
+            json.dumps({
+                'item_ids': [self.held.pk], 'code': 'address_po_box',
+            }),
+            content_type='application/json',
+        ).json()
+
+        self.assertTrue(data['list']['still_releasing'])
+        self.assertEqual(data['counts']['waiting'], 1)
+
+    def test_a_held_row_carries_its_status_to_the_page(self):
+        '''
+        The page decides which checkboxes work from the row's status, so a
+        held row has to be distinguishable from one that has gone out.
+        '''
+        self.approve_with_the_row_held()
+
+        data = self.client.get(self.url).json()
+
+        statuses = {
+            row['id']: row['status']
+            for row in data['to_remove'] + data['to_approve']
+        }
+        self.assertEqual(
+            statuses[self.held.pk], FacilityListItem.ITEM_PENDING
+        )
+        self.assertEqual(statuses[self.gone.pk], FacilityListItem.PARSED)

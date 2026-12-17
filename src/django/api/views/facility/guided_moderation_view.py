@@ -18,6 +18,7 @@ from rest_framework.response import Response
 
 from api.list_automation.decision import DecisionError, decide
 from api.list_automation.feedback_email import build_draft
+from api.list_automation.list_state import still_releasing
 from api.list_automation.moderation import (
     ModerationError,
     add_tag,
@@ -121,6 +122,39 @@ def _too_large_response(source):
     )
 
 
+def _serialize_list(facility_list, source):
+    return {
+        'id': facility_list.id,
+        'name': facility_list.name,
+        'status': facility_list.status,
+        'contributor': (
+            source.contributor.name if source.contributor else None
+        ),
+        # True for a v2 list: approved, but still holding rows that a
+        # moderator may act on. Without it the page has only the status to
+        # go on, reads APPROVED as finished, and disables the tag controls
+        # on exactly the rows the server would still accept changes to -
+        # leaving no way to release a held row.
+        'still_releasing': still_releasing(facility_list, source),
+    }
+
+
+def _serialize_counts(items, to_remove, to_approve):
+    return {
+        'total': len(items),
+        'to_remove': len(to_remove),
+        'to_approve': len(to_approve),
+        'incomplete_checks': len(
+            [i for i in items if i.automated_check_incomplete]
+        ),
+        # Rows being held for their contributor. Zero on a v1 list, where a
+        # flagged row waits for a decision rather than for a fix.
+        'waiting': len(
+            [i for i in items if i.status == FacilityListItem.ITEM_PENDING]
+        ),
+    }
+
+
 def _get_list_and_source(pk):
     try:
         facility_list = FacilityList.objects.get(pk=pk)
@@ -152,14 +186,7 @@ def guided_moderation(request, pk):
     to_remove, to_approve = split_sections(items)
 
     return Response({
-        'list': {
-            'id': facility_list.id,
-            'name': facility_list.name,
-            'status': facility_list.status,
-            'contributor': (
-                source.contributor.name if source.contributor else None
-            ),
-        },
+        'list': _serialize_list(facility_list, source),
         # The header as uploaded, so the page can show the contributor's
         # columns in their original order rather than dict order.
         'columns': [
@@ -167,14 +194,7 @@ def guided_moderation(request, pk):
             for column in (facility_list.header or '').split(',')
             if column.strip()
         ],
-        'counts': {
-            'total': len(items),
-            'to_remove': len(to_remove),
-            'to_approve': len(to_approve),
-            'incomplete_checks': len(
-                [i for i in items if i.automated_check_incomplete]
-            ),
-        },
+        'counts': _serialize_counts(items, to_remove, to_approve),
         'to_remove': [_serialize_item(item) for item in to_remove],
         'to_approve': [_serialize_item(item) for item in to_approve],
         'catalog': [
@@ -267,11 +287,11 @@ def _override_request(request, pk, apply):
         'changed': result.changed,
         'unchanged': result.unchanged,
         'released': result.released,
-        'counts': {
-            'total': len(items),
-            'to_remove': len(to_remove),
-            'to_approve': len(to_approve),
-        },
+        # The list block too, not only the sections: releasing the last held
+        # row is itself a tag change, and a page left holding the old block
+        # would go on offering a mode the server has just left behind.
+        'list': _serialize_list(facility_list, source),
+        'counts': _serialize_counts(items, to_remove, to_approve),
         'to_remove': [_serialize_item(item) for item in to_remove],
         'to_approve': [_serialize_item(item) for item in to_approve],
     })
