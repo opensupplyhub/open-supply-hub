@@ -93,7 +93,7 @@ describe('the guided moderation feature flag', () => {
                 [ENABLE_GUIDED_MODERATION]: true,
             });
 
-            expect(await findByText(/6 rows waiting/i)).toBeInTheDocument();
+            expect(await findByText(/Fix 6 rows not on OS Hub yet/i)).toBeInTheDocument();
         });
 
         test('offers nothing when the flag is off', async () => {
@@ -102,14 +102,14 @@ describe('the guided moderation feature flag', () => {
             // Wait for the page itself before asserting an absence, so
             // this cannot pass merely because nothing had rendered yet.
             expect(await findByText('Test List')).toBeInTheDocument();
-            expect(queryByText(/rows waiting/i)).not.toBeInTheDocument();
+            expect(queryByText(/not on OS Hub yet/i)).not.toBeInTheDocument();
         });
 
         test('offers nothing while the flags are still loading', async () => {
             const { findByText, queryByText } = renderListPage({}, true);
 
             expect(await findByText('Test List')).toBeInTheDocument();
-            expect(queryByText(/rows waiting/i)).not.toBeInTheDocument();
+            expect(queryByText(/not on OS Hub yet/i)).not.toBeInTheDocument();
         });
     });
 

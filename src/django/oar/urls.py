@@ -320,6 +320,11 @@ internal_apis = [
         name='facility-list-guided-moderation-remove-tag',
     ),
     path(
+        'api/facility-lists/<int:pk>/guided-moderation/held-rows-feedback/',
+        views.held_rows_feedback,
+        name='facility-list-held-rows-feedback',
+    ),
+    path(
         'api/facility-lists/<int:pk>/guided-moderation/feedback-email/',
         views.feedback_email_draft,
         name='facility-list-guided-moderation-feedback-email',
@@ -364,6 +369,11 @@ internal_apis = [
         'api/facility-lists/<int:pk>/held-rows/',
         views.held_rows,
         name='facility-list-held-rows',
+    ),
+    path(
+        'api/facility-lists/<int:pk>/held-rows/fix/',
+        views.fix_held_row_view,
+        name='facility-list-fix-held-row',
     ),
     path(
         'api/facility-lists/<int:pk>/held-rows/request-review/',

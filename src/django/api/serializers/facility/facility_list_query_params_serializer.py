@@ -15,13 +15,17 @@ FACILITY_LIST_ORDERING_CHOICES = (
 )
 
 
+# Not a list status: a filter for approved lists that still hold rows back.
+ROWS_WAITING = 'ROWS_WAITING'
+
+
 class FacilityListQueryParamsSerializer(Serializer):
     contributor = IntegerField(required=False)
     match_responsibility = ChoiceField(choices=MatchResponsibility.CHOICES,
                                        required=False)
     status = ChoiceField(choices=[FacilityList.MATCHED, FacilityList.APPROVED,
                                   FacilityList.REJECTED, FacilityList.PENDING,
-                                  FacilityList.REPLACED],
+                                  FacilityList.REPLACED, ROWS_WAITING],
                          required=False)
     ordering = ChoiceField(choices=FACILITY_LIST_ORDERING_CHOICES,
                            required=False,

@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { withStyles } from '@material-ui/core/styles';
 import { connect } from 'react-redux';
 import { arrayOf, bool, func, number, object, shape, string } from 'prop-types';
@@ -10,12 +10,14 @@ import Typography from '@material-ui/core/Typography';
 import AppGrid from './AppGrid';
 import RequireAuthNotice from './RequireAuthNotice';
 import AskAboutRowDialog from './AskAboutRowDialog';
+import FixHeldRowDialog from './FixHeldRowDialog';
 import { makeHeldRowsStyles } from '../util/styles';
 import {
     fetchHeldRows,
     abandonHeldRows,
     openRowReviewRequest,
     editRowReviewRequest,
+    replaceHeldRow,
     closeRowReviewRequest,
     askAboutRow,
 } from '../actions/heldRows';
@@ -35,13 +37,21 @@ const TITLE = 'Rows waiting on you';
  * Promising a fix goes up "on its own" would leave a contributor watching
  * a row that nothing they can reach is going to move.
  */
+const REMOVED_INTRO =
+    'A moderator reviewed these rows and did not accept them, so they are ' +
+    'not on Open Supply Hub. To add one, fix what the reason describes and ' +
+    'send the row in a new list.';
+
 const INTRO =
     'These rows from your list are not on Open Supply Hub yet. They have ' +
-    'not been deleted. Correct what is listed against a row in your own ' +
-    'file, and it goes up the next time the automated checks run over this ' +
-    'list - the list does not have to be approved again. If you think a ' +
-    'row is already right, ask a person to look at it. The rest of your ' +
-    'list is already live.';
+    'not been deleted. Fix a row here and it is sent to a moderator, who ' +
+    'checks your change before the row goes up - the list does not have ' +
+    'to be approved again. If you think a row is already right, ask a ' +
+    'person to look at it. The rest of your list is already live.';
+
+const FIXED_AND_SENT =
+    'Your changes to this row are saved and a moderator has been asked to ' +
+    'check them. It stays where it is until they answer.';
 
 const NOTHING_WAITING =
     'Nothing from this list is waiting. Every row has either gone up on ' +
@@ -77,7 +87,7 @@ const answerFor = reviewRequest => {
     return null;
 };
 
-const HeldRowBase = ({ classes, row, onAsk }) => {
+const HeldRowBase = ({ classes, row, onAsk, onFix, justFixed }) => {
     const request = row.review_request || null;
     const answer = answerFor(request);
     const waitingOnAPerson = request !== null && !request.outcome;
@@ -131,14 +141,26 @@ const HeldRowBase = ({ classes, row, onAsk }) => {
             <div className={classes.actions}>
                 {waitingOnAPerson ? (
                     <Typography variant="body1" className={classes.note}>
-                        {ASKED_ALREADY}
+                        {justFixed ? FIXED_AND_SENT : ASKED_ALREADY}
                     </Typography>
                 ) : (
-                    <Button variant="outlined" onClick={() => onAsk(row)}>
-                        {answer
-                            ? 'Ask again about this row'
-                            : 'Ask a person to look at this'}
-                    </Button>
+                    <>
+                        {onFix && row.columns && (
+                            <Button
+                                variant="contained"
+                                color="primary"
+                                className={classes.fixButton}
+                                onClick={() => onFix(row)}
+                            >
+                                Fix this row
+                            </Button>
+                        )}
+                        <Button variant="outlined" onClick={() => onAsk(row)}>
+                            {answer
+                                ? 'Ask again about this row'
+                                : 'Ask a person to look at this'}
+                        </Button>
+                    </>
                 )}
             </div>
         </Paper>
@@ -153,6 +175,13 @@ HeldRowBase.propTypes = {
         errors: arrayOf(shape({ what_to_do: string })).isRequired,
     }).isRequired,
     onAsk: func.isRequired,
+    onFix: func,
+    justFixed: bool,
+};
+
+HeldRowBase.defaultProps = {
+    onFix: null,
+    justFixed: false,
 };
 
 export const HeldRow = withStyles(makeHeldRowsStyles)(HeldRowBase);
@@ -164,6 +193,7 @@ const HeldRows = ({
     error,
     list,
     rows,
+    removedRows,
     asking,
     message,
     sending,
@@ -175,7 +205,11 @@ const HeldRows = ({
     editAsk,
     closeAsk,
     sendAsk,
+    rowFixed,
 }) => {
+    const [fixing, setFixing] = useState(null);
+    const [fixedIDs, setFixedIDs] = useState([]);
+
     /*
      * Gated on being signed in, not just guarded below it. These endpoints
      * are contributor-only, so fetching first and rendering the sign-in
@@ -224,8 +258,50 @@ const HeldRows = ({
             </Typography>
 
             {rows.map(row => (
-                <HeldRow key={row.id} row={row} onAsk={openAsk} />
+                <HeldRow
+                    key={row.id}
+                    row={row}
+                    onAsk={openAsk}
+                    onFix={setFixing}
+                    justFixed={fixedIDs.includes(row.id)}
+                />
             ))}
+
+            {removedRows.length > 0 && (
+                <div className={classes.removedSection}>
+                    <Typography variant="h2" className={classes.removedTitle}>
+                        Removed by a moderator ({removedRows.length})
+                    </Typography>
+                    <Typography className={classes.intro}>
+                        {REMOVED_INTRO}
+                    </Typography>
+                    {removedRows.map(row => (
+                        <Paper key={row.id} className={classes.row}>
+                            <Typography className={classes.rowHeading}>
+                                Row {row.row_number}: {row.name}
+                            </Typography>
+                            <Typography>{row.address}</Typography>
+                            <Typography className={classes.removedReason}>
+                                {row.reason}
+                            </Typography>
+                        </Paper>
+                    ))}
+                </div>
+            )}
+
+            {fixing !== null && (
+                <FixHeldRowDialog
+                    listID={listID}
+                    row={fixing}
+                    onClose={() => setFixing(null)}
+                    onSaved={rowFixed}
+                    onFixed={fixed => {
+                        rowFixed(fixed);
+                        setFixedIDs([...fixedIDs, fixed.id]);
+                        setFixing(null);
+                    }}
+                />
+            )}
 
             <AskAboutRowDialog
                 row={asking}
@@ -242,6 +318,7 @@ const HeldRows = ({
 
 HeldRows.defaultProps = {
     error: null,
+    removedRows: [],
     sendError: null,
     list: null,
     asking: null,
@@ -254,6 +331,7 @@ HeldRows.propTypes = {
     error: arrayOf(string),
     list: shape({ name: string }),
     rows: arrayOf(shape({ id: number })).isRequired,
+    removedRows: arrayOf(shape({ id: number, reason: string })),
     asking: shape({ id: number }),
     message: string.isRequired,
     sending: bool.isRequired,
@@ -265,6 +343,7 @@ HeldRows.propTypes = {
     editAsk: func.isRequired,
     closeAsk: func.isRequired,
     sendAsk: func.isRequired,
+    rowFixed: func.isRequired,
 };
 
 function mapStateToProps(
@@ -274,6 +353,7 @@ function mapStateToProps(
             error,
             list,
             rows,
+            removedRows,
             asking,
             message,
             sending,
@@ -295,6 +375,7 @@ function mapStateToProps(
         error,
         list,
         rows,
+        removedRows,
         asking,
         message,
         sending,
@@ -312,6 +393,7 @@ function mapDispatchToProps(dispatch) {
         closeAsk: () => dispatch(closeRowReviewRequest()),
         sendAsk: (listID, itemID, message) =>
             dispatch(askAboutRow(listID, itemID, message)),
+        rowFixed: row => dispatch(replaceHeldRow(row)),
     };
 }
 

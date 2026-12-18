@@ -274,12 +274,15 @@ const FacilityListItems = ({
     const heldRowsButton = rowsWaiting > 0 && (
         <FeatureFlag flag={ENABLE_GUIDED_MODERATION}>
             <Button
-                variant="outlined"
+                variant="contained"
+                color="primary"
                 component={Link}
                 to={makeHeldRowsLink(list.id)}
                 style={facilityListItemsStyles.buttonStyles}
             >
-                {`${rowsWaiting} row${rowsWaiting === 1 ? '' : 's'} waiting`}
+                {`Fix ${rowsWaiting} row${
+                    rowsWaiting === 1 ? '' : 's'
+                } not on OS Hub yet`}
             </Button>
         </FeatureFlag>
     );

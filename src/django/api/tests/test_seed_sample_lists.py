@@ -334,8 +334,13 @@ class SeedSampleListsAutomaticallyTest(SeedSampleListsTest):
                 rows.filter(status=FacilityListItem.ITEM_PENDING).exists(),
                 facility_list.name,
             )
-            self.assertTrue(
-                rows.filter(status=FacilityListItem.PARSED).exists(),
+            # Every row with nothing tagged on it went out. A sample made
+            # of nothing but problems has no such row, which is fine.
+            untagged = rows.filter(error_tags__isnull=True).exclude(
+                automated_check_incomplete=True
+            )
+            self.assertFalse(
+                untagged.exclude(status=FacilityListItem.PARSED).exists(),
                 facility_list.name,
             )
 

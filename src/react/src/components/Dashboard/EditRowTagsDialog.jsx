@@ -29,9 +29,9 @@ import { fileRowNumber } from './guidedModerationSorting';
  * not a detail of the page - it is the rule the whole page runs on.
  */
 const SECTION_RULE =
-    'A row carrying a critical error is a row to remove. Take away its ' +
-    'last critical error and it moves to the rows to approve; add one and ' +
-    'it moves back.';
+    'A row carrying an error or a note is a row to remove. Take away its ' +
+    'last tag and it moves to the rows to approve; add one and it moves ' +
+    'back.';
 
 const SETTLED =
     'This row has already gone out, so its errors can no longer be changed.';

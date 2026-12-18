@@ -92,7 +92,7 @@ const RowReviewQueue = ({
                     be waiting.
                 </Typography>
             )}
-            <Paper>
+            <Paper style={{ overflowX: 'auto' }}>
                 {requests.length === 0 ? (
                     <Typography className={classes.empty}>
                         {(() => {

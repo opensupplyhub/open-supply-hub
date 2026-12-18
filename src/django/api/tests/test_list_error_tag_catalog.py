@@ -11,7 +11,9 @@ class ListErrorTagCatalogTest(TestCase):
     '''
 
     def test_migration_seeds_the_catalog(self):
-        self.assertEqual(ListErrorTag.objects.count(), 20)
+        # The twenty the pipeline emits, and `possible_duplicate`, which
+        # OS Hub works out itself when a review is handed off.
+        self.assertEqual(ListErrorTag.objects.count(), 21)
 
     def test_the_eight_must_fix_codes_are_critical(self):
         critical = set(

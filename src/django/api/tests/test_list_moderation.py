@@ -78,19 +78,30 @@ class GuidedModerationTestBase(TestCase):
 
 
 class SplitSectionsTest(GuidedModerationTestBase):
-    def test_rows_without_critical_tags_are_to_approve(self):
+    def test_a_row_left_with_a_note_is_to_remove(self):
+        # A moderator accepts a row by deleting its tags. One still
+        # carrying a note has not been accepted, so approving removes it.
         clean = self.item(0)
-        suggestion_only = self.item(1)
-        self.tag(suggestion_only, self.spelling, field='name')
+        note_only = self.item(1)
+        self.tag(note_only, self.spelling, field='name')
 
         to_remove, to_approve = split_sections(
             moderation_queryset(self.source)
         )
 
-        self.assertEqual(to_remove, [])
-        self.assertEqual(
-            [i.pk for i in to_approve], [clean.pk, suggestion_only.pk]
+        self.assertEqual([i.pk for i in to_remove], [note_only.pk])
+        self.assertEqual([i.pk for i in to_approve], [clean.pk])
+
+    def test_on_a_releasing_list_a_note_row_is_read_apart(self):
+        note_only = self.item(0)
+        self.tag(note_only, self.spelling, field='name')
+
+        to_remove, to_approve = split_sections(
+            moderation_queryset(self.source), releasing=True
         )
+
+        self.assertEqual(to_remove, [])
+        self.assertEqual([i.pk for i in to_approve], [note_only.pk])
 
     def test_rows_with_a_critical_tag_are_to_remove(self):
         flagged = self.item(0)

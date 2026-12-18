@@ -170,6 +170,43 @@ describe('GuidedModerationSection component', () => {
             </MemoryRouter>,
         );
 
+    it('lets a moderator approve or remove a held row', () => {
+        const onDecideRow = jest.fn();
+        renderSection({ onDecideRow });
+
+        fireEvent.click(screen.getByRole('button', { name: /^Approve row/ }));
+        fireEvent.click(screen.getByRole('button', { name: /^Remove row/ }));
+
+        expect(onDecideRow.mock.calls.map(call => call[1])).toEqual([
+            'approved',
+            'removed',
+        ]);
+    });
+
+    it('offers no row decision where none can be taken', () => {
+        renderSection();
+
+        expect(
+            screen.queryByRole('button', { name: /^Approve row/ }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('marks a tag whose value the contributor edited', () => {
+        renderSection({
+            rows: [
+                row(1, [
+                    {
+                        ...criticalTag,
+                        contributor_edited: true,
+                        note: 'changed "a" to "b"',
+                    },
+                ]),
+            ],
+        });
+
+        expect(screen.getByText('contributor edited')).toBeVisible();
+    });
+
     it('shows the row count in the heading', () => {
         renderSection();
 

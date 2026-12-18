@@ -45,6 +45,8 @@ const initialState = Object.freeze({
     counts: Object.freeze({}),
     toRemove: Object.freeze([]),
     toApprove: Object.freeze([]),
+    // The rows of a part-published list that already went out, or null.
+    published: null,
     catalog: Object.freeze([]),
     /*
      * The last request to run the checks again over the rows with no
@@ -162,6 +164,15 @@ const setSections = (state, data) =>
         },
         toRemove: { $set: data.to_remove || [] },
         toApprove: { $set: data.to_approve || [] },
+        /*
+         * A tag action's reply does not carry these, and the rows that
+         * went out do not change because a tag did, so what the page
+         * already has is kept.
+         */
+        published: {
+            $set:
+                data.published === undefined ? state.published : data.published,
+        },
     });
 
 export default createReducer(

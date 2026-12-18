@@ -9,6 +9,7 @@ import {
     openRowReviewRequest,
     editRowReviewRequest,
     closeRowReviewRequest,
+    replaceHeldRow,
     startAskAboutRow,
     failAskAboutRow,
     completeAskAboutRow,
@@ -19,6 +20,8 @@ const initialState = Object.freeze({
     error: null,
     list: null,
     rows: Object.freeze([]),
+    // Rows a moderator took out, each with the reason they gave.
+    removedRows: Object.freeze([]),
     /*
      * The row being asked about, kept whole rather than by id. The dialog
      * names the row and lists what is holding it, and reading that back out
@@ -49,6 +52,7 @@ export default createReducer(
                 error: { $set: null },
                 list: { $set: data.list || null },
                 rows: { $set: data.held_rows || [] },
+                removedRows: { $set: data.removed_rows || [] },
             }),
         [openRowReviewRequest]: (state, row) =>
             update(state, {
@@ -97,6 +101,18 @@ export default createReducer(
                         row.id === data.itemID
                             ? { ...row, review_request: data.review_request }
                             : row,
+                    ),
+                },
+            }),
+        /*
+         * An edited row is still held: saving sends it to a moderator, it
+         * does not release it. So it is swapped in place, not removed.
+         */
+        [replaceHeldRow]: (state, fixed) =>
+            update(state, {
+                rows: {
+                    $set: state.rows.map(row =>
+                        row.id === fixed.id ? fixed : row,
                     ),
                 },
             }),

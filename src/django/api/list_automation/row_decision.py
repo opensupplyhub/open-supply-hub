@@ -48,6 +48,7 @@ from api.models import FacilityListItem
 from .list_state import closed_reason
 from .locking import lock_list
 from .pending import reconcile
+from .removal import mark_removed
 
 
 class RowDecisionError(Exception):
@@ -179,4 +180,103 @@ def _judge_clean(facility_list, source, item, moderator, note):
         )
         item.refresh_from_db()
 
+    return item
+
+
+class HeldDecision:
+    APPROVED = 'approved'
+    REMOVED = 'removed'
+
+    ALL = (APPROVED, REMOVED)
+
+
+@transaction.atomic
+def decide_held_row(source, item_id, decision, moderator=None, note=''):
+    '''
+    A moderator's own verdict on a row that is being held.
+
+    A held row carries what the checks found, and until now the only thing
+    a moderator could do with it was edit those findings: delete every tag
+    to let the row out, or leave it. Refusing a row meant adding a critical
+    error to it, which says something the moderator did not mean - that the
+    row has a particular fault - when what they meant was "not this one".
+
+    So the two verdicts are named for what they are.
+
+    **Approved** lets the row out. Every tag on it is deleted through the
+    same override path a moderator deleting them one at a time would use, so
+    the log records each finding they overruled, and the row is released
+    because nothing is left holding it.
+
+    **Removed** takes the row out for good. Its tags are left as they were:
+    they are why it was held, and the history of a removed row should still
+    say so. Any request a contributor had open on it is closed, since it
+    can no longer be answered either way.
+
+    Returns the row as it now stands.
+    '''
+    # Imported here because `moderation` builds on this package's other
+    # modules and importing it at the top would be circular.
+    from .moderation import ModerationError, remove_tag
+    from .review_requests import withdraw_for
+
+    if decision not in HeldDecision.ALL:
+        raise RowDecisionError(
+            f'"{decision}" is not a decision this page can record.'
+        )
+
+    facility_list = lock_list(source)
+    reason = closed_reason(facility_list, source)
+    if reason is not None:
+        raise RowDecisionError(reason)
+
+    try:
+        item = (
+            FacilityListItem.objects
+            .select_for_update()
+            .get(pk=item_id, source=source)
+        )
+    except FacilityListItem.DoesNotExist as exc:
+        raise RowDecisionError('That row is not on this list.') from exc
+
+    if item.status != FacilityListItem.ITEM_PENDING:
+        raise RowDecisionError(
+            'This row is not being held, so there is nothing to decide '
+            'about it here.'
+        )
+
+    if decision == HeldDecision.REMOVED:
+        # The reason is the moderator's wording, or what is tagged on the
+        # row when they gave none.
+        mark_removed(item, note)
+        item.save(update_fields=['status', 'processing_results'])
+        withdraw_for([item.pk])
+        return item
+
+    if item.automated_check_incomplete:
+        item.automated_check_incomplete = False
+        item.save(update_fields=['automated_check_incomplete'])
+    codes = sorted({tag.error_tag.code for tag in item.error_tags.all()})
+    try:
+        for code in codes:
+            remove_tag(source, [item.pk], code, moderator)
+    except ModerationError as exc:
+        raise RowDecisionError(str(exc)) from exc
+    # A row held with no tag at all (only an unfinished check) has nothing
+    # for `remove_tag` to settle, so it is reconciled here.
+    reconcile(
+        FacilityListItem.objects
+        .filter(pk=item.pk, status=FacilityListItem.ITEM_PENDING)
+        .prefetch_related('error_tags__error_tag'),
+        moderator=moderator,
+    )
+    item.refresh_from_db()
+    _note(
+        item,
+        ProcessingAction.ITEM_RELEASED,
+        f'{_who(moderator)} approved this row.'
+        + (f' They overruled: {", ".join(codes)}.' if codes else '')
+        + (f' Their note: {note}' if note else ''),
+    )
+    item.save(update_fields=['processing_results'])
     return item

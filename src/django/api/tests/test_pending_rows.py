@@ -82,11 +82,22 @@ class ReconcilePendingTest(GuidedModerationTestBase):
         held.refresh_from_db()
         self.assertEqual(held.status, FacilityListItem.ITEM_PENDING)
 
-    def test_a_suggestion_does_not_hold_a_row_back(self):
-        # Only a critical error holds a row: a suggestion never stopped one
-        # going out.
+    def test_a_note_holds_a_row_back_until_someone_has_read_it(self):
+        # Nobody reviews a list approved without a moderator, so a note on
+        # a row is a note nobody has read. The row waits.
         row = self.item(0)
         self.tag(row, self.spelling, field='name')
+
+        reconcile(self.rows())
+
+        row.refresh_from_db()
+        self.assertEqual(row.status, FacilityListItem.ITEM_PENDING)
+
+    def test_clearing_the_note_lets_the_row_go(self):
+        row = self.item(0)
+        note = self.tag(row, self.spelling, field='name')
+        reconcile(self.rows())
+        note.delete()
 
         reconcile(self.rows())
 

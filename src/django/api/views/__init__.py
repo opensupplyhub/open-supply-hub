@@ -51,7 +51,12 @@ from .facility.list_recheck_view import (
     request_row_recheck,
 )
 from .facility.automation_report_view import automation_report
-from .facility.list_row_review_view import held_rows, request_row_review
+from .facility.held_rows_feedback_view import held_rows_feedback
+from .facility.list_row_review_view import (
+    fix_held_row_view,
+    held_rows,
+    request_row_review,
+)
 from .facility.row_review_queue_view import (
     keep_row_waiting,
     row_review_queue,

@@ -20,6 +20,7 @@ import TableCell from '@material-ui/core/TableCell';
 import TableHead from '@material-ui/core/TableHead';
 import TableRow from '@material-ui/core/TableRow';
 import TableSortLabel from '@material-ui/core/TableSortLabel';
+import Tooltip from '@material-ui/core/Tooltip';
 import Typography from '@material-ui/core/Typography';
 import { makeGuidedModerationSectionStyles } from '../../util/styles';
 
@@ -90,6 +91,8 @@ const GuidedModerationSection = ({
     columns,
     selectableRowIds,
     onEditRow,
+    onDecideRow,
+    deciding,
     sortBy,
     order,
     onSort,
@@ -146,18 +149,18 @@ const GuidedModerationSection = ({
                                     {showSection &&
                                         sortableHeader(SORT_SECTION, 'Section')}
                                     {sortableHeader(SORT_ROW, 'Row')}
+                                    {sortableHeader(SORT_ERRORS, 'Errors')}
                                     {columns.map(column =>
                                         sortableHeader(
                                             columnSortKey(column),
                                             column,
                                         ),
                                     )}
-                                    {sortableHeader(SORT_ERRORS, 'Errors')}
                                     <TableCell
-                                        className={classes.stickyCell}
+                                        className={classes.actionHead}
                                         scope="col"
                                     >
-                                        Edit
+                                        {onDecideRow ? 'Decision' : 'Edit'}
                                     </TableCell>
                                 </TableRow>
                             </TableHead>
@@ -179,32 +182,52 @@ const GuidedModerationSection = ({
                                         <TableCell>
                                             {fileRowNumber(row)}
                                         </TableCell>
-                                        {columns.map(column => (
-                                            <TableCell key={column}>
-                                                {row.columns[column] || ''}
-                                            </TableCell>
-                                        ))}
                                         <TableCell>
                                             <div className={classes.tagList}>
                                                 {row.tags.map(tag => (
-                                                    <Chip
+                                                    <React.Fragment
                                                         key={`${tag.code}-${tag.field}`}
-                                                        label={
-                                                            tag.field
-                                                                ? `${tag.label} (${tag.field})`
-                                                                : tag.label
-                                                        }
-                                                        color={
-                                                            tag.is_critical
-                                                                ? 'secondary'
-                                                                : 'default'
-                                                        }
-                                                        className={
-                                                            tag.is_critical
-                                                                ? classes.criticalChip
-                                                                : classes.suggestionChip
-                                                        }
-                                                    />
+                                                    >
+                                                        <Chip
+                                                            label={
+                                                                tag.field
+                                                                    ? `${tag.label} (${tag.field})`
+                                                                    : tag.label
+                                                            }
+                                                            color={
+                                                                tag.is_critical
+                                                                    ? 'secondary'
+                                                                    : 'default'
+                                                            }
+                                                            className={
+                                                                tag.is_critical
+                                                                    ? classes.criticalChip
+                                                                    : classes.suggestionChip
+                                                            }
+                                                        />
+                                                        {/*
+                                                         * The contributor
+                                                         * changed the flagged
+                                                         * value and nothing
+                                                         * has checked it since.
+                                                         * The note says what
+                                                         * changed; hovering
+                                                         * shows it.
+                                                         */}
+                                                        {tag.contributor_edited && (
+                                                            <Tooltip
+                                                                title={tag.note}
+                                                            >
+                                                                <Chip
+                                                                    label="contributor edited"
+                                                                    variant="outlined"
+                                                                    className={
+                                                                        classes.suggestionChip
+                                                                    }
+                                                                />
+                                                            </Tooltip>
+                                                        )}
+                                                    </React.Fragment>
                                                 ))}
                                             </div>
                                             {row.automated_check_incomplete && (
@@ -232,7 +255,17 @@ const GuidedModerationSection = ({
                                                 </Typography>
                                             )}
                                         </TableCell>
-                                        <TableCell>
+                                        {columns.map(column => (
+                                            <TableCell
+                                                key={column}
+                                                className={classes.dataCell}
+                                            >
+                                                {row.columns[column] || ''}
+                                            </TableCell>
+                                        ))}
+                                        <TableCell
+                                            className={classes.actionCell}
+                                        >
                                             {/*
                                              * The row itself is clickable,
                                              * but a table row cannot be
@@ -275,6 +308,62 @@ const GuidedModerationSection = ({
                                                     ? 'Edit'
                                                     : 'View'}
                                             </Button>
+                                            {/*
+                                             * A moderator's own verdict on
+                                             * a held row. Approve lets it
+                                             * out whatever was tagged on
+                                             * it; Remove takes it out
+                                             * without having to call a
+                                             * note an error first.
+                                             */}
+                                            {onDecideRow && isSelectable(row) && (
+                                                <span
+                                                    className={
+                                                        classes.decideButtons
+                                                    }
+                                                >
+                                                    <Button
+                                                        size="small"
+                                                        variant="outlined"
+                                                        disabled={deciding}
+                                                        className={
+                                                            classes.approveButton
+                                                        }
+                                                        onClick={event => {
+                                                            event.stopPropagation();
+                                                            onDecideRow(
+                                                                row,
+                                                                'approved',
+                                                            );
+                                                        }}
+                                                        aria-label={`Approve row ${fileRowNumber(
+                                                            row,
+                                                        )}`}
+                                                    >
+                                                        Approve
+                                                    </Button>
+                                                    <Button
+                                                        size="small"
+                                                        variant="outlined"
+                                                        disabled={deciding}
+                                                        className={
+                                                            classes.removeButton
+                                                        }
+                                                        onClick={event => {
+                                                            event.stopPropagation();
+                                                            onDecideRow(
+                                                                row,
+                                                                'removed',
+                                                            );
+                                                        }}
+                                                        aria-label={`Remove row ${fileRowNumber(
+                                                            row,
+                                                        )}`}
+                                                    >
+                                                        Remove
+                                                    </Button>
+                                                </span>
+                                            )}
                                         </TableCell>
                                     </TableRow>
                                 ))}
@@ -293,6 +382,8 @@ GuidedModerationSection.defaultProps = {
     showSection: false,
     numericColumns: null,
     selectableRowIds: null,
+    onDecideRow: null,
+    deciding: false,
 };
 
 GuidedModerationSection.propTypes = {
@@ -317,6 +408,9 @@ GuidedModerationSection.propTypes = {
         }),
     ).isRequired,
     columns: arrayOf(string).isRequired,
+    // Given only where a row can be approved or removed one at a time.
+    onDecideRow: func,
+    deciding: bool,
     // null means every row; a list is only restricted while it is still
     // releasing rows to their contributor.
     selectableRowIds: arrayOf(number),

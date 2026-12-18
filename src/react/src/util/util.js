@@ -192,6 +192,8 @@ export const makeGuidedModerationRemoveTagURL = listID =>
  * truthfully say the same thing, so the email the moderator reads is the one
  * for the button they are about to press.
  */
+export const makeHeldRowsFeedbackURL = listID =>
+    `/api/facility-lists/${listID}/guided-moderation/held-rows-feedback/`;
 export const makeGuidedModerationEmailURL = (listID, decision) =>
     `/api/facility-lists/${listID}/guided-moderation/feedback-email/` +
     `?decision=${decision}`;
@@ -207,6 +209,8 @@ export const makeGuidedModerationRecheckURL = listID =>
 export const makeHeldRowsLink = listID => `/lists/${listID}/held-rows`;
 export const makeHeldRowsURL = listID =>
     `/api/facility-lists/${listID}/held-rows/`;
+export const makeFixHeldRowURL = listID =>
+    `/api/facility-lists/${listID}/held-rows/fix/`;
 export const makeRequestRowReviewURL = listID =>
     `/api/facility-lists/${listID}/held-rows/request-review/`;
 

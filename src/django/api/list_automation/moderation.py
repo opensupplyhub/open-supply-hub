@@ -288,9 +288,25 @@ def moderation_queryset(source):
     )
 
 
-def split_sections(items):
-    '''The two sections guided moderation opens with.'''
+def split_sections(items, releasing=False):
+    '''
+    The two sections guided moderation opens with.
+
+    On a list a moderator is still deciding, any tag puts a row in "to
+    remove": approving the list takes out every row that still carries
+    one, note or critical error alike, so the section shows exactly what
+    Approve will remove. Deleting a row's tags is how a moderator accepts
+    it.
+
+    On a list already approved and still holding rows, every row shown is
+    held and nothing is removed in bulk, so the split is only a way of
+    reading them: critical errors first, notes after.
+    '''
     to_remove, to_approve = [], []
     for item in items:
-        (to_remove if item.is_flagged else to_approve).append(item)
+        if releasing:
+            flagged = item.is_flagged
+        else:
+            flagged = len(item.error_tags.all()) > 0
+        (to_remove if flagged else to_approve).append(item)
     return to_remove, to_approve

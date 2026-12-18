@@ -24,7 +24,9 @@ from api.list_automation.decision import (
 )
 from api.list_automation.feedback_email import build_draft
 from api.list_automation.row_decision import (
+    HeldDecision,
     RowDecisionError,
+    decide_held_row,
     decide_unjudged_row,
 )
 from api.list_automation.list_state import (
@@ -33,6 +35,7 @@ from api.list_automation.list_state import (
 )
 from api.list_automation.pending import pending_queryset
 from api.list_automation.recheck import latest_recheck
+from api.list_automation.review_handoff import CONTRIBUTOR_EDITED
 from api.list_automation.moderation import (
     ModerationError,
     add_tag,
@@ -99,6 +102,10 @@ def _serialize_tag(applied):
         'field': applied.field,
         'note': applied.note,
         'source': applied.source,
+        # The contributor changed the flagged value in their review and
+        # nothing has checked the new one. Said on the row so a moderator
+        # does not have to open it to find out.
+        'contributor_edited': CONTRIBUTOR_EDITED in (applied.note or ''),
     }
 
 
@@ -146,6 +153,11 @@ def _published_items(source):
         .exclude(status__in=(
             FacilityListItem.ITEM_PENDING,
             FacilityListItem.ITEM_REMOVED,
+            # Never loaded at all: an exact duplicate of another row, or
+            # a row that could not be read. Counting them as published
+            # tells a moderator more of the list went out than did.
+            FacilityListItem.DUPLICATE,
+            FacilityListItem.ERROR_PARSING,
         ))
         .order_by('row_index')
     )
@@ -306,8 +318,9 @@ def guided_moderation(request, pk):
     if too_large is not None:
         return too_large
 
+    releasing = still_releasing(facility_list, source)
     items = list(_items_to_show(facility_list, source))
-    to_remove, to_approve = split_sections(items)
+    to_remove, to_approve = split_sections(items, releasing=releasing)
 
     return Response({
         'list': _serialize_list(facility_list, source),
@@ -425,7 +438,7 @@ def _override_request(request, pk, apply):
     # The sections after the change, so the page re-renders from the server's
     # view rather than guessing which rows moved.
     items = list(_items_to_show(facility_list, source, releasing=releasing))
-    to_remove, to_approve = split_sections(items)
+    to_remove, to_approve = split_sections(items, releasing=releasing)
     return Response({
         'changed': result.changed,
         'unchanged': result.unchanged,
@@ -496,11 +509,18 @@ def decide_row(request, pk):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
+    # `approved` and `removed` are a moderator's own verdict on a held
+    # row; the other two supply the verdict an unfinished check never gave.
+    decision = request.data.get('decision')
+    decide = (
+        decide_held_row if decision in HeldDecision.ALL
+        else decide_unjudged_row
+    )
     try:
-        item = decide_unjudged_row(
+        item = decide(
             source,
             item_id,
-            request.data.get('decision'),
+            decision,
             moderator=request.user,
             note=note,
         )
@@ -520,7 +540,7 @@ def decide_row(request, pk):
         transaction.on_commit(lambda: submit_jobs(facility_list))
 
     items = list(_items_to_show(facility_list, source, releasing=releasing))
-    to_remove, to_approve = split_sections(items)
+    to_remove, to_approve = split_sections(items, releasing=releasing)
     return Response({
         'decided': item.id,
         'status': item.status,
