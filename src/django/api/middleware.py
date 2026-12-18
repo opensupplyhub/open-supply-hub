@@ -18,6 +18,7 @@ from django.http import HttpResponse
 from api.models import RequestLog
 from api.limits import get_api_block
 from api.middlewares.utils import is_health_check_request
+from api.helpers.rba_instance import is_public_instance
 from oar.rollbar import report_error_to_rollbar
 
 
@@ -139,7 +140,9 @@ class DarkVisitorsMiddleware:
         if is_health_check_request(request):
             return response
 
-        if self.TOKEN:
+        # Dark Visitors runs on public OS Hub only: a private instance's token
+        # secret holds a placeholder (OSDEV-3771).
+        if self.TOKEN and is_public_instance():
             allowed_headers = ['user-agent', 'referer', 'host']
             payload = {
                 'request_path': request.path,

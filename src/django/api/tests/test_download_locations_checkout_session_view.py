@@ -59,6 +59,7 @@ class DownloadLocationsCheckoutSessionViewTest(APITestCase):
 
     @patch('stripe.checkout.Session.create')
     def test_checkout_session_creation_error(self, mock_create):
+        checkout_session.STRIPE_PRICE_ID = "price_test_123"
         mock_create.side_effect = Exception("Stripe error")
 
         response = self.client.post(
@@ -69,6 +70,23 @@ class DownloadLocationsCheckoutSessionViewTest(APITestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn('error', response.data)
         self.assertEqual(response.data['error'], "Stripe error")
+
+    @patch.object(checkout_session, 'STRIPE_PRICE_ID', '')
+    @patch('stripe.checkout.Session.create')
+    def test_checkout_session_without_price_does_not_call_stripe(
+        self, mock_create
+    ):
+        response = self.client.post(
+            self.url,
+            data={'redirect_path': '/facilities'}
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            response.data['error'],
+            "Payment service temporarily unavailable",
+        )
+        mock_create.assert_not_called()
 
     def test_checkout_session_requires_authentication(self):
         self.client.logout()
