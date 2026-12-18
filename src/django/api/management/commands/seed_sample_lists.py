@@ -206,6 +206,16 @@ class Command(BaseCommand):
                 'another on a database you have seeded before.'
             ),
         )
+        parser.add_argument(
+            '--compare',
+            action='store_true',
+            help=(
+                'Seed one matched pair instead of the full set: the same '
+                'rows waiting for a moderator and approved automatically, '
+                'so normal, guided and automatic review can be put side by '
+                'side. Turns the auto-approval switch on.'
+            ),
+        )
 
     @transaction.atomic
     def handle(self, *args, **options):
@@ -220,8 +230,12 @@ class Command(BaseCommand):
         severities = self._severities()
         prefix = options['prefix'].strip()
         automatic = options['auto_approve']
-        if automatic:
+        if automatic or options['compare']:
             self._turn_on_auto_approval()
+
+        if options['compare']:
+            self._seed_comparison(contributor, severities, prefix)
+            return
 
         created = []
         for name, rows, incomplete, note in SAMPLES:
@@ -235,6 +249,96 @@ class Command(BaseCommand):
             created.append((facility_list, len(rows), tagged, note, outcome))
 
         self._report(created, automatic)
+
+    def _seed_comparison(self, contributor, severities, prefix):
+        '''
+        Seed the same rows twice, so the three reviews can be compared.
+
+        There are three ways to review a list and only two list states
+        behind them, which is the thing worth seeing: normal and guided
+        review are the *same* pending list under two interfaces, and the
+        difference is entirely in what the moderator is shown. Automatic
+        review is the one that is actually a different state.
+
+        Both lists hold identical rows for that reason. A comparison where
+        the content differs shows the content, not the review.
+        '''
+        def name_for(suffix):
+            full = f'Comparison - {suffix}'
+            return f'{prefix} {full}'.strip() if prefix else full
+
+        waiting, waiting_tags, _ = self._seed(
+            contributor, name_for('waiting for a moderator'), MIXED, 0,
+            severities, False,
+        )
+        approved, _, outcome = self._seed(
+            contributor, name_for('approved automatically'), MIXED, 0,
+            severities, True,
+        )
+        self._report_comparison(waiting, waiting_tags, approved, outcome)
+
+    def _third_note(self, approved, outcome):
+        '''
+        Describe the third list by what happened to it, not by what was
+        meant to.
+
+        With the rows this seeds, automatic approval always takes the list,
+        so the second branch is unreachable today. It is here because the
+        first branch asserts that rows were published, and a sample that
+        grows an unjudged row later would make that assertion false while
+        the heading above it still read "no moderator at all".
+        '''
+        if approved.status == FacilityList.APPROVED:
+            return (
+                f'{outcome}. The clean rows went out on their own; the '
+                f'flagged ones are waiting for the contributor to fix.'
+            )
+        return (
+            f'{outcome}. Nothing was published, so this list is waiting '
+            f'for a moderator like the one above it - which makes this a '
+            f'comparison of two things rather than three.'
+        )
+
+    def _report_comparison(self, waiting, tags, approved, outcome):
+        self.stdout.write(self.style.SUCCESS(
+            f'Seeded the same {len(MIXED)} rows twice, {tags} tag(s) on '
+            f'each. Three ways to review them:'
+        ))
+        self.stdout.write('')
+        for heading, note, paths in (
+            (
+                '1. Normal review - what a moderator sees today',
+                'No automation. Every row looks alike; nothing is sorted '
+                'or flagged, and the moderator reads all of them.',
+                (f'/lists/{waiting.pk}',),
+            ),
+            (
+                '2. Guided review - the same list, same state',
+                'The checks have split the rows into what to remove and '
+                'what to approve. Nothing has been decided: a moderator '
+                'still presses Approve or Reject.',
+                (f'/dashboard/guided-moderation/{waiting.pk}',),
+            ),
+            (
+                '3. Automatic review - no moderator at all',
+                self._third_note(approved, outcome),
+                (
+                    f'/dashboard/guided-moderation/{approved.pk}',
+                    f'/lists/{approved.pk}/held-rows',
+                ),
+            ),
+        ):
+            self.stdout.write(self.style.SUCCESS(f'  {heading}'))
+            for path in paths:
+                self.stdout.write(f'    {path}')
+            self.stdout.write(f'    {note}')
+            self.stdout.write('')
+        self.stdout.write(
+            'Open 1 and 2 as a superuser, side by side: they are one list, '
+            'so every difference between them is the automation. The '
+            'held-rows page under 3 is what the contributor sees, signed '
+            'in as the account that owns the list.'
+        )
 
     def _turn_on_auto_approval(self):
         '''

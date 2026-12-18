@@ -1,3 +1,4 @@
+from collections import Counter
 from io import StringIO
 
 from django.core.management import call_command
@@ -9,6 +10,7 @@ from waffle.models import Switch
 from api.list_automation.auto_approval import SWITCH as AUTO_APPROVE_SWITCH
 from api.management.commands.check_list_locally import CODES
 from api.management.commands.seed_sample_lists import (
+    Command as SeedSampleListsCommand,
     DEFAULT_CONTRIBUTOR,
     LONG_ROWS,
     SAMPLES,
@@ -440,3 +442,130 @@ class ComparisonSampleTest(SeedSampleListsTest):
             len(flagged) < len(items),
             'needs rows that would have gone out on their own',
         )
+
+
+class CompareModeTest(SeedSampleListsTest):
+    '''
+    --compare exists to answer one question: what does the automation
+    change? It can only answer it if the two lists differ in nothing but
+    their review, so these tests are mostly about what stays the same.
+    '''
+
+    def ordered_rows(self, facility_list):
+        return list(self.rows_of(facility_list).order_by('row_index'))
+
+    def test_it_seeds_exactly_two_lists(self):
+        self.seed(compare=True)
+
+        self.assertEqual(len(self.lists()), 2)
+
+    def test_one_waits_for_a_moderator_and_one_is_approved(self):
+        self.seed(compare=True)
+
+        waiting, approved = self.lists()
+        self.assertEqual(waiting.status, FacilityList.PENDING)
+        self.assertEqual(approved.status, FacilityList.APPROVED)
+
+    def test_the_two_lists_hold_the_same_rows(self):
+        '''
+        The comparison is worthless if the content differs: a difference
+        in what the pages show would be a difference in the lists.
+        '''
+        self.seed(compare=True)
+
+        waiting, approved = self.lists()
+        self.assertEqual(
+            [
+                (item.name, item.address, item.country_code)
+                for item in self.ordered_rows(waiting)
+            ],
+            [
+                (item.name, item.address, item.country_code)
+                for item in self.ordered_rows(approved)
+            ],
+        )
+
+    def test_the_two_lists_carry_the_same_tags(self):
+        self.seed(compare=True)
+
+        waiting, approved = self.lists()
+        self.assertEqual(
+            [sorted(t.error_tag.code for t in item.error_tags.all())
+             for item in self.ordered_rows(waiting)],
+            [sorted(t.error_tag.code for t in item.error_tags.all())
+             for item in self.ordered_rows(approved)],
+        )
+
+    def test_the_approved_list_holds_its_flagged_rows_and_sends_the_rest(self):
+        self.seed(compare=True)
+
+        _, approved = self.lists()
+        statuses = Counter(
+            item.status for item in self.ordered_rows(approved)
+        )
+        self.assertGreater(statuses[FacilityListItem.ITEM_PENDING], 0)
+        self.assertGreater(statuses[FacilityListItem.PARSED], 0)
+
+    def test_the_waiting_list_holds_nothing_back(self):
+        '''
+        Nothing has been decided on it, so no row is waiting for anyone.
+        Its flagged rows are a suggestion on a page, not a state.
+        '''
+        self.seed(compare=True)
+
+        waiting, _ = self.lists()
+        self.assertEqual(
+            [item.status for item in self.ordered_rows(waiting)],
+            [FacilityListItem.PARSED] * len(self.ordered_rows(waiting)),
+        )
+
+    def test_it_prints_all_three_reviews_with_their_urls(self):
+        output = self.seed(compare=True)
+
+        waiting, approved = self.lists()
+        self.assertIn(f'/lists/{waiting.pk}', output)
+        self.assertIn(f'/dashboard/guided-moderation/{waiting.pk}', output)
+        self.assertIn(f'/dashboard/guided-moderation/{approved.pk}', output)
+        self.assertIn(f'/lists/{approved.pk}/held-rows', output)
+
+    def test_it_turns_the_auto_approval_switch_on(self):
+        self.seed(compare=True)
+
+        self.assertTrue(
+            Switch.objects.get(name=AUTO_APPROVE_SWITCH).active
+        )
+
+    def test_the_prefix_still_applies(self):
+        self.seed(compare=True, prefix='demo')
+
+        for facility_list in self.lists():
+            self.assertTrue(facility_list.name.startswith('demo '))
+
+    def test_it_does_not_seed_the_whole_sample_set(self):
+        '''
+        --compare is the small, legible demo. Seeding the full set beside
+        it would bury the pair it exists to show.
+        '''
+        output = self.seed(compare=True)
+
+        self.assertNotIn('Sample 1', output)
+        self.assertEqual(
+            FacilityList.objects.filter(name__contains='Sample').count(), 0
+        )
+
+    def test_the_third_note_follows_what_happened_to_the_list(self):
+        '''
+        The heading says "no moderator at all". The note under it must not
+        claim rows were published when the list is still waiting.
+        '''
+        command = SeedSampleListsCommand()
+        approved = FacilityList(status=FacilityList.APPROVED)
+        waiting = FacilityList(status=FacilityList.PENDING)
+
+        self.assertIn(
+            'went out on their own',
+            command._third_note(approved, 'approved automatically: 9 of 13'),
+        )
+        refused = command._third_note(waiting, 'left for a moderator: x')
+        self.assertIn('Nothing was published', refused)
+        self.assertNotIn('went out on their own', refused)

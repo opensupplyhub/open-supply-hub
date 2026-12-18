@@ -127,6 +127,48 @@ hand (`V1 …`), once approved automatically (`V2 …`):
 | Sample 4 — the checks did not finish | Three rows nothing finished judging. **Automatic approval refuses this one** — open it to see why a person is still needed |
 | Sample 5 — long enough to scroll | 45 rows, for sorting and the scrolling box |
 
+## The three reviews side by side
+
+To compare what a moderator does today against what the automation changes,
+seed the matched pair:
+
+```bash
+./scripts/manage seed_sample_lists --compare
+```
+
+It seeds the same rows twice and prints the three ways to review them:
+
+| | Where | What it is |
+| --- | --- | --- |
+| **Normal review** | `/lists/<waiting id>` | Today's page. Every row looks alike; the moderator reads all of them |
+| **Guided review** | `/dashboard/guided-moderation/<waiting id>` | The same list, in the same state, split into what to remove and what to approve. Nothing is decided — a moderator still presses Approve |
+| **Automatic review** | `/dashboard/guided-moderation/<approved id>` | No moderator at all. The clean rows went out; the flagged ones are held |
+
+The first two are **one list**, so every difference between them is the
+automation and nothing else. The third is the one that is genuinely in a
+different state. `/lists/<approved id>/held-rows` is what the contributor
+sees of it, signed in as the account that owns it.
+
+`./scripts/manage show_demo_lists` prints the ids and state of everything
+seeded, along with both switches, whenever the output above has scrolled
+away.
+
+## Starting the demo over
+
+Re-running a seeder adds lists, it does not replace them, so a queue with
+four copies of each sample is the usual way a demo database goes wrong. To
+clear it out:
+
+```bash
+./scripts/manage reset_demo_lists
+```
+
+It lists what it is about to delete and waits for you to type `delete`.
+Add `--noinput` to skip the prompt, or `--contributor-email <address>` to
+delete only one contributor's lists and leave everyone else's alone. It
+deletes lists, their rows and their tags; the accounts stay, so the
+seeders still have a contributor to attach to afterwards.
+
 ## Both halves at once
 
 The feature is behind two waffle switches, which the seeders turn on:
