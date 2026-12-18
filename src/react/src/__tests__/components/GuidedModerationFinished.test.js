@@ -10,6 +10,7 @@ import {
     isDecided,
     pageMode,
     sectionCopy,
+    tagHelp,
     wasApproved,
 } from '../../components/Dashboard/DashboardGuidedModeration';
 
@@ -96,19 +97,19 @@ describe('the section headings', () => {
 
 describe('the summary line', () => {
     it('counts work to do while the list is open', () => {
-        expect(countsSentence(2, 8, false, false)).toBe(
+        expect(countsSentence(2, 8, OPEN, false)).toBe(
             '2 to remove, 8 to approve.',
         );
     });
 
     it('counts what happened once it is approved', () => {
-        expect(countsSentence(0, 8, true, true)).toBe(
+        expect(countsSentence(0, 8, FINISHED_APPROVED, true)).toBe(
             '0 removed, 8 loaded onto Open Supply Hub.',
         );
     });
 
     it('says plainly that a rejected list loaded nothing', () => {
-        const sentence = countsSentence(2, 8, true, false);
+        const sentence = countsSentence(2, 8, FINISHED_REJECTED, false);
 
         expect(sentence).toMatch(/rejected/);
         expect(sentence).toMatch(/no rows were loaded/);
@@ -121,7 +122,7 @@ describe('the summary line', () => {
          * so any total built from them contradicts the "N rows from X"
          * that opens the same line.
          */
-        expect(countsSentence(2, 8, true, false)).not.toMatch(/\b10\b/);
+        expect(countsSentence(2, 8, FINISHED_REJECTED, false)).not.toMatch(/\b10\b/);
     });
 });
 
@@ -153,5 +154,37 @@ describe('a list the automation decided while holding rows', () => {
         const decision = { list: { status: 'IN_PROGRESS' } };
 
         expect(wasApproved(decision, listWith('PENDING'))).toBe(true);
+    });
+});
+
+/*
+ * The third tense. A releasing list was given the undecided wording: a
+ * summary reading "4 to remove, 0 to approve" and help telling a moderator
+ * that clearing an error "moves it down to the rows to approve" - on a
+ * page whose sections are headed "Rows with a critical error" and "Rows
+ * with no critical error", where clearing the last error does not move a
+ * row down a list, it puts it on Open Supply Hub.
+ */
+describe('the wording on a list that is still releasing', () => {
+    it('counts why rows are held, not what to decide', () => {
+        const sentence = countsSentence(4, 0, RELEASING, false);
+
+        expect(sentence).toContain('held by a critical error');
+        expect(sentence).not.toContain('to remove');
+        expect(sentence).not.toContain('to approve');
+    });
+
+    it('does not send a moderator to a section that is not there', () => {
+        const help = tagHelp(RELEASING, false);
+
+        expect(help).toContain('Open Supply Hub');
+        expect(help).not.toContain('rows to approve');
+        expect(help).not.toContain('row to remove');
+    });
+
+    it('still gives each of the other states its own help', () => {
+        expect(tagHelp(OPEN, false)).toContain('rows to approve');
+        expect(tagHelp(FINISHED_APPROVED, true)).toContain('closed');
+        expect(tagHelp(FINISHED_REJECTED, false)).toContain('closed');
     });
 });

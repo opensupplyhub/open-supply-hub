@@ -86,6 +86,7 @@ const GuidedModerationSection = ({
     classes,
     title,
     description,
+    note,
     rows,
     columns,
     selectableRowIds,
@@ -132,9 +133,24 @@ const GuidedModerationSection = ({
             <Typography variant="title" className={classes.heading}>
                 {`${title} (${rows.length})`}
             </Typography>
-            <Typography variant="body1" className={classes.description}>
-                {description}
-            </Typography>
+            {/*
+             * The description is about the rows in this section, so with
+             * none it asserts all of that about nothing - "They are
+             * waiting because their automated checks did not finish"
+             * directly above "No rows." The note is about rows in another
+             * section, which is exactly when an empty one still has
+             * something to say, so it is not held back with it.
+             */}
+            {rows.length > 0 && (
+                <Typography variant="body1" className={classes.description}>
+                    {description}
+                </Typography>
+            )}
+            {note !== '' && (
+                <Typography variant="body1" className={classes.description}>
+                    {note}
+                </Typography>
+            )}
             <Paper>
                 {rows.length === 0 ? (
                     <Typography className={classes.empty}>No rows.</Typography>
@@ -288,6 +304,7 @@ const GuidedModerationSection = ({
 };
 
 GuidedModerationSection.defaultProps = {
+    note: '',
     sortBy: SORT_ROW,
     order: ASC,
     showSection: false,
@@ -299,6 +316,11 @@ GuidedModerationSection.propTypes = {
     classes: object.isRequired,
     title: string.isRequired,
     description: string.isRequired,
+    /*
+     * Something true about rows that are not in this section - which is
+     * why it shows even when this one is empty.
+     */
+    note: string,
     rows: arrayOf(
         shape({
             id: number.isRequired,

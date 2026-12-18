@@ -45,6 +45,13 @@ const initialState = Object.freeze({
     counts: Object.freeze({}),
     toRemove: Object.freeze([]),
     toApprove: Object.freeze([]),
+    /*
+     * The rows that already went out, on a list still releasing: a bounded
+     * sample and the true count. Null while a moderator is still deciding,
+     * because nothing has gone out yet and the section would be an empty
+     * box.
+     */
+    published: null,
     catalog: Object.freeze([]),
     /*
      * The last request to run the checks again over the rows with no
@@ -162,6 +169,12 @@ const setSections = (state, data) =>
         },
         toRemove: { $set: data.to_remove || [] },
         toApprove: { $set: data.to_approve || [] },
+        /*
+         * Every response that carries the two sections carries this, so a
+         * tag action keeps it in step: releasing a row moves it out of the
+         * held rows and into these.
+         */
+        published: { $set: data.published || null },
     });
 
 export default createReducer(

@@ -53,11 +53,36 @@ const releasingPayload = {
     },
     to_remove: [row(1, WAITING, [criticalTag])],
     to_approve: [row(2, 'PARSED')],
+    /*
+     * The rows that already went out. The page says "the rest of the list
+     * is already on Open Supply Hub" in its summary, so it has to be able
+     * to show them.
+     */
+    published: {
+        total: 1,
+        shown: 1,
+        rows: [
+            {
+                id: 2,
+                row_index: 2,
+                name: 'Facility 2',
+                address: 'PO Box 1',
+                country_code: 'BD',
+                status: 'PARSED',
+                columns: {
+                    country: 'BD',
+                    name: 'Facility 2',
+                    address: 'PO Box 1',
+                },
+            },
+        ],
+    },
     catalog: [{ code: 'address_po_box', label: 'PO Box address' }],
 };
 
 const moderatedPayload = {
     ...releasingPayload,
+    published: null,
     list: {
         id: 7,
         name: 'Test List',
@@ -331,5 +356,42 @@ describe('GuidedModerationReducer, a tag change while releasing', () => {
 
         expect(after.list.still_releasing).toBe(true);
         expect(after.counts.waiting).toBe(1);
+    });
+});
+
+/*
+ * The server sent these all along and the section was built to show them,
+ * but the reducer dropped the field on its way through, so the prop stayed
+ * at its default of null and the section rendered nothing. The page told a
+ * moderator the rest of the list was already on Open Supply Hub and then
+ * showed them none of it.
+ */
+describe('the rows that already went out', () => {
+    beforeEach(() => {
+        jest.clearAllMocks();
+        apiRequest.get.mockResolvedValue({ data: releasingPayload });
+    });
+
+    it('reaches the page from the response', async () => {
+        renderPage();
+
+        // The heading carries its count; the summary sentence above says
+        // the same words, so match the heading's shape rather than the
+        // phrase.
+        await waitFor(() =>
+            expect(
+                sectionHeading('Already on Open Supply Hub'),
+            ).toBeInTheDocument(),
+        );
+    });
+
+    it('is not drawn on a list still being moderated', async () => {
+        apiRequest.get.mockResolvedValue({ data: moderatedPayload });
+        renderPage();
+
+        await waitFor(() => sectionHeading('Rows to remove'));
+        expect(
+            queryHeading('Already on Open Supply Hub'),
+        ).not.toBeInTheDocument();
     });
 });

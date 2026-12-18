@@ -189,6 +189,17 @@ const TAG_HELP =
     'critical error is a row to remove, so taking away its last critical ' +
     'error moves it down to the rows to approve.';
 
+/*
+ * The same instruction in the tense a releasing list is in. TAG_HELP sends
+ * a moderator looking for "the rows to approve", a section that is headed
+ * "Rows with no critical error" here - and clearing the last error does
+ * not move a held row down a list, it puts it on Open Supply Hub.
+ */
+const RELEASING_TAG_HELP =
+    'Open a row to see and change the errors on it. Clearing the last ' +
+    'critical error on a held row releases it onto Open Supply Hub. A row ' +
+    'held because its checks never finished is not released by this.';
+
 const DECIDE_HELP =
     'When the two sections are right, approve or reject the list. You read ' +
     'and can edit the contributor email before anything happens. Approve ' +
@@ -394,13 +405,19 @@ export const pageMode = (finished, approvedOutcome, stillReleasing) => {
  * whole of the difference: on an open list they are work to do, and on a
  * closed one they are what happened.
  */
-export const countsSentence = (
-    toRemove,
-    toApprove,
-    finished,
-    approvedOutcome,
-) => {
-    if (!finished) {
+export const countsSentence = (toRemove, toApprove, mode, approvedOutcome) => {
+    if (mode === RELEASING) {
+        /*
+         * A releasing list shows only its held rows, so these are not "to
+         * remove" and "to approve" - nothing here is waiting on a
+         * moderator's decision. They are the two reasons a row is held.
+         */
+        return (
+            `${toRemove} held by a critical error, ${toApprove} held ` +
+            'because their checks never finished.'
+        );
+    }
+    if (mode === OPEN) {
         return `${toRemove} to remove, ${toApprove} to approve.`;
     }
     if (approvedOutcome) {
@@ -417,6 +434,22 @@ export const countsSentence = (
 
 const finishedHelp = approvedOutcome =>
     approvedOutcome ? FINISHED_HELP_APPROVED : FINISHED_HELP_REJECTED;
+
+/*
+ * Which instruction belongs over the sections, in the tense the list is
+ * actually in. All three states, not the two this had: a releasing list
+ * was given the undecided wording and told a moderator to move rows
+ * between sections it no longer has.
+ */
+export const tagHelp = (mode, approvedOutcome) => {
+    if (mode === RELEASING) {
+        return RELEASING_TAG_HELP;
+    }
+    if (mode === OPEN) {
+        return TAG_HELP;
+    }
+    return finishedHelp(approvedOutcome);
+};
 
 const decidedMessage = (decision, list) => {
     /*
@@ -661,7 +694,7 @@ const DashboardGuidedModeration = ({
                 } where the checks did not finish, ${countsSentence(
                     remaining.length,
                     approved.length,
-                    finished,
+                    mode,
                     approvedOutcome,
                 )}`}
                 {stillReleasing &&
@@ -742,7 +775,7 @@ const DashboardGuidedModeration = ({
 
             <Paper className={classes.controls}>
                 <Typography className={classes.tagHelp}>
-                    {finished ? finishedHelp(approvedOutcome) : TAG_HELP}
+                    {tagHelp(mode, approvedOutcome)}
                 </Typography>
                 <div className={classes.spacer} />
                 <FormControlLabel
@@ -860,10 +893,12 @@ const DashboardGuidedModeration = ({
                     <GuidedModerationSection
                         title={sectionCopy(REMOVE_SECTION, mode).title}
                         description={
-                            sectionCopy(REMOVE_SECTION, mode).description +
-                            (mode === OPEN
+                            sectionCopy(REMOVE_SECTION, mode).description
+                        }
+                        note={
+                            mode === OPEN
                                 ? alsoRemovedNote(removedOnApprove)
-                                : '')
+                                : ''
                         }
                         rows={remaining}
                         columns={columns}
@@ -989,6 +1024,7 @@ function mapStateToProps(
             counts,
             toRemove,
             toApprove,
+            published,
             catalog,
             recheck,
             asking,
@@ -1019,6 +1055,7 @@ function mapStateToProps(
         counts,
         toRemove,
         toApprove,
+        published,
         catalog,
         recheck,
         asking,
