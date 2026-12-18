@@ -131,7 +131,15 @@ def auto_approve(facility_list, source, checked_rows, submit=None):
 
     report = reconcile(items)
 
-    facility_list.status = FacilityList.APPROVED
+    # IN_PROGRESS while anything is still held, APPROVED only when the
+    # whole list got through. Approving a list whose every row was held -
+    # which is exactly what a badly prepared upload produces - told a
+    # moderator it was finished when not one of its rows had gone out.
+    facility_list.status = (
+        FacilityList.IN_PROGRESS
+        if report.made_pending
+        else FacilityList.APPROVED
+    )
     # Deliberately no `status_change_by`: nobody changed it. Leaving it
     # empty is what tells a report which lists went out without a person,
     # which is the number v2 has to be able to answer for.

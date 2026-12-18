@@ -38,7 +38,7 @@ from api.models import (
     ListModerationOverride,
 )
 
-from .list_state import closed_reason, pending_only
+from .list_state import closed_reason, pending_only, settle_status
 from .locking import lock_list
 from .pending import reconcile
 
@@ -139,7 +139,7 @@ def _check_still_open(facility_list, source):
     return pending_only(facility_list)
 
 
-def _settle(items, pending_rows_only, moderator):
+def _settle(facility_list, source, items, pending_rows_only, moderator):
     '''
     Put the rows this override touched back into the right status.
 
@@ -166,7 +166,12 @@ def _settle(items, pending_rows_only, moderator):
         .filter(pk__in=[item.pk for item in items])
         .prefetch_related('error_tags__error_tag')
     )
-    return reconcile(fresh, moderator=moderator).released
+    released = reconcile(fresh, moderator=moderator).released
+    if released:
+        # A moderator clearing the last critical error on the last held row
+        # finishes the list, exactly as a recheck releasing it would.
+        settle_status(facility_list, source)
+    return released
 
 
 @transaction.atomic
@@ -178,7 +183,8 @@ def add_tag(source, item_ids, code, moderator, field='', note=''):
     Rows that already carry the tag are left alone and reported as unchanged,
     so re-submitting the same action does not inflate the override log.
     '''
-    pending_rows_only = _check_still_open(lock_list(source), source)
+    facility_list = lock_list(source)
+    pending_rows_only = _check_still_open(facility_list, source)
     entry = _catalog_entry(code)
     items = _items_for(source, item_ids, pending_rows_only)
 
@@ -211,7 +217,9 @@ def add_tag(source, item_ids, code, moderator, field='', note=''):
     return OverrideResult(
         changed=changed,
         unchanged=unchanged,
-        released=_settle(items, pending_rows_only, moderator),
+        released=_settle(
+            facility_list, source, items, pending_rows_only, moderator
+        ),
     )
 
 
@@ -230,7 +238,8 @@ def remove_tag(source, item_ids, code, moderator, field=None):
     override log records who did it either way. A retired code can be deleted
     too, because rows tagged before it was retired still carry it.
     '''
-    pending_rows_only = _check_still_open(lock_list(source), source)
+    facility_list = lock_list(source)
+    pending_rows_only = _check_still_open(facility_list, source)
     entry = _catalog_entry(code, require_active=False)
     items = _items_for(source, item_ids, pending_rows_only)
 
@@ -266,7 +275,9 @@ def remove_tag(source, item_ids, code, moderator, field=None):
     return OverrideResult(
         changed=changed,
         unchanged=unchanged,
-        released=_settle(items, pending_rows_only, moderator),
+        released=_settle(
+            facility_list, source, items, pending_rows_only, moderator
+        ),
     )
 
 

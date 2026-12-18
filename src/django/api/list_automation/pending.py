@@ -36,6 +36,7 @@ from django.utils import timezone
 from api.constants import ProcessingAction
 from api.models import FacilityListItem
 
+from .list_state import settle_status
 from .locking import lock_list
 from .review_requests import close_for
 
@@ -187,10 +188,18 @@ def release_fixed_rows(facility_list, source, submit=None):
 
     Returns how many rows were released.
     '''
-    lock_list(source)
+    # The locked copy, not the caller's: the status this is about to act on
+    # has to be the one read under the lock. A caller holding a copy fetched
+    # before the lock could see APPROVED where the row is IN_PROGRESS, and
+    # the list would stay labelled in progress with nothing left waiting.
+    locked = lock_list(source)
     report = reconcile(pending_queryset(source))
 
-    if report.released and submit is not None:
-        transaction.on_commit(lambda: submit(facility_list))
+    if report.released:
+        # Releasing the last held row is what finishes an in-progress list,
+        # and the list's own status is not this caller's to work out.
+        settle_status(locked, source)
+        if submit is not None:
+            transaction.on_commit(lambda: submit(facility_list))
 
     return len(report.released)

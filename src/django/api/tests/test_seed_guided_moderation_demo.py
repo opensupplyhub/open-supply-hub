@@ -279,7 +279,11 @@ class SeedDemoWithV2Test(TestCase):
     def test_it_seeds_a_list_the_automation_approved_on_its_own(self):
         self.seed()
 
-        approved = FacilityList.objects.get(status=FacilityList.APPROVED)
+        # In progress rather than approved: the demo list exists to hold
+        # rows back, so some of it is always still waiting.
+        approved = FacilityList.objects.get(
+            status=FacilityList.IN_PROGRESS
+        )
         # Nobody decided it. That empty field is what the report counts, so
         # a demo that filled it in would show nothing.
         self.assertIsNone(approved.status_change_by)
@@ -288,7 +292,9 @@ class SeedDemoWithV2Test(TestCase):
     def test_the_approved_list_holds_some_rows_and_releases_the_rest(self):
         self.seed()
 
-        approved = FacilityList.objects.get(status=FacilityList.APPROVED)
+        approved = FacilityList.objects.get(
+            status=FacilityList.IN_PROGRESS
+        )
         items = FacilityListItem.objects.filter(
             source__facility_list=approved
         )
@@ -323,7 +329,7 @@ class SeedDemoWithV2Test(TestCase):
 
         self.assertEqual(
             FacilityList.objects.filter(
-                status=FacilityList.APPROVED
+                status__in=FacilityList.PUBLISHED_STATUSES
             ).count(),
             1,
         )

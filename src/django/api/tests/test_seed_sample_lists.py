@@ -292,7 +292,7 @@ class SeedSampleListsAutomaticallyTest(SeedSampleListsTest):
 
         approved = [
             fl for fl in self.lists()
-            if fl.status == FacilityList.APPROVED
+            if fl.status in FacilityList.PUBLISHED_STATUSES
         ]
         self.assertEqual(len(approved), len(SAMPLES) - 1)
         for facility_list in approved:
@@ -325,7 +325,8 @@ class SeedSampleListsAutomaticallyTest(SeedSampleListsTest):
 
         approved = [
             fl for fl in self.lists()
-            if fl.status == FacilityList.APPROVED and self.codes_on(fl)
+            if fl.status in FacilityList.PUBLISHED_STATUSES
+            and self.codes_on(fl)
         ]
         self.assertTrue(approved)
         for facility_list in approved:
@@ -464,7 +465,9 @@ class CompareModeTest(SeedSampleListsTest):
 
         waiting, approved = self.lists()
         self.assertEqual(waiting.status, FacilityList.PENDING)
-        self.assertEqual(approved.status, FacilityList.APPROVED)
+        # In progress rather than approved: the same rows that make the
+        # comparison worth seeing leave some of them held.
+        self.assertEqual(approved.status, FacilityList.IN_PROGRESS)
 
     def test_the_two_lists_hold_the_same_rows(self):
         '''

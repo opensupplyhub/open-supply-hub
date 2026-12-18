@@ -16,9 +16,12 @@ class ContributorFacilityListViewSet(ReadOnlyModelViewSet):
     View Facility Lists that are both active and approved filtered by
     Contributor.
     """
+    # An in-progress list counts as an approved one here: the rows it
+    # released really are on Open Supply Hub, and leaving it out would hide
+    # a live list from the API until its last held row was resolved.
     queryset = FacilityList.objects.filter(
         source__is_active=True,
-        status=FacilityList.APPROVED
+        status__in=FacilityList.PUBLISHED_STATUSES
     )
 
     @swagger_auto_schema(manual_parameters=[Parameter(

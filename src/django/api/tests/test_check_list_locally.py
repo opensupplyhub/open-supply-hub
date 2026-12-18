@@ -426,7 +426,8 @@ class CheckListLocallyAutoApprovalTest(TestCase):
         self.facility_list.refresh_from_db()
         clean.refresh_from_db()
         flagged.refresh_from_db()
-        self.assertEqual(self.facility_list.status, FacilityList.APPROVED)
+        # In progress: the clean row went out, the flagged one is held.
+        self.assertEqual(self.facility_list.status, FacilityList.IN_PROGRESS)
         self.assertEqual(clean.status, FacilityListItem.PARSED)
         self.assertEqual(flagged.status, FacilityListItem.ITEM_PENDING)
 
@@ -464,7 +465,7 @@ class CheckListLocallyAutoApprovalTest(TestCase):
         self.check()
         self.facility_list.refresh_from_db()
         flagged.refresh_from_db()
-        self.assertEqual(self.facility_list.status, FacilityList.APPROVED)
+        self.assertEqual(self.facility_list.status, FacilityList.IN_PROGRESS)
         self.assertEqual(flagged.status, FacilityListItem.ITEM_PENDING)
 
         # The contributor repairs the address, and the checks run again.
@@ -474,6 +475,9 @@ class CheckListLocallyAutoApprovalTest(TestCase):
 
         flagged.refresh_from_db()
         clean.refresh_from_db()
+        self.facility_list.refresh_from_db()
         self.assertEqual(flagged.status, FacilityListItem.PARSED)
+        # The last held row went out, so the list is finished with.
+        self.assertEqual(self.facility_list.status, FacilityList.APPROVED)
         self.assertIn('have been released', output)
         self.assertNotIn('moderator queue', output)

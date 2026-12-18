@@ -45,7 +45,7 @@ from django.utils import timezone
 from api.constants import ProcessingAction
 from api.models import FacilityListItem
 
-from .list_state import closed_reason
+from .list_state import closed_reason, settle_status
 from .locking import lock_list
 from .pending import reconcile
 
@@ -123,8 +123,15 @@ def decide_unjudged_row(source, item_id, decision, moderator=None, note=''):
         )
 
     if decision == Decision.REMOVED:
-        return _remove(item, moderator, note)
-    return _judge_clean(facility_list, source, item, moderator, note)
+        item = _remove(item, moderator, note)
+    else:
+        item = _judge_clean(facility_list, source, item, moderator, note)
+
+    # Both decisions can take the list's last held row out of the hold - one
+    # by removing it, the other by letting it through - and a list with
+    # nothing left waiting is simply approved.
+    settle_status(facility_list, source)
+    return item
 
 
 def _remove(item, moderator, note):

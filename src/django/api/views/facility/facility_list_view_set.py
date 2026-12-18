@@ -39,6 +39,7 @@ from contricleaner.constants import (
     UNSUPPORTED_FILE_TYPE_MESSAGE,
 )
 from api.exceptions import ServiceUnavailableException
+from api.list_automation.list_state import settle_status
 from api.list_automation.review_requests import withdraw_for
 from ...facility_history import create_dissociate_match_change_reason
 from ...mail import (
@@ -763,6 +764,10 @@ class FacilityListViewSet(ModelViewSet):
                 # without going through `pending.reconcile`, which is where
                 # every other exit closes its request.
                 withdraw_for([facility_list_item.pk])
+                # Same reason the request is closed here: this is an exit
+                # from the hold, so the list it leaves behind may now have
+                # nothing waiting and be finished rather than in progress.
+                settle_status(facility_list, facility_list.source)
 
             else:
                 # Call `save` in a loop rather than use `update` to make sure

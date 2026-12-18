@@ -321,7 +321,9 @@ class AutoApprovalThroughHandoffTest(APITestCase, GuidedModerationTestBase):
         self.assertEqual(auto['pending_rows'], 1)
         self.assertEqual(auto['approved_rows'], 1)
         self.facility_list.refresh_from_db()
-        self.assertEqual(self.facility_list.status, FacilityList.APPROVED)
+        # Decided, and not finished: one row went out and one is held, so
+        # the list is in progress rather than approved.
+        self.assertEqual(self.facility_list.status, FacilityList.IN_PROGRESS)
         self.first.refresh_from_db()
         self.assertEqual(self.first.status, FacilityListItem.ITEM_PENDING)
 

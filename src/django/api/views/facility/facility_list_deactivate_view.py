@@ -87,8 +87,11 @@ class FacilityListDeactivateView(APIView):
                 status.HTTP_404_NOT_FOUND,
             )
 
+        # IN_PROGRESS is deactivatable for the same reason APPROVED is:
+        # some of its rows are on Open Supply Hub, and taking the list down
+        # is how a contributor gets them off.
         if facility_list.status not in (
-                FacilityList.APPROVED,
+                *FacilityList.PUBLISHED_STATUSES,
                 FacilityList.MATCHED):
             return self._get_error_response(
                 APIErrorMessages.LIST_NOT_APPROVED,

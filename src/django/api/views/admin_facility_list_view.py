@@ -67,7 +67,14 @@ class AdminFacilityListView(ListAPIView):
             facility_lists = facility_lists.filter(source__in=sources)
         elif status == FacilityList.REPLACED:
             facility_lists = facility_lists.filter(replaced_by__isnull=False)
-        elif status in (FacilityList.PENDING, FacilityList.APPROVED):
+        # IN_PROGRESS is filtered on exactly, not folded into APPROVED:
+        # the moderator's queue is the one place the difference between
+        # "allowed through" and "finished with" is the point.
+        elif status in (
+            FacilityList.PENDING,
+            FacilityList.IN_PROGRESS,
+            FacilityList.APPROVED,
+        ):
             facility_lists = facility_lists.filter(
                 status=status,
                 replaced_by__isnull=True,

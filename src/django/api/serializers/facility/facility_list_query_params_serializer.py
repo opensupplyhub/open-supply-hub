@@ -20,6 +20,7 @@ class FacilityListQueryParamsSerializer(Serializer):
     match_responsibility = ChoiceField(choices=MatchResponsibility.CHOICES,
                                        required=False)
     status = ChoiceField(choices=[FacilityList.MATCHED, FacilityList.APPROVED,
+                                  FacilityList.IN_PROGRESS,
                                   FacilityList.REJECTED, FacilityList.PENDING,
                                   FacilityList.REPLACED],
                          required=False)

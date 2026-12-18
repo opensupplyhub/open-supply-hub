@@ -56,8 +56,16 @@ class PublicationState:
 
     # Nobody has decided it yet; nothing from it is on OS Hub.
     WORKING = 'working'
-    # Approved, and some rows are live while others are still held.
+    # Decided, and some rows are live while others are still held.
     PARTIALLY_PUBLISHED = 'partially_published'
+    # Decided, rows are held, and not one of them got through. Separate
+    # from PARTIALLY_PUBLISHED because "partially published" said some of
+    # the list was live, and on a list where every row carried a critical
+    # error none of it is. That case is not rare - it is what a badly
+    # prepared upload looks like - and it read as "Approved. Partially
+    # published - 3 rows waiting" when nothing had been approved or
+    # published at all.
+    NOTHING_LIVE_YET = 'nothing_live_yet'
     # Approved with nothing waiting: all of it that was going out has gone.
     PUBLISHED = 'published'
     # Approved once, then deactivated by its contributor. Its rows have
@@ -83,18 +91,40 @@ def publication_state(facility_list, source):
         return None
     if facility_list.status == FacilityList.PENDING:
         return PublicationState.WORKING
-    if facility_list.status != FacilityList.APPROVED:
+    if facility_list.status not in FacilityList.PUBLISHED_STATUSES:
         return PublicationState.NOT_PUBLISHED
     if not source.is_active:
         return PublicationState.WITHDRAWN
     if _has_pending_rows(source):
-        return PublicationState.PARTIALLY_PUBLISHED
+        # Whether any of it actually got through, not just whether some of
+        # it is still waiting. A list whose every row was held is waiting
+        # on its contributor with nothing live to show for it.
+        return (
+            PublicationState.PARTIALLY_PUBLISHED
+            if _has_live_rows(source)
+            else PublicationState.NOTHING_LIVE_YET
+        )
     return PublicationState.PUBLISHED
 
 
 def _has_pending_rows(source):
     return FacilityListItem.objects.filter(
         source=source, status=FacilityListItem.ITEM_PENDING
+    ).exists()
+
+
+# A row nobody is holding, nobody took off, and nothing refused: it is on
+# Open Supply Hub or on its way there. The error statuses are left out for
+# the same reason the held ones are - a list whose rows all failed parsing
+# has nothing live either, and calling that "partially published" is the
+# mislabel this whole state exists to stop.
+def _has_live_rows(source):
+    return FacilityListItem.objects.filter(source=source).exclude(
+        status__in=(
+            FacilityListItem.ITEM_PENDING,
+            FacilityListItem.ITEM_REMOVED,
+            *FacilityListItem.ERROR_STATUSES,
+        )
     ).exists()
 
 
@@ -109,11 +139,42 @@ def still_releasing(facility_list, source):
     '''
     if facility_list is None:
         return False
+    # APPROVED as well as IN_PROGRESS, and not only for the sake of lists
+    # decided before this state existed: the row count is what this has
+    # always turned on, and reading the status alone would make a list that
+    # somehow kept a held row past being approved unreleasable for good.
     return (
-        facility_list.status == FacilityList.APPROVED
+        facility_list.status in FacilityList.PUBLISHED_STATUSES
         and source.is_active
         and _has_pending_rows(source)
     )
+
+
+def settle_status(facility_list, source):
+    '''
+    Move a finished in-progress list to APPROVED. Returns whether it moved.
+
+    IN_PROGRESS means "decided, and something is still waiting", so the
+    moment nothing is waiting the list is simply approved. Every way a row
+    can stop waiting comes through here - released by a recheck, released
+    by a moderator clearing its last critical error, or taken off the list
+    outright - because the list's own status is not any one of those
+    callers' business to work out.
+
+    Deliberately one-way. A list does not go back to IN_PROGRESS when a row
+    starts waiting again: nothing puts a row back into that state, and a
+    rule that could reopen a closed list would be a way to publish rows
+    nobody decided on.
+    '''
+    if facility_list is None:
+        return False
+    if facility_list.status != FacilityList.IN_PROGRESS:
+        return False
+    if _has_pending_rows(source):
+        return False
+    facility_list.status = FacilityList.APPROVED
+    facility_list.save(update_fields=['status', 'updated_at'])
+    return True
 
 
 def closed_reason(facility_list, source):
@@ -129,12 +190,15 @@ def closed_reason(facility_list, source):
         return None
     if still_releasing(facility_list, source):
         return None
-    if facility_list.status == FacilityList.APPROVED and not source.is_active:
+    if (
+        facility_list.status in FacilityList.PUBLISHED_STATUSES
+        and not source.is_active
+    ):
         return (
             'This list has been deactivated, so its rows are no longer on '
             'Open Supply Hub and its error tags can no longer be changed.'
         )
-    if facility_list.status != FacilityList.APPROVED:
+    if facility_list.status not in FacilityList.PUBLISHED_STATUSES:
         return (
             f'This list has been {facility_list.status.lower()}, so its '
             f'rows will not go on Open Supply Hub and its error tags can no '

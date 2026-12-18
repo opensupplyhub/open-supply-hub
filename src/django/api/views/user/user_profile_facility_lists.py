@@ -47,5 +47,7 @@ class UserProfileFacilityLists(ListAPIView):
             source__contributor=contributor,
             source__is_active=True,
             source__is_public=True,
-            status=FacilityList.APPROVED,
+            # In-progress lists too: a contributor whose list is half
+            # published should see it on their own profile.
+            status__in=FacilityList.PUBLISHED_STATUSES,
         ).order_by("-created_at")

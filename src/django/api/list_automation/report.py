@@ -124,7 +124,12 @@ def _decisions(since):
     is not running at all.
     '''
     uploaded = FacilityList.objects.filter(created_at__gte=since)
-    approved = uploaded.filter(status=FacilityList.APPROVED)
+    # Both decided states. Counting APPROVED alone would miss every list
+    # automatic approval held a row back on - which is most of them, and
+    # exactly the ones this report exists to count.
+    approved = uploaded.filter(
+        status__in=FacilityList.PUBLISHED_STATUSES
+    )
     automatic = approved.filter(
         status_change_by__isnull=True,
         status_change_reason__startswith=AUTO_APPROVAL_MARKER,

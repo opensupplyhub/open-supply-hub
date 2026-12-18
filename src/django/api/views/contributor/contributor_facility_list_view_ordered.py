@@ -16,9 +16,11 @@ class ContributorFacilityListSortedViewSet(ReadOnlyModelViewSet):
     View Facility Lists that are both active and approved filtered by
     Contributor and sorted by creation date.
     """
+    # Same as the unordered view: a part-published list is a published
+    # one everywhere outside the moderator's own queue.
     queryset = FacilityList.objects.filter(
         source__is_active=True,
-        status=FacilityList.APPROVED
+        status__in=FacilityList.PUBLISHED_STATUSES
     )
 
     @swagger_auto_schema(manual_parameters=[Parameter(

@@ -67,14 +67,32 @@ class FacilityList(models.Model):
     PENDING = 'PENDING'
     REJECTED = 'REJECTED'
 
+    # Decided, and not finished: some rows are on Open Supply Hub or will
+    # be, and others are still held for their contributor to fix.
+    #
+    # It exists because APPROVED was answering two questions at once - "was
+    # this list allowed through?" and "is there anything left to do with
+    # it?" - and a list automatic approval had taken could be approved with
+    # every one of its rows held back, which read to a moderator as a
+    # finished list. A list is only APPROVED here once nothing is waiting.
+    IN_PROGRESS = 'IN_PROGRESS'
+
     MATCHED = 'MATCHED'
     REPLACED = 'REPLACED'
 
     STATUS_CHOICES = (
         (PENDING, PENDING),
+        (IN_PROGRESS, IN_PROGRESS),
         (APPROVED, APPROVED),
         (REJECTED, REJECTED),
     )
+
+    # The statuses that mean "this list was allowed through". Everywhere
+    # outside the moderator's own queue, an in-progress list counts as an
+    # approved one: its released rows really are on Open Supply Hub, and a
+    # contributor or an API caller asking for their approved lists means to
+    # be shown it. The queue is the one place the difference is the point.
+    PUBLISHED_STATUSES = (APPROVED, IN_PROGRESS)
     status = models.CharField(
         max_length=200,
         null=False,
