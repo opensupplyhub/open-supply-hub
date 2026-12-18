@@ -47,11 +47,19 @@ class Migration(migrations.Migration):
     """
 
     dependencies = [
-        ('api', '0270_claim_campaign_supplier_roster'),
+        ('api', '0293_api_facility_autoanalyze_scale_factor'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
     operations = [
+        # House convention since 0274: the AddFields below take an ACCESS
+        # EXCLUSIVE lock on api_contributor and its history table, both of
+        # which are read on every login, so give up rather than queue
+        # behind a long-running query and stall the site.
+        migrations.RunSQL(
+            sql="SET LOCAL lock_timeout = '5s';",
+            reverse_sql=migrations.RunSQL.noop,
+        ),
         migrations.AddField(
             model_name='contributor',
             name='is_spotlight_partner',
