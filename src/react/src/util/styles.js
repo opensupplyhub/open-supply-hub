@@ -2104,6 +2104,39 @@ export const makeDashboardGuidedModerationStyles = Object.freeze({
     }),
     error: Object.freeze({ color: COLOURS.RED, marginBottom: '16px' }),
     summary: Object.freeze({ marginBottom: '16px', fontSize: '1rem' }),
+    /*
+     * The figures a moderator came for, read before any sentence. They
+     * were a clause each in one running paragraph - "13 rows from Demo
+     * Contributor. 0 where the checks did not finish, 4 to remove, 0 to
+     * approve. 4 row(s) are still waiting..." - which has to be parsed
+     * rather than looked at.
+     */
+    figures: Object.freeze({
+        display: 'flex',
+        flexWrap: 'wrap',
+        gap: '32px',
+        margin: '4px 0 16px',
+    }),
+    figure: Object.freeze({ minWidth: '110px' }),
+    figureValue: Object.freeze({
+        fontSize: '1.75rem',
+        fontWeight: 700,
+        lineHeight: 1.2,
+    }),
+    /*
+     * Wraps rather than truncates: the labels say what a number means, and
+     * "Waiting for the contributor" cut to "Waiting for the…" is the half
+     * that matters gone.
+     */
+    figureLabel: Object.freeze({ fontSize: '0.9rem', maxWidth: '160px' }),
+    /*
+     * The contributor and the list size, which are context rather than
+     * figures: true whatever state the list is in.
+     */
+    provenance: Object.freeze({
+        fontSize: '1rem',
+        marginBottom: '4px',
+    }),
     spacer: Object.freeze({ flexGrow: 1 }),
 });
 

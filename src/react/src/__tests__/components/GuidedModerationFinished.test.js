@@ -6,7 +6,7 @@ import {
     RELEASING,
     REMOVE_SECTION,
     UNFINISHED_SECTION,
-    countsSentence,
+    summaryFigures,
     isDecided,
     pageMode,
     sectionCopy,
@@ -95,34 +95,69 @@ describe('the section headings', () => {
     });
 });
 
-describe('the summary line', () => {
-    it('counts work to do while the list is open', () => {
-        expect(countsSentence(2, 8, OPEN, false)).toBe(
-            '2 to remove, 8 to approve.',
-        );
+describe('the summary figures', () => {
+    const figures = args =>
+        summaryFigures({
+            counts: { total: 10, waiting: 0 },
+            published: null,
+            toRemove: 2,
+            toApprove: 8,
+            unfinished: 0,
+            ...args,
+        });
+
+    const labelled = (args, label) =>
+        figures(args).find(figure => figure.label === label);
+
+    it('counts work still to do while the list is open', () => {
+        expect(labelled({ mode: OPEN }, 'To remove').value).toBe(2);
+        expect(labelled({ mode: OPEN }, 'To approve').value).toBe(8);
     });
 
-    it('counts what happened once it is approved', () => {
-        expect(countsSentence(0, 8, FINISHED_APPROVED, true)).toBe(
-            '0 removed, 8 loaded onto Open Supply Hub.',
-        );
+    it('counts what happened once the list is approved', () => {
+        const done = { mode: FINISHED_APPROVED };
+
+        expect(
+            labelled(done, 'Loaded onto Open Supply Hub').value,
+        ).toBe(8);
+        expect(labelled(done, 'Removed').value).toBe(2);
     });
 
     it('says plainly that a rejected list loaded nothing', () => {
-        const sentence = countsSentence(2, 8, FINISHED_REJECTED, false);
+        const rejected = { mode: FINISHED_REJECTED };
 
-        expect(sentence).toMatch(/rejected/);
-        expect(sentence).toMatch(/no rows were loaded/);
-        expect(sentence).not.toMatch(/to approve/);
+        expect(labelled(rejected, 'Not loaded').value).toBe(10);
+        expect(
+            figures(rejected).some(figure =>
+                /loaded onto/i.test(figure.label),
+            ),
+        ).toBe(false);
     });
 
-    it('quotes no row count of its own on a rejected list', () => {
+    it('counts the whole list that went out, not the rows on screen', () => {
         /*
-         * The two sections exclude the rows whose checks did not finish,
-         * so any total built from them contradicts the "N rows from X"
-         * that opens the same line.
+         * A releasing page holds only the waiting rows, so counting what
+         * is rendered would report a fraction of the list as though it
+         * were all of it.
          */
-        expect(countsSentence(2, 8, FINISHED_REJECTED, false)).not.toMatch(/\b10\b/);
+        const releasing = {
+            mode: RELEASING,
+            counts: { total: 13, waiting: 4 },
+            published: { total: 9, shown: 9, rows: [] },
+            toRemove: 4,
+            toApprove: 0,
+        };
+
+        expect(labelled(releasing, 'On Open Supply Hub').value).toBe(9);
+        expect(
+            labelled(releasing, 'Waiting for the contributor').value,
+        ).toBe(4);
+    });
+
+    it('reports nothing out rather than crashing before the rows land', () => {
+        const releasing = { mode: RELEASING, published: null };
+
+        expect(labelled(releasing, 'On Open Supply Hub').value).toBe(0);
     });
 });
 
@@ -166,12 +201,19 @@ describe('a list the automation decided while holding rows', () => {
  * row down a list, it puts it on Open Supply Hub.
  */
 describe('the wording on a list that is still releasing', () => {
-    it('counts why rows are held, not what to decide', () => {
-        const sentence = countsSentence(4, 0, RELEASING, false);
+    it('labels its figures by what is held, not what to decide', () => {
+        const labels = summaryFigures({
+            mode: RELEASING,
+            counts: { total: 13, waiting: 4 },
+            published: { total: 9, shown: 9, rows: [] },
+            toRemove: 4,
+            toApprove: 0,
+            unfinished: 0,
+        }).map(figure => figure.label);
 
-        expect(sentence).toContain('held by a critical error');
-        expect(sentence).not.toContain('to remove');
-        expect(sentence).not.toContain('to approve');
+        expect(labels).toContain('Waiting for the contributor');
+        expect(labels).not.toContain('To remove');
+        expect(labels).not.toContain('To approve');
     });
 
     it('does not send a moderator to a section that is not there', () => {

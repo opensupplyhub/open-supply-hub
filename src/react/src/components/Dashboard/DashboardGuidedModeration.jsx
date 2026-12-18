@@ -401,35 +401,69 @@ export const pageMode = (finished, approvedOutcome, stillReleasing) => {
 };
 
 /*
- * The two numbers the summary ends on. Which tense they are in is the
- * whole of the difference: on an open list they are work to do, and on a
- * closed one they are what happened.
+ * The same words as the section heading it points at, so a moderator
+ * reading the figure knows which section to scroll to.
  */
-export const countsSentence = (toRemove, toApprove, mode, approvedOutcome) => {
+export const UNFINISHED_LABEL = 'Checks did not finish';
+
+/*
+ * The figures a moderator came to the page for, in the tense the list is
+ * in. One per state, because what is worth counting changes with it: an
+ * open list is counted by what a decision would do, a releasing one by
+ * what is out and what is held, a closed one by what happened.
+ *
+ * `published` is the whole-list count of rows that went out. The sections
+ * on a releasing page hold only the waiting rows, so counting what is on
+ * screen would report a fraction of the list as though it were all of it.
+ */
+export const summaryFigures = ({
+    mode,
+    counts,
+    published,
+    toRemove,
+    toApprove,
+    unfinished,
+}) => {
+    /*
+     * Left out when nothing was unjudged, rather than shown as a zero.
+     * "Checks did not finish" is a warning, and a page that carries it on
+     * every list teaches a moderator to stop reading it - which is the one
+     * thing it cannot afford, because an unjudged row is the case where
+     * nobody has looked at all.
+     */
+    const withUnfinished = figures =>
+        unfinished > 0
+            ? [...figures, { value: unfinished, label: UNFINISHED_LABEL }]
+            : figures;
+
     if (mode === RELEASING) {
-        /*
-         * A releasing list shows only its held rows, so these are not "to
-         * remove" and "to approve" - nothing here is waiting on a
-         * moderator's decision. They are the two reasons a row is held.
-         */
-        return (
-            `${toRemove} held by a critical error, ${toApprove} held ` +
-            'because their checks never finished.'
-        );
+        return withUnfinished([
+            {
+                value: published ? published.total : 0,
+                label: 'On Open Supply Hub',
+            },
+            {
+                value: counts.waiting || 0,
+                label: 'Waiting for the contributor',
+            },
+        ]);
     }
-    if (mode === OPEN) {
-        return `${toRemove} to remove, ${toApprove} to approve.`;
+    if (mode === FINISHED_APPROVED) {
+        return withUnfinished([
+            { value: toApprove, label: 'Loaded onto Open Supply Hub' },
+            { value: toRemove, label: 'Removed' },
+        ]);
     }
-    if (approvedOutcome) {
-        return (
-            `${toRemove} removed, ${toApprove} loaded onto Open Supply ` +
-            'Hub.'
-        );
+    if (mode === FINISHED_REJECTED) {
+        return withUnfinished([
+            { value: counts.total || 0, label: 'Not loaded' },
+            { value: toRemove, label: 'Carried a critical error' },
+        ]);
     }
-    return (
-        `${toRemove} carried a critical error. The list was rejected, so ` +
-        'no rows were loaded.'
-    );
+    return withUnfinished([
+        { value: toRemove, label: 'To remove' },
+        { value: toApprove, label: 'To approve' },
+    ]);
 };
 
 const finishedHelp = approvedOutcome =>
@@ -617,6 +651,24 @@ const DashboardGuidedModeration = ({
     const mode = pageMode(finished, approvedOutcome, stillReleasing);
 
     /*
+     * Only worth saying when the page is showing a fraction of the list:
+     * otherwise the figures above already count every row there is.
+     */
+    const wholeListNote =
+        counts.shown < counts.total && counts.incomplete_checks > 0
+            ? `${counts.incomplete_checks} row(s) in the whole list were ` +
+              'not fully checked.'
+            : '';
+
+    /*
+     * Joined rather than rendered side by side, so neither sentence can
+     * run into the next and an absent one leaves no stray space.
+     */
+    const summaryLine = [stillReleasing ? RELEASING_SUMMARY : '', wholeListNote]
+        .filter(Boolean)
+        .join(' ');
+
+    /*
      * Which rows the server would still accept a tag change to, which is
      * what the page offers a checkbox on - offering one the server refuses
      * is offering an action that always fails.
@@ -672,44 +724,55 @@ const DashboardGuidedModeration = ({
     return (
         <div>
             <Typography variant="headline">{list.name}</Typography>
-            <Typography variant="body1" className={classes.summary}>
-                {/*
-                 * The page's own three numbers, not the server's two: the
-                 * server counts a row by its critical errors alone, and
-                 * the page draws the unfinished ones out of both of its
-                 * sections. A summary saying "2 to remove" over a section
-                 * headed "Rows to remove (1)" is a summary of a different
-                 * page.
-                 */}
-                {/*
-                 * Past tense once the list is closed. "0 to remove, 8 to
-                 * approve" over a banner saying the list was approved and
-                 * its contributor emailed describes work that is already
-                 * done as though it were still waiting.
-                 */}
+            {/*
+             * Who sent it and how big it is - context rather than a
+             * figure, and true in every state the list can be in.
+             */}
+            <Typography variant="body1" className={classes.provenance}>
                 {`${counts.total} rows from ${
                     list.contributor || 'an unknown contributor'
-                }. ${
-                    unfinished.length
-                } where the checks did not finish, ${countsSentence(
-                    remaining.length,
-                    approved.length,
-                    mode,
-                    approvedOutcome,
-                )}`}
-                {stillReleasing &&
-                    ` ${counts.waiting || 0} row(s) are still waiting for
-                      their contributor. ${RELEASING_SUMMARY}`}
-                {/*
-                 * A releasing list sends only its held rows, so the rows
-                 * on the page are not the whole list and the whole-list
-                 * figure is worth saying on its own.
-                 */}
-                {counts.shown < counts.total &&
-                    counts.incomplete_checks > 0 &&
-                    ` ${counts.incomplete_checks} row(s) in the whole list
-                      were not fully checked.`}
+                }`}
             </Typography>
+            {/*
+             * The page's own numbers, not the server's: the server counts
+             * a row by its critical errors alone, and the page draws the
+             * unfinished ones out of both of its sections. A summary
+             * saying "2 to remove" over a section headed "Rows to remove
+             * (1)" is a summary of a different page.
+             */}
+            <div className={classes.figures}>
+                {summaryFigures({
+                    mode,
+                    counts,
+                    published,
+                    toRemove: remaining.length,
+                    toApprove: approved.length,
+                    unfinished: unfinished.length,
+                }).map(figure => (
+                    <div className={classes.figure} key={figure.label}>
+                        <Typography className={classes.figureValue}>
+                            {figure.value}
+                        </Typography>
+                        <Typography className={classes.figureLabel}>
+                            {figure.label}
+                        </Typography>
+                    </div>
+                ))}
+            </div>
+            {/*
+             * A releasing list sends only its held rows, so the rows on
+             * the page are not the whole list and the whole-list figure is
+             * worth saying on its own.
+             *
+             * Rendered only when there is something to say: the figures
+             * above carry their own bottom margin, and an empty paragraph
+             * is a gap a reader has to account for.
+             */}
+            {summaryLine && (
+                <Typography variant="body1" className={classes.summary}>
+                    {summaryLine}
+                </Typography>
+            )}
 
             <Paper className={classes.decision}>
                 {stillReleasing ? (

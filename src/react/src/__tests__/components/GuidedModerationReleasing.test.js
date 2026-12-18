@@ -223,9 +223,9 @@ describe('DashboardGuidedModeration, a list still releasing rows', () => {
         renderPage();
         await screen.findByText('Test List');
 
-        expect(
-            screen.getByText(/1 row\(s\) are still waiting/),
-        ).toBeInTheDocument();
+        const waiting = screen.getByText('Waiting for the contributor');
+
+        expect(waiting.previousSibling.textContent).toBe('1');
     });
 
     it('describes the sections by what holds a row, not what will happen', async () => {
@@ -304,7 +304,7 @@ describe('DashboardGuidedModeration, a list being moderated', () => {
             screen.queryByText(/approved automatically/),
         ).not.toBeInTheDocument();
         expect(
-            screen.queryByText(/still waiting for/),
+            screen.queryByText('Waiting for the contributor'),
         ).not.toBeInTheDocument();
     });
 });

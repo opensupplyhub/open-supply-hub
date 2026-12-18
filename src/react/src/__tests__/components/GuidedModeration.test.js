@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 import renderWithProviders from '../../util/testUtils/renderWithProviders';
@@ -333,6 +333,16 @@ describe('GuidedModerationSection component', () => {
 
 jest.mock('../../util/apiRequest');
 
+/*
+ * A figure is its number drawn above its label, so the value is read by
+ * finding the label and stepping to its sibling - matching the two as one
+ * string would only pass while they share a text node.
+ */
+const figure = label => {
+    const labelNode = screen.getByText(label);
+    return labelNode.previousSibling.textContent;
+};
+
 describe('DashboardGuidedModeration page', () => {
     const renderPage = () =>
         renderWithProviders(
@@ -370,11 +380,10 @@ describe('DashboardGuidedModeration page', () => {
 
         expect(await screen.findByText('Rows to remove (1)')).toBeInTheDocument();
         expect(screen.getByText('Rows to approve (1)')).toBeInTheDocument();
-        expect(
-            screen.getByText(
-                /2 rows from Acme\. 0 where the checks did not finish, 1 to remove, 1 to approve\./,
-            ),
-        ).toBeInTheDocument();
+        expect(screen.getByText('2 rows from Acme')).toBeInTheDocument();
+        // The figures above the sections, each a number over its label.
+        expect(figure('To remove')).toBe('1');
+        expect(figure('To approve')).toBe('1');
     });
 
     it('opens a row to show the errors on it', async () => {
@@ -463,7 +472,8 @@ describe('DashboardGuidedModeration page', () => {
         await screen.findByText('Test List');
 
         const order = Array.from(document.querySelectorAll('*'));
-        expect(order.indexOf(screen.getByText(/^Checks did not finish/)),
+        expect(
+            order.indexOf(screen.getByText(/^Checks did not finish \(/)),
         ).toBeLessThan(order.indexOf(screen.getByText(/^Rows to remove/)));
     });
 
@@ -517,6 +527,11 @@ describe('DashboardGuidedModeration page', () => {
     });
 
     it('says nothing about unfinished checks when every row was judged', async () => {
+        /*
+         * Neither the section nor its figure. The warning has to stay rare
+         * to stay read, and a page carrying "Checks did not finish 0" on
+         * every list teaches a moderator to skip it.
+         */
         renderPage();
         await screen.findByText('Test List');
 
@@ -559,8 +574,11 @@ describe('DashboardGuidedModeration page', () => {
             screen.queryByText('Rows to approve (1)'),
         ).not.toBeInTheDocument();
         // Which side a row is on is still visible in the combined list.
-        expect(screen.getByText('To remove')).toBeInTheDocument();
-        expect(screen.getByText('To approve')).toBeInTheDocument();
+        // Scoped to the table: the summary figures above carry the same
+        // two words as their labels.
+        const table = screen.getByRole('table');
+        expect(within(table).getByText('To remove')).toBeInTheDocument();
+        expect(within(table).getByText('To approve')).toBeInTheDocument();
     });
 
     it('goes back to the two sections when the toggle is turned off', async () => {
