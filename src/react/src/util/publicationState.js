@@ -74,16 +74,26 @@ export const publicationStateLabel = state => LABELS[state] || null;
  * waiting is what tells a contributor whether this is nearly done or
  * barely started.
  */
-export const publicationStateSummary = (state, waitingCount) => {
-    const label = publicationStateLabel(state);
-    if (!label) {
-        return null;
-    }
-    if (!isWaitingOnRows(state) || !waitingCount) {
+/*
+ * One wording for "and this many are still waiting", because two pages
+ * say it about the same list: the contributor's own list table, from the
+ * list's status, and their profile page, from its publication state. A
+ * plural rule written twice is a plural rule that ends up differing.
+ */
+export const withWaitingCount = (label, waitingCount) => {
+    if (!label || !waitingCount) {
         return label;
     }
     const rows = waitingCount === 1 ? 'row' : 'rows';
     return `${label} - ${waitingCount} ${rows} waiting`;
+};
+
+export const publicationStateSummary = (state, waitingCount) => {
+    const label = publicationStateLabel(state);
+    if (!label || !isWaitingOnRows(state)) {
+        return label;
+    }
+    return withWaitingCount(label, waitingCount);
 };
 
 export const publicationStateExplanation = state => {

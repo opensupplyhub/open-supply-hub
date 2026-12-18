@@ -32,6 +32,7 @@ const makeList = (overrides = {}) => ({
         DELETED: 0,
         DUPLICATE: 0,
         ITEM_REMOVED: 0,
+        ITEM_PENDING: 0,
     },
     ...overrides,
 });
@@ -56,6 +57,43 @@ describe('FacilityListsTable', () => {
 
         expect(screen.getByText('Replaced')).toBeInTheDocument();
         expect(screen.queryByText('Feedback Phase')).not.toBeInTheDocument();
+    });
+
+    it('says how many rows an in-progress list is still waiting on', () => {
+        /*
+         * This is the page a contributor uploads from, and "In progress"
+         * on its own leaves the obvious question unanswered: the number
+         * waiting is what says whether this is nearly done or barely
+         * started.
+         */
+        renderTable([
+            makeList({
+                status: 'IN_PROGRESS',
+                status_counts: {
+                    ...makeList().status_counts,
+                    CONFIRMED_MATCH: 6,
+                    ITEM_PENDING: 4,
+                },
+            }),
+        ]);
+
+        expect(
+            screen.getByText('In progress - 4 rows waiting'),
+        ).toBeInTheDocument();
+    });
+
+    it('still calls a finished list Approved', () => {
+        renderTable([
+            makeList({
+                status: 'APPROVED',
+                status_counts: {
+                    ...makeList().status_counts,
+                    CONFIRMED_MATCH: 10,
+                },
+            }),
+        ]);
+
+        expect(screen.getByText('Approved')).toBeInTheDocument();
     });
 
     it('displays "Pending approval" for a PENDING list with items beyond UPLOADED', () => {

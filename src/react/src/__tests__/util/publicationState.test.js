@@ -1,4 +1,5 @@
 import {
+    withWaitingCount,
     PUBLICATION_STATE,
     isPartiallyPublished,
     isWaitingOnRows,
@@ -148,5 +149,26 @@ describe('publicationStateExplanation', () => {
             publicationStateExplanation(PUBLICATION_STATE.PUBLISHED),
         ).toBeNull();
         expect(publicationStateExplanation(undefined)).toBeNull();
+    });
+});
+
+/*
+ * The contributor's own list table says this about a list's status and
+ * their profile page says it about its publication state, so the plural
+ * rule lives in one place.
+ */
+describe('the waiting count', () => {
+    it('says "row" for one and "rows" for more', () => {
+        expect(withWaitingCount('In progress', 1)).toBe(
+            'In progress - 1 row waiting',
+        );
+        expect(withWaitingCount('In progress', 4)).toBe(
+            'In progress - 4 rows waiting',
+        );
+    });
+
+    it('leaves the label alone when nothing is waiting', () => {
+        expect(withWaitingCount('In progress', 0)).toBe('In progress');
+        expect(withWaitingCount('In progress', undefined)).toBe('In progress');
     });
 });

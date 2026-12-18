@@ -13,6 +13,7 @@ import FacilityListsTooltipTableCell from './FacilityListsTooltipTableCell';
 
 import { facilityListPropType } from '../util/propTypes';
 import { makeFacilityListItemsDetailLink } from '../util/util';
+import { withWaitingCount } from '../util/publicationState';
 import {
     facilitiesListTableTooltipTitles,
     facilityListStatusChoicesEnum,
@@ -194,10 +195,31 @@ function FacilityListsTable({ facilityLists, history: { push } }) {
                                                  * would tell them there is
                                                  * nothing left to do.
                                                  */
-                                                return list.status ===
+                                                if (
+                                                    list.status !==
                                                     facilityListStatusChoicesEnum.IN_PROGRESS
-                                                    ? 'In progress'
-                                                    : 'Approved';
+                                                ) {
+                                                    return 'Approved';
+                                                }
+                                                /*
+                                                 * With the count: "In
+                                                 * progress" alone leaves
+                                                 * the obvious question
+                                                 * unanswered, and the
+                                                 * number waiting is what
+                                                 * tells a contributor
+                                                 * whether this is nearly
+                                                 * done or barely started.
+                                                 * Their profile page has
+                                                 * said so for a while;
+                                                 * this is the page they
+                                                 * actually upload from.
+                                                 */
+                                                return withWaitingCount(
+                                                    'In progress',
+                                                    list.status_counts
+                                                        .ITEM_PENDING,
+                                                );
                                             } else if (
                                                 list.match_responsibility ===
                                                 matchResponsibilityEnum.CONTRIBUTOR
