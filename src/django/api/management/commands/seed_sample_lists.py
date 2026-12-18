@@ -288,7 +288,10 @@ class Command(BaseCommand):
         grows an unjudged row later would make that assertion false while
         the heading above it still read "no moderator at all".
         '''
-        if approved.status == FacilityList.APPROVED:
+        # Both decided states. A list holding rows is IN_PROGRESS rather
+        # than APPROVED, and that is the usual outcome here - reading only
+        # APPROVED claimed nothing had been published when most of it had.
+        if approved.status in FacilityList.PUBLISHED_STATUSES:
             return (
                 f'{outcome}. The clean rows went out on their own; the '
                 f'flagged ones are waiting for the contributor to fix.'

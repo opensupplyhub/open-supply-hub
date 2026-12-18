@@ -1,6 +1,7 @@
 import {
     PUBLICATION_STATE,
     isPartiallyPublished,
+    isWaitingOnRows,
     publicationStateLabel,
     publicationStateSummary,
     publicationStateExplanation,
@@ -43,6 +44,46 @@ describe('isPartiallyPublished', () => {
         expect(isPartiallyPublished(PUBLICATION_STATE.PUBLISHED)).toBe(false);
         expect(isPartiallyPublished(PUBLICATION_STATE.WITHDRAWN)).toBe(false);
         expect(isPartiallyPublished(undefined)).toBe(false);
+    });
+});
+
+describe('isWaitingOnRows', () => {
+    it('covers both states where rows are still held', () => {
+        expect(isWaitingOnRows(PUBLICATION_STATE.PARTIALLY_PUBLISHED)).toBe(
+            true,
+        );
+        expect(isWaitingOnRows(PUBLICATION_STATE.NOTHING_LIVE_YET)).toBe(true);
+        expect(isWaitingOnRows(PUBLICATION_STATE.PUBLISHED)).toBe(false);
+        expect(isWaitingOnRows(PUBLICATION_STATE.WORKING)).toBe(false);
+        expect(isWaitingOnRows(undefined)).toBe(false);
+    });
+});
+
+describe('a list where nothing got through', () => {
+    /*
+     * The state this was added for: a badly prepared upload flags every
+     * row, so the list is decided with nothing on Open Supply Hub. It read
+     * as "Partially published - 3 rows waiting", which claimed some of it
+     * was live when none of it was.
+     */
+    it('is not called partially published', () => {
+        expect(
+            publicationStateLabel(PUBLICATION_STATE.NOTHING_LIVE_YET),
+        ).not.toEqual(
+            publicationStateLabel(PUBLICATION_STATE.PARTIALLY_PUBLISHED),
+        );
+        expect(isPartiallyPublished(PUBLICATION_STATE.NOTHING_LIVE_YET)).toBe(
+            false,
+        );
+    });
+
+    it('carries its waiting count and its own explanation', () => {
+        expect(
+            publicationStateSummary(PUBLICATION_STATE.NOTHING_LIVE_YET, 3),
+        ).toBe('Nothing published yet - 3 rows waiting');
+        expect(
+            publicationStateExplanation(PUBLICATION_STATE.NOTHING_LIVE_YET),
+        ).toEqual(expect.any(String));
     });
 });
 

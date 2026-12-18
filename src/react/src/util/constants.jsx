@@ -108,6 +108,11 @@ export const facilityClaimStatusChoices = [
 
 export const facilityListStatusChoicesEnum = Object.freeze({
     PENDING: 'PENDING',
+    // Decided, and not finished: some rows are on Open Supply Hub and
+    // others are still held for their contributor to fix. Its own value
+    // rather than part of Approved, because the two are different work -
+    // Pending waits on a moderator, In progress waits on a contributor.
+    IN_PROGRESS: 'IN_PROGRESS',
     APPROVED: 'APPROVED',
     REJECTED: 'REJECTED',
     MATCHED: 'MATCHED',
@@ -116,6 +121,10 @@ export const facilityListStatusChoicesEnum = Object.freeze({
 export const facilityListStatusChoices = [
     { value: facilityListStatusChoicesEnum.MATCHED, label: 'Matched' },
     { value: facilityListStatusChoicesEnum.PENDING, label: 'Pending' },
+    {
+        value: facilityListStatusChoicesEnum.IN_PROGRESS,
+        label: 'In progress',
+    },
     { value: facilityListStatusChoicesEnum.APPROVED, label: 'Approved' },
     { value: facilityListStatusChoicesEnum.REJECTED, label: 'Rejected' },
     { value: facilityListStatusChoicesEnum.REPLACED, label: 'Replaced' },

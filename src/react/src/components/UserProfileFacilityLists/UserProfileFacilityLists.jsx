@@ -14,7 +14,7 @@ import ExpandMoreIcon from '@material-ui/icons/ExpandMore';
 import CircularProgress from '@material-ui/core/CircularProgress';
 import InfoOutlined from '@material-ui/icons/InfoOutlined';
 import {
-    isPartiallyPublished,
+    isWaitingOnRows,
     publicationStateLabel,
     publicationStateExplanation,
 } from '../../util/publicationState';
@@ -59,13 +59,12 @@ const UserProfileFacilityLists = ({
                          * The only place most contributors will ever
                          * learn that part of a list is still being held:
                          * they do not see the moderation page, and
-                         * nothing emails them about it yet. Shown only
-                         * when it is the partial state - the others say
-                         * nothing this page does not already imply.
+                         * nothing emails them about it yet. Shown for
+                         * both states where rows are still waiting - the
+                         * others say nothing this page does not already
+                         * imply.
                          */}
-                        {isPartiallyPublished(
-                            facilityList.publication_state,
-                        ) && (
+                        {isWaitingOnRows(facilityList.publication_state) && (
                             <Typography className={classes.partialCell}>
                                 {publicationStateLabel(
                                     facilityList.publication_state,

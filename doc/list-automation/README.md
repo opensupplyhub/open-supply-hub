@@ -101,7 +101,7 @@ overruled them.
 ### As the contributor
 
 **Held rows** at `/lists/<list id>/held-rows`, for any list the seeder
-printed with `held` above zero. This is the v2 flow: the list was approved
+printed with `held` above zero. This is the v2 flow: the list was decided
 with no moderator involved, the rows that passed are already on the site,
 and these are the ones being held back. The contributor can see why, and
 ask a person about any of them.
@@ -152,6 +152,28 @@ sees of it, signed in as the account that owns it.
 `./scripts/manage show_demo_lists` prints the ids and state of everything
 seeded, along with both switches, whenever the output above has scrolled
 away.
+
+## What a list's status means
+
+| Status | What it says |
+| --- | --- |
+| `PENDING` | Nobody has decided it. It is waiting on a **moderator** |
+| `IN_PROGRESS` | Decided, and not finished: some rows are on Open Supply Hub and others are held. It is waiting on the **contributor** |
+| `APPROVED` | Decided, and nothing is waiting. Everything that was going out has gone |
+| `REJECTED` | Decided against. Nothing from it goes out |
+
+`IN_PROGRESS` exists because `APPROVED` was answering two questions at
+once — *was this list allowed through?* and *is there anything left to do
+with it?* A list automatic approval took could be approved with every one
+of its rows held back, which read in the moderator's queue as a finished
+list. A list becomes `APPROVED` the moment nothing is waiting on it, by
+whichever route the last held row left the hold.
+
+Outside the moderator's queue an in-progress list counts as an approved
+one — the contributor-lists APIs, the profile page and the automation
+report all include it — because the rows it released really are live. The
+queue is the one place the difference is the point, so `In progress` is
+its own filter there beside Pending, Approved and Rejected.
 
 ## Starting the demo over
 

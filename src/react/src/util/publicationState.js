@@ -16,6 +16,13 @@
 export const PUBLICATION_STATE = Object.freeze({
     WORKING: 'working',
     PARTIALLY_PUBLISHED: 'partially_published',
+    /*
+     * Decided, rows are held, and not one of them got through. Its own
+     * state because "Partially published" claimed some of the list was
+     * live, and on a list where every row was flagged none of it is -
+     * which is what a badly prepared upload produces, not a rare case.
+     */
+    NOTHING_LIVE_YET: 'nothing_live_yet',
     PUBLISHED: 'published',
     WITHDRAWN: 'withdrawn',
     NOT_PUBLISHED: 'not_published',
@@ -24,22 +31,35 @@ export const PUBLICATION_STATE = Object.freeze({
 const LABELS = Object.freeze({
     [PUBLICATION_STATE.WORKING]: 'Waiting for review',
     [PUBLICATION_STATE.PARTIALLY_PUBLISHED]: 'Partially published',
+    [PUBLICATION_STATE.NOTHING_LIVE_YET]: 'Nothing published yet',
     [PUBLICATION_STATE.PUBLISHED]: 'Published',
     [PUBLICATION_STATE.WITHDRAWN]: 'Withdrawn',
     [PUBLICATION_STATE.NOT_PUBLISHED]: 'Not published',
 });
 
 /*
- * Only the partial state is explained. The others say what they mean, and
- * a tooltip on every row would be noise that trains people to ignore the
- * one that matters.
+ * Only the two half-done states are explained. The others say what they
+ * mean, and a tooltip on every row would be noise that trains people to
+ * ignore the ones that matter.
  */
 const PARTIAL_EXPLANATION =
     'Some rows of this list are on Open Supply Hub and the rest are ' +
     'waiting to be fixed before they can go out.';
 
+const NOTHING_LIVE_EXPLANATION =
+    'None of this list is on Open Supply Hub yet. Every row is waiting ' +
+    'to be fixed before it can go out.';
+
 export const isPartiallyPublished = state =>
     state === PUBLICATION_STATE.PARTIALLY_PUBLISHED;
+
+/*
+ * The two states that mean "rows are still waiting". Both want their count
+ * beside the label, and both are the contributor's move rather than a
+ * moderator's.
+ */
+export const isWaitingOnRows = state =>
+    isPartiallyPublished(state) || state === PUBLICATION_STATE.NOTHING_LIVE_YET;
 
 /*
  * `null` rather than a fallback string for a list the server said nothing
@@ -59,12 +79,19 @@ export const publicationStateSummary = (state, waitingCount) => {
     if (!label) {
         return null;
     }
-    if (!isPartiallyPublished(state) || !waitingCount) {
+    if (!isWaitingOnRows(state) || !waitingCount) {
         return label;
     }
     const rows = waitingCount === 1 ? 'row' : 'rows';
     return `${label} - ${waitingCount} ${rows} waiting`;
 };
 
-export const publicationStateExplanation = state =>
-    isPartiallyPublished(state) ? PARTIAL_EXPLANATION : null;
+export const publicationStateExplanation = state => {
+    if (isPartiallyPublished(state)) {
+        return PARTIAL_EXPLANATION;
+    }
+    if (state === PUBLICATION_STATE.NOTHING_LIVE_YET) {
+        return NOTHING_LIVE_EXPLANATION;
+    }
+    return null;
+};

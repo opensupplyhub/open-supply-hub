@@ -75,13 +75,13 @@ class Command(BaseCommand):
 
         self.stdout.write(self.style.MIGRATE_HEADING('Lists'))
         self.stdout.write(
-            f'  {"id":>4}  {"status":<9} {"held":>4} {"rows":>5}  name'
+            f'  {"id":>4}  {"status":<11} {"held":>4} {"rows":>5}  name'
         )
         for facility_list in lists:
             held = held_by_list.get(facility_list.id, 0)
             total = total_by_list.get(facility_list.id, 0)
             self.stdout.write(
-                f'  {facility_list.id:>4}  {facility_list.status:<9} '
+                f'  {facility_list.id:>4}  {facility_list.status:<11} '
                 f'{held:>4} {total:>5}  {facility_list.name}'
             )
         self.stdout.write('')

@@ -563,12 +563,18 @@ class CompareModeTest(SeedSampleListsTest):
         '''
         command = SeedSampleListsCommand()
         approved = FacilityList(status=FacilityList.APPROVED)
+        # The usual outcome with these rows: decided, and holding some.
+        in_progress = FacilityList(status=FacilityList.IN_PROGRESS)
         waiting = FacilityList(status=FacilityList.PENDING)
 
-        self.assertIn(
-            'went out on their own',
-            command._third_note(approved, 'approved automatically: 9 of 13'),
-        )
+        for decided in (approved, in_progress):
+            with self.subTest(status=decided.status):
+                self.assertIn(
+                    'went out on their own',
+                    command._third_note(
+                        decided, 'approved automatically: 9 of 13'
+                    ),
+                )
         refused = command._third_note(waiting, 'left for a moderator: x')
         self.assertIn('Nothing was published', refused)
         self.assertNotIn('went out on their own', refused)
