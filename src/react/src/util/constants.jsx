@@ -130,6 +130,17 @@ export const facilityListStatusChoices = [
     { value: facilityListStatusChoicesEnum.REPLACED, label: 'Replaced' },
 ];
 
+/*
+ * Both statuses that mean the list was allowed through, matching
+ * `FacilityList.PUBLISHED_STATUSES` on the server. One definition, because
+ * the places that ask are scattered: a page testing only for APPROVED
+ * reads an in-progress list as undecided, and draws it as work still to be
+ * decided on a list that has already published most of itself.
+ */
+export const isFacilityListAllowedThrough = status =>
+    status === facilityListStatusChoicesEnum.APPROVED ||
+    status === facilityListStatusChoicesEnum.IN_PROGRESS;
+
 // These choices must be kept in sync with the identical list
 // kept in the Django API's constants.py file
 export const matchResponsibilityEnum = Object.freeze({

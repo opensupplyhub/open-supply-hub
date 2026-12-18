@@ -24,6 +24,10 @@ import PublishedRowsSection from './PublishedRowsSection';
 import GuidedModerationEmailDialog from './GuidedModerationEmailDialog';
 import RowReviewQueue from './RowReviewQueue';
 import KeepRowWaitingDialog from './KeepRowWaitingDialog';
+import {
+    facilityListStatusChoicesEnum,
+    isFacilityListAllowedThrough,
+} from '../../util/constants';
 import { makeDashboardGuidedModerationStyles } from '../../util/styles';
 import {
     ASC,
@@ -261,10 +265,22 @@ const RELEASING_SUMMARY =
  * would happen when they decided - which they already had. Every sentence
  * below is the same fact in the tense it actually happened in.
  */
-const wasApproved = (decision, list) =>
+/*
+ * Whether this list has been decided at all, by this page or before it was
+ * opened. Exported because it is a rule rather than a rendering detail:
+ * reading only APPROVED and REJECTED left an auto-approved list looking
+ * undecided, so the page offered Approve and Reject on a list that had
+ * already published most of itself and emailed its contributor.
+ */
+export const isDecided = (decision, list) =>
+    decision !== null ||
+    isFacilityListAllowedThrough(list.status) ||
+    list.status === facilityListStatusChoicesEnum.REJECTED;
+
+export const wasApproved = (decision, list) =>
     decision === null
-        ? list.status === 'APPROVED'
-        : decision.list.status === 'APPROVED';
+        ? isFacilityListAllowedThrough(list.status)
+        : isFacilityListAllowedThrough(decision.list.status);
 
 const FINISHED_HELP_APPROVED =
     'This list is closed. The rows below are a record of what happened to ' +
@@ -408,7 +424,7 @@ const decidedMessage = (decision, list) => {
      * outcome from this session to report - only the state it is now in.
      */
     if (decision === null) {
-        return list.status === 'APPROVED'
+        return isFacilityListAllowedThrough(list.status)
             ? 'This list has already been approved. Its rows have been ' +
                   'loaded and its contributor has been emailed.'
             : 'This list has already been rejected. No rows were loaded ' +
@@ -417,7 +433,7 @@ const decidedMessage = (decision, list) => {
     const sent = decision.feedback_email.will_send
         ? `The email was sent to ${decision.feedback_email.recipient}.`
         : 'No contributor email address was on file, so no email was sent.';
-    return decision.list.status === 'APPROVED'
+    return isFacilityListAllowedThrough(decision.list.status)
         ? `Approved. ${decision.removed_item_ids.length} row(s) were removed ` +
               `and the rest are being loaded. ${sent}`
         : `Rejected. No rows were loaded. ${sent}`;
@@ -542,10 +558,7 @@ const DashboardGuidedModeration = ({
      * buttons again - the server refuses a second decision, but only after
      * the moderator has read and edited an email that could never be sent.
      */
-    const decided =
-        decision !== null ||
-        list.status === 'APPROVED' ||
-        list.status === 'REJECTED';
+    const decided = isDecided(decision, list);
 
     /*
      * A v2 list is approved and still working: its clean rows went out and

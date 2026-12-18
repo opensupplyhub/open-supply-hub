@@ -15,6 +15,8 @@ import { facilityListPropType } from '../util/propTypes';
 import { makeFacilityListItemsDetailLink } from '../util/util';
 import {
     facilitiesListTableTooltipTitles,
+    facilityListStatusChoicesEnum,
+    isFacilityListAllowedThrough,
     matchResponsibilityEnum,
 } from '../util/constants';
 
@@ -135,10 +137,11 @@ function FacilityListsTable({ facilityLists, history: { push } }) {
                                 {/* Status derivation:
                                     Pending approval: the list status == PENDING
                                     Feedback Phase: the list status == REJECTED
-                                    Processing: If the list status is APPROVED and any of the UPLOADED, PARSED, or GEOCODED counts are > 0
+                                    Processing: If the list was allowed through and any of the UPLOADED, PARSED, or GEOCODED counts are > 0
                                     Action Required: If not processing and match_resposibility == contributor
                                     Pending Moderation: If not processing and match_resposibility == moderator
                                     Approved: if list status is APPROVED and there are no items in UPLOADED, PARSED, GEOCODED, or POTENTIAL_MATCH
+                                    In progress: the same, for a list still holding rows the contributor has to fix
                                 */}
                                 <FacilityListsTooltipTableCell
                                     colSpan={2}
@@ -165,7 +168,11 @@ function FacilityListsTable({ facilityLists, history: { push } }) {
                                             status = 'Feedback Phase';
                                         } else if (list.status === 'REPLACED') {
                                             status = 'Replaced';
-                                        } else if (list.status === 'APPROVED') {
+                                        } else if (
+                                            isFacilityListAllowedThrough(
+                                                list.status,
+                                            )
+                                        ) {
                                             if (
                                                 sum([
                                                     list.status_counts.UPLOADED,
@@ -178,7 +185,19 @@ function FacilityListsTable({ facilityLists, history: { push } }) {
                                                 list.status_counts
                                                     .POTENTIAL_MATCH === 0
                                             ) {
-                                                return 'Approved';
+                                                /*
+                                                 * An in-progress list is
+                                                 * not finished: some of
+                                                 * its rows are held for
+                                                 * this contributor to fix,
+                                                 * and calling it Approved
+                                                 * would tell them there is
+                                                 * nothing left to do.
+                                                 */
+                                                return list.status ===
+                                                    facilityListStatusChoicesEnum.IN_PROGRESS
+                                                    ? 'In progress'
+                                                    : 'Approved';
                                             } else if (
                                                 list.match_responsibility ===
                                                 matchResponsibilityEnum.CONTRIBUTOR

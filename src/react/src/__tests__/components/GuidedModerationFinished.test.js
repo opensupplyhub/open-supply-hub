@@ -7,8 +7,10 @@ import {
     REMOVE_SECTION,
     UNFINISHED_SECTION,
     countsSentence,
+    isDecided,
     pageMode,
     sectionCopy,
+    wasApproved,
 } from '../../components/Dashboard/DashboardGuidedModeration';
 
 /*
@@ -120,5 +122,36 @@ describe('the summary line', () => {
          * that opens the same line.
          */
         expect(countsSentence(2, 8, true, false)).not.toMatch(/\b10\b/);
+    });
+});
+
+/*
+ * The regression that sent me back here: the server started writing
+ * IN_PROGRESS where it used to write APPROVED, for a list automatic
+ * approval had decided while holding some of its rows. The page knew only
+ * APPROVED and REJECTED, so it read that list as undecided and drew it
+ * with the Approve and Reject buttons and two sections headed "Rows to
+ * remove" and "Rows to approve" - on a list that had already published
+ * most of itself and emailed its contributor.
+ */
+describe('a list the automation decided while holding rows', () => {
+    const listWith = status => ({ status });
+
+    it('counts as decided, so the buttons stay away', () => {
+        expect(isDecided(null, listWith('IN_PROGRESS'))).toBe(true);
+        expect(isDecided(null, listWith('APPROVED'))).toBe(true);
+        expect(isDecided(null, listWith('REJECTED'))).toBe(true);
+        expect(isDecided(null, listWith('PENDING'))).toBe(false);
+    });
+
+    it('counts as approved, not rejected', () => {
+        expect(wasApproved(null, listWith('IN_PROGRESS'))).toBe(true);
+        expect(wasApproved(null, listWith('REJECTED'))).toBe(false);
+    });
+
+    it('reads the status from a decision this page just took', () => {
+        const decision = { list: { status: 'IN_PROGRESS' } };
+
+        expect(wasApproved(decision, listWith('PENDING'))).toBe(true);
     });
 });
