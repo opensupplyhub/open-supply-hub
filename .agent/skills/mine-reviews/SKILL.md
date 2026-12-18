@@ -47,10 +47,13 @@ changed after a comment. It is not stuck; let it finish. It prints a one-line
 summary, the number of API calls it made, and a warning if the cap dropped
 anything. Pass `--since` only when the person asked for a specific window.
 
-Read the warnings before you use the pack. If it reports findings it could not
-compare, those are unresolved because the sweep could not look, not because
-nothing happened, and a run with a lot of them is worth repeating rather than
-clustering.
+Read the warnings before you use the pack. Findings it could not compare are
+unresolved because the sweep could not look, not because nothing happened, and
+the run says which of two reasons applies. Pull requests that *would not read*
+mean a failed sweep: run the window again before clustering. Comments whose
+commit the pull request *no longer has*, after a rebase or a force push, will
+read the same way every time; a handful is normal and rerunning changes
+nothing.
 
 `--index` is not optional in practice. The pack is too large to commit and
 lands outside the repository, so without the index the pull request cites

@@ -132,11 +132,20 @@ checked rather than estimated.
 Those calls are retried, three attempts with a widening pause, because a
 dropped connection is not a neutral failure here. On one run a spell of TLS
 timeouts left ten pull requests unreadable, and every finding on them came
-back unresolved: 193 accepted against 206 for the same window on a clean run.
-Findings that lost their comparison now say so in their `evidence` rather than
-claiming nothing changed, the pack counts them in `comparisons_failed`, and
-the run warns when there are any. A run with a lot of them is worth doing
-again rather than reading.
+back unresolved: 193 accepted against 206 for the same window once the
+retries were in.
+
+A finding that lost its comparison now says so in its `evidence` instead of
+claiming nothing changed, and says which of the two happened, because only one
+of them is worth another run:
+
+- *the pull request's commits could not be read* is the sweep failing. Run the
+  window again.
+- *the comment's commit is no longer in the pull request* is a rebase or a
+  force push, and it will read the same way every time. A clean 90-day run
+  still has a handful of these.
+
+The pack counts both under `no_comparison` and the run prints them.
 
 The size is still worth knowing, because it is what a run costs in context and
 in patience. A real 90-day pack at the 250-finding cap measures 563KB, call it

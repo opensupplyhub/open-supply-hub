@@ -489,22 +489,29 @@ def changes_after(repo, number, anchor, commits, ranges, cache):
     if key in cache:
         return cache[key]
     listing = pr_commits(repo, number, commits)
-    shas = [commit["sha"] for commit in listing] if listing else []
+    if listing is None:
+        cache[key] = (None, UNREADABLE)
+        return cache[key]
+    shas = [commit["sha"] for commit in listing]
     if anchor not in shas:
         # A force push or a rebase orphans the commit a comment was anchored
         # to, and nothing after it can be attributed to this pull request.
-        cache[key] = None
-        return None
+        cache[key] = (None, ORPHANED_ANCHOR)
+        return cache[key]
     total = {}
     for commit in listing[shas.index(anchor) + 1:]:
         if commit["is_merge"]:
             continue
         touched = commit_ranges(repo, commit["sha"], ranges)
         if touched is None:
-            continue
+            # The commit we could not read might hold the very change this
+            # finding is about, so the comparison is incomplete rather than
+            # empty. Folding on past it would report "nothing changed".
+            cache[key] = (None, UNREADABLE)
+            return cache[key]
         fold_ranges(total, touched)
-    cache[key] = total
-    return total
+    cache[key] = (total, None)
+    return cache[key]
 
 
 def region_changed(changed, path, line):
@@ -532,10 +539,15 @@ def build_threads(comments):
     return threads
 
 
-NO_COMPARISON = "the pull request's later commits could not be read"
+# Why no comparison could be made. Both leave a finding unresolved, but they
+# are different problems and only one of them is worth retrying: a rebased
+# branch will read the same way every time, a dropped connection will not.
+ORPHANED_ANCHOR = "the comment's commit is no longer in the pull request"
+UNREADABLE = "the pull request's commits could not be read"
+NO_COMPARISON = (ORPHANED_ANCHOR, UNREADABLE)
 
 
-def label_thread(head, replies, changed):
+def label_thread(head, replies, changed, no_comparison=UNREADABLE):
     """Decide whether the team acted on a finding.
 
     Takes the already-resolved map of what the pull request's own later
@@ -575,10 +587,11 @@ def label_thread(head, replies, changed):
             "pointed at",
         )
     if changed is None:
-        # Saying "nothing changed" here would report a sweep that failed as a
-        # quarter in which the team acted on less, which is the same mistake
-        # in a different place: a label the evidence does not support.
-        return "unresolved", NO_COMPARISON
+        # Saying "nothing changed" here would report a sweep that could not
+        # look as a quarter in which the team acted on less, which is the
+        # same mistake in a different place: a label the evidence does not
+        # support.
+        return "unresolved", no_comparison
     return "unresolved", "no later change near the comment and no reply"
 
 
@@ -633,11 +646,8 @@ def render_index(pack):
         "- Findings over the window: "
         + ", ".join(f"{label} {n}" for label, n in sorted(counts.items())),
     ]
-    if pack.get("comparisons_failed"):
-        lines.append(
-            f"- Unresolved only because the comparison failed: "
-            f"{pack['comparisons_failed']}"
-        )
+    for reason, count in sorted(pack.get("no_comparison", {}).items()):
+        lines.append(f"- Unresolved because {reason}: {count}")
     if pack["dropped_by_label"]:
         dropped = ", ".join(
             f"{label} {n}"
@@ -750,7 +760,7 @@ def main():
         if not is_finding(body):
             continue
 
-        changed = changes_after(
+        changed, no_comparison = changes_after(
             args.repo,
             pr_number(head),
             head["original_commit_id"],
@@ -758,7 +768,9 @@ def main():
             commit_cache,
             window_cache,
         )
-        label, evidence = label_thread(head, replies, changed)
+        label, evidence = label_thread(
+            head, replies, changed, no_comparison or UNREADABLE
+        )
         # A model's finding earns no "from a team member" bonus, whichever
         # account it was posted under.
         score, signals, tier = score_finding(
@@ -804,18 +816,29 @@ def main():
     # though it were the size of the window.
     counts = defaultdict(int)
     quality = defaultdict(int)
-    no_comparison = 0
+    uncompared = defaultdict(int)
     for finding in findings:
         counts[finding["label"]] += 1
         if finding["label"] == "accepted":
             quality[finding["quality"]] += 1
-        if finding["evidence"] == NO_COMPARISON:
-            no_comparison += 1
-    if no_comparison:
+        if finding["evidence"] in NO_COMPARISON:
+            uncompared[finding["evidence"]] += 1
+    # Read with get, not indexing: a defaultdict lookup would add the key and
+    # the pack would then report a reason that never happened, as a zero.
+    if uncompared.get(ORPHANED_ANCHOR):
+        # Rerunning will never fix these, so say which they are.
         print(
-            f"warning: {no_comparison} findings could not be compared "
-            f"against their pull request's later commits and are unresolved "
-            f"for that reason alone, not because nothing happened",
+            f"note: {uncompared.get(ORPHANED_ANCHOR)} findings sit on commits "
+            f"their pull request no longer has, after a rebase or a force "
+            f"push, and stay unresolved however often this is run",
+            file=sys.stderr,
+        )
+    if uncompared.get(UNREADABLE):
+        print(
+            f"warning: {uncompared.get(UNREADABLE)} findings could not be "
+            f"compared because the pull request would not read. They are "
+            f"unresolved for that reason alone, not because nothing "
+            f"happened, so this window is worth running again.",
             file=sys.stderr,
         )
 
@@ -852,8 +875,8 @@ def main():
         "until": args.until,
         "generated_from_comments": len(comments),
         # Unresolved because the sweep could not look, not because the team
-        # did nothing. A run with many of these is worth repeating.
-        "comparisons_failed": no_comparison,
+        # did nothing. Only the unreadable ones are worth another run.
+        "no_comparison": dict(uncompared),
         "dropped_below_cap": dropped,
         "dropped_by_label": dropped_by_label,
         "counts": dict(counts),

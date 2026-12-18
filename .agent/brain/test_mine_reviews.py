@@ -268,7 +268,13 @@ class LabelThread(unittest.TestCase):
         # and the run has no way to tell anyone its sweep was partial.
         label, evidence = self.label(comment(), [], None)
         self.assertEqual(label, "unresolved")
-        self.assertEqual(evidence, miner.NO_COMPARISON)
+        self.assertIn(evidence, miner.NO_COMPARISON)
+
+    def test_the_reason_a_comparison_failed_is_carried_through(self):
+        label, evidence = miner.label_thread(
+            comment(), [], None, miner.ORPHANED_ANCHOR
+        )
+        self.assertEqual(evidence, miner.ORPHANED_ANCHOR)
 
     def test_a_reply_still_decides_when_the_comparison_failed(self):
         label, _ = self.label(comment(), [reply("Fixed in abc1234.")], None)
@@ -327,28 +333,39 @@ class ChangesAfter(unittest.TestCase):
         # The whole reason this stopped comparing against the pull request
         # head: a "Merge branch 'main'" commit moves RELEASE-NOTES.md, and
         # every finding in it then read as accepted.
-        changed = self.after("aaa")
+        changed, _ = self.after("aaa")
         self.assertNotIn("doc/release/RELEASE-NOTES.md", changed)
 
     def test_later_commits_on_the_branch_still_count(self):
         self.assertEqual(
-            self.after("aaa"), {"src/django/api/views.py": [(130, 150)]}
+            self.after("aaa"),
+            ({"src/django/api/views.py": [(130, 150)]}, None),
         )
 
     def test_commits_before_the_comment_are_not_counted(self):
         # "aaa" is the commit the comment was left on, so its own changes are
         # what the comment is about, not a response to it.
-        self.assertEqual(self.after("bbb"), {})
+        self.assertEqual(self.after("bbb"), ({}, None))
 
-    def test_an_orphaned_anchor_is_a_failed_comparison(self):
+    def test_an_orphaned_anchor_says_the_commit_is_gone(self):
         # A force push leaves the comment anchored to a commit the pull
-        # request no longer lists, and None keeps that distinct from
-        # "nothing changed".
-        self.assertIsNone(self.after("gone"))
+        # request no longer lists. Rerunning will never change that, so it
+        # has to read differently from a sweep that failed.
+        self.assertEqual(
+            self.after("gone"), (None, miner.ORPHANED_ANCHOR)
+        )
 
-    def test_an_unreadable_commit_list_is_a_failed_comparison(self):
+    def test_an_unreadable_commit_list_is_worth_retrying(self):
         self.commits[1506] = None
-        self.assertIsNone(self.after("aaa"))
+        self.assertEqual(self.after("aaa"), (None, miner.UNREADABLE))
+
+    def test_an_unreadable_commit_does_not_read_as_nothing_changed(self):
+        # The commit we could not read might hold the very fix the finding
+        # is about, so a partial fold would label it unresolved on evidence
+        # that was never gathered.
+        del self.ranges["bbb"]
+        self.ranges["bbb"] = None
+        self.assertEqual(self.after("aaa"), (None, miner.UNREADABLE))
 
     def test_the_result_is_cached_per_anchor(self):
         cache = {}
