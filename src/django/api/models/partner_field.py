@@ -191,25 +191,15 @@ class PartnerField(models.Model):
             self.source_by = '' if cleaned == '<p>&nbsp;</p>' else cleaned
 
     def __invalidate_cache(self):
-        """Invalidate the cached partner field list, now and on commit."""
-        invalidate_partner_field_cache()
+        """Invalidate the cached partner field list, now and on commit.
 
-
-def invalidate_partner_field_cache():
-    """Invalidate the cached partner field list, now and on commit.
-
-    The immediate delete makes the change visible to reads on this
-    connection at once (and to tests, which run inside a transaction
-    whose on-commit hooks never fire). The on-commit delete covers a
-    reader on another connection that repopulated the cache from the
-    old rows between the first delete and the commit, so a stale list
-    is not pinned until the TTL expires. Outside a transaction the
-    second delete runs immediately; on rollback it is discarded.
-
-    Exposed at module level because callers that change what a partner
-    field serves without flipping `active` (a Spotlight schema rewrite,
-    a visibility toggle) must invalidate it too; `PartnerField.save`
-    alone does not.
-    """
-    cache.delete(PARTNER_FIELD_LIST_KEY)
-    transaction.on_commit(lambda: cache.delete(PARTNER_FIELD_LIST_KEY))
+        The immediate delete makes the change visible to reads on this
+        connection at once (and to tests, which run inside a transaction
+        whose on-commit hooks never fire). The on-commit delete covers a
+        reader on another connection that repopulated the cache from the
+        old rows between the first delete and the commit, so a stale list
+        is not pinned until the TTL expires. Outside a transaction the
+        second delete runs immediately; on rollback it is discarded.
+        """
+        cache.delete(PARTNER_FIELD_LIST_KEY)
+        transaction.on_commit(lambda: cache.delete(PARTNER_FIELD_LIST_KEY))

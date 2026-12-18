@@ -107,10 +107,16 @@ def collect_leaf_paths(
 def _is_inactive_property(sub_schema: Any) -> bool:
     '''
     A Spotlight partner field records each property's own `active` flag
-    inside the schema (OSDEV-3788), and an inactive property is served
-    nowhere: not on the location page, in the API or in downloads. Only
-    an explicit `False` hides a property, so schemas that do not carry
-    the key (every field predating Spotlight self-serve) are unchanged.
+    inside the schema (OSDEV-3788). Only an explicit `False` hides a
+    property, so schemas that do not carry the key (every field
+    predating Spotlight self-serve) are unchanged.
+
+    This covers the download columns only. `get_partner_fields` in the
+    index details serializer and `__get_partner_field_value` in the v1
+    production-locations view serve the stored value and the whole
+    `json_schema` without consulting these flags, so an inactive
+    property still reaches the API and the location page. Filtering
+    those two paths is still open; see the PR for OSDEV-3788.
     '''
     return isinstance(sub_schema, dict) and sub_schema.get('active') is False
 

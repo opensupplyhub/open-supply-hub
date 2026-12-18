@@ -149,10 +149,6 @@ class SpotlightField(models.Model):
         property is, so a partner with nothing switched on contributes no
         column to downloads and nothing to the API.
         """
-        from api.models.partner_field import (
-            invalidate_partner_field_cache,
-        )
-
         properties = {}
         any_active = False
         for prop in self.properties.order_by('id'):
@@ -170,11 +166,6 @@ class SpotlightField(models.Model):
         self.partner_field.json_schema = schema
         self.partner_field.active = any_active
         self.partner_field.save()
-        # `PartnerField.save` only drops the shared partner-field cache
-        # when `active` flips, so a schema-only change (a rename, an
-        # approval, a field switched on while another stays on) would
-        # otherwise be served stale for up to the 60s TTL.
-        invalidate_partner_field_cache()
 
     def set_go_live_date(self, new_date, user=None):
         """

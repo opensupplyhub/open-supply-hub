@@ -12,7 +12,6 @@ from rest_framework.status import HTTP_201_CREATED
 from rest_framework.viewsets import GenericViewSet
 
 from ..models.contributor.contributor import Contributor
-from ..models.partner_field import invalidate_partner_field_cache
 from ..models.spotlight_field import (
     DISPLAY_NAME_RULES,
     FIELD_TYPE_CHOICES,
@@ -236,8 +235,4 @@ class SpotlightFieldsViewSet(GenericViewSet):
                     partner_field, key, _parse_bool(request.data[key], key)
                 )
         partner_field.save()
-        # `PartnerField.save` drops the shared cache only when `active`
-        # flips, so a visibility change alone would keep serving the old
-        # answer for up to the 60s TTL.
-        invalidate_partner_field_cache()
         return Response(self._summary(contributor))
