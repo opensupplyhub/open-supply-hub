@@ -42,7 +42,7 @@ ALTERING_OPERATIONS = {
     'AlterModelTable',
 }
 
-# The timeout itself, recognised only in SQL a RunSQL operation
+# The timeout itself, recognized only in SQL a RunSQL operation
 # actually executes - never in a comment or docstring.
 TIMEOUT_PATTERN = re.compile(
     r'SET\s+LOCAL\s+lock_timeout', re.IGNORECASE

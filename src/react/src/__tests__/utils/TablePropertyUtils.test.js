@@ -270,7 +270,7 @@ describe('getCellValues', () => {
         expect(getCellValues(undefined, scenarioColumns)).toEqual(['', '', '', '']);
     });
 
-    it('serialises an object cell instead of printing [object Object]', () => {
+    it('serializes an object cell instead of printing [object Object]', () => {
         expect(
             getCellValues({ '1.5': { mid: 234 } }, scenarioColumns.slice(0, 1)),
         ).toEqual(['{"mid":234}']);
@@ -304,7 +304,7 @@ describe('getTableRows', () => {
         delimiter: '|',
     };
 
-    it('builds a labelled row with cells for each present key', () => {
+    it('builds a labeled row with cells for each present key', () => {
         const rows = getTableRows(config, thresholdProperties, {
             days_above_32c: '234 | 246 | 260 | 274',
             days_above_35c: '146 | 157 | 173 | 188',

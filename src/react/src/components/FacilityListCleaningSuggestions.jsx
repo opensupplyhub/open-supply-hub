@@ -47,8 +47,8 @@ export const SEVERITY = Object.freeze({
  * Which problems block approval and which are good to have. A flag a
  * human moderator would have to remove or send back (personal
  * information, a PO Box, a missing country) blocks; a suggested fix
- * (spacing, capitalisation) or something worth a look (one name at
- * several addresses) does not, and the contributor can prioritise.
+ * (spacing, capitalization) or something worth a look (one name at
+ * several addresses) does not, and the contributor can prioritize.
  */
 export const TIER = Object.freeze({
     BLOCKS: 'blocks',

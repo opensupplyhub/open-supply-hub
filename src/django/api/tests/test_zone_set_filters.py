@@ -254,7 +254,7 @@ class ZoneSetFiltersTest(TestCase):
             ))
         return other
 
-    # --- no filters: behaviour is unchanged -----------------------
+    # --- no filters: behavior is unchanged -----------------------
 
     def test_without_filters_every_location_in_a_zone_matches(self):
         self.assertEqual(self.zone_set.filters, {})

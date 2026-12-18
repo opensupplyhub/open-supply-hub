@@ -64,7 +64,7 @@ const ProductionLocationDetailsGeneralFields = ({
      * other one.
      *
      * Gated on the resolver switch as well as the flag the serializer
-     * already honours, so the link cannot appear from a cached payload
+     * already honors, so the link cannot appear from a cached payload
      * that predates the switch.
      */
     const hasIdentityRecord =

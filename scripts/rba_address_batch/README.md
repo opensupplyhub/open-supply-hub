@@ -143,11 +143,11 @@ write down how they ended; the status says which step they reached.
 Re-running the same input file picks both up where they stopped.
 
 **The submitted and resulting addresses will not match character for
-character, and that is normal.** Addresses are cleaned and standardised
+character, and that is normal.** Addresses are cleaned and standardized
 when they are ingested — which is why the report compares against the
 *previous* value rather than against what you submitted. The report
 exists so a person can confirm the results are *right*, which is a
-judgement a script cannot make. Do not treat the batch as complete until
+judgment a script cannot make. Do not treat the batch as complete until
 someone has read it.
 
 ## If a run is interrupted

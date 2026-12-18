@@ -14,7 +14,7 @@ API throttling only exists in Django (DRF), so abusive traffic still reaches the
 
 **Decision:** WAF is a coarse per-IP safety net set above real traffic. Django stays the precise, per-user limit.
 
-## Data analysed (28 days, production)
+## Data analyzed (28 days, production)
 
 Queries are in `athena_cdn_rate_analysis.sql` (CloudFront logs, per IP) and `requestlog_rate_analysis.sql` (token requests in `api_requestlog`, per user).
 

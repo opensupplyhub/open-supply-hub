@@ -46,7 +46,7 @@ const fromPercentText = text => {
 /**
  * Text inputs commit on blur or Enter rather than on every keystroke, so a
  * half-typed value is never sent as a filter. After a commit the text is
- * re-read from the committed value, so what a commit normalised away
+ * re-read from the committed value, so what a commit normalized away
  * (an unparseable number, a value clamped to the range, lower-case
  * country codes) does not stay on screen disagreeing with the filter.
  */

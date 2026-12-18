@@ -250,7 +250,7 @@ resource "aws_cloudwatch_log_metric_filter" "resolver_server_errors" {
 # impossible: a malformed identifier is rejected before any lookup, an
 # unknown one returns 404, and an unreachable issuer is handled by the
 # retrieval service rather than raised. So one error means something is
-# wrong that we have not modelled, and this endpoint is the public face of
+# wrong that we have not modeled, and this endpoint is the public face of
 # the pilot.
 resource "aws_cloudwatch_metric_alarm" "resolver_server_errors" {
   alarm_name          = "alarm${local.short}ResolverServerErrors"

@@ -190,7 +190,7 @@ class FacilityEndpointsCandidateAuditTest(CandidateFixtureMixin, APITestCase):
         self.assertEqual(
             candidate_response.status_code, missing_response.status_code
         )
-        # Some messages echo the OS ID; normalise it before comparing.
+        # Some messages echo the OS ID; normalize it before comparing.
         self.assertEqual(
             str(candidate_response.data).replace(self.candidate.id, '{id}'),
             str(missing_response.data).replace(MISSING_OS_ID, '{id}'),

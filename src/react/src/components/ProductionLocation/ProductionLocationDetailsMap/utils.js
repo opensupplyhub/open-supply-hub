@@ -101,7 +101,7 @@ export const getFieldContributorInfo = (singleFacilityData, fieldType) => {
             const hasExtendedAddressData = uniqueAddresses.length > 0;
 
             // Fall back to created_from whenever no extended row matches the core address
-            // (mirrors legacy FacilityDetailsLocationFields behaviour: use created_from
+            // (mirrors legacy FacilityDetailsLocationFields behavior: use created_from
             // when !defaultAddressField.length && !!coreAddress).
             const useCreatedFrom = !canonicalRaw && trim(address);
             const attributionSource =

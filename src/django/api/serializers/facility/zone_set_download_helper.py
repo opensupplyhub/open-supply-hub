@@ -53,7 +53,7 @@ class ZoneSetDownloadHelper:
     download lists. Which of those an active zone set feeds is looked
     up on first use, not at construction, so a serializer that never
     builds a row (header-only calls, the row-builder unit tests)
-    makes no query; the lookup honours the `enable_zone_sets` switch
+    makes no query; the lookup honors the `enable_zone_sets` switch
     and skips sets whose field no contributor holds, as the location
     page does.
     '''

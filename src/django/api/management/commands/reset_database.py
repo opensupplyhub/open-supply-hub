@@ -6,7 +6,7 @@ from django.core.management import call_command
 
 from api.management.commands.make_token import TOKEN_KEY_PATTERN
 
-# A supplied fixture token is honoured only on a developer's machine. The
+# A supplied fixture token is honored only on a developer's machine. The
 # variable names are plausible enough that a deployed environment could
 # acquire them from a shared env file or a CI secret, and that would seed
 # a known superuser key on a host reachable from the internet -- the
@@ -45,7 +45,7 @@ class Command(BaseCommand):
     def check_supplied_tokens(cls):
         """Refuse any supplied fixture token outside a developer machine.
 
-        A supplied key is honoured only when DJANGO_ENV is Local. The
+        A supplied key is honored only when DJANGO_ENV is Local. The
         variable names are plausible enough that a deployed environment
         could acquire them from a shared env file or a CI secret, which
         would seed a predictable key on an internet-reachable host -- the

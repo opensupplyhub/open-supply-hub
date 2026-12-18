@@ -92,7 +92,7 @@ rm ipset.json
 
 ## Quarterly review (every 3 months)
 
-Scrapers change IPs and behaviour, so every quarter:
+Scrapers change IPs and behavior, so every quarter:
 - check what the rate rules blocked,
 - find new persistent scrapers that stay under the limits,
 - clean stale denylist entries,
