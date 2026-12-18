@@ -198,5 +198,6 @@ Before opening or updating the PR, confirm:
 - [ ] Type of Change reflects what the diff actually touches.
 - [ ] The AI Prompt Log section holds only the pending line (or "No AI assistance used.") on a newly opened PR, and the ai-prompt-log skill is run right after the PR is opened. When updating a PR that already has its Confluence log link, keep that link as it is.
 - [ ] Checked checklist items are all genuinely true; unverified ones are left unchecked and raised with the user.
+- [ ] The user has chosen the PR's status label (`In Development`, `Ready for Review` or `ICE BOX`), and it is added with `gh pr edit <number> --add-label` right after `gh pr create`. Never add `Ready to MERGE`: reviewers add it. See the status-label rule in AGENTS.md.
 - [ ] `doc/release/RELEASE-NOTES.md` has been updated on this branch (see AGENTS.md) — if not, prompt the user before opening the PR.
 - [ ] The [oshub-code-review](../oshub-code-review/SKILL.md) skill has run in this chat since the last code change. If not, say so, run it, show the findings, and ask whether to fix them or open the PR anyway. If they open it with findings still open, post those findings to the PR right after `gh pr create`, following that skill's "Before and after opening a pull request" section (security and SOC 2 findings go to the Confluence log, not the public PR).

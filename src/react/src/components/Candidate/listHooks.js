@@ -3,7 +3,7 @@
  *
  * One page of GET /api/v1/production-locations/candidates/ (list mode,
  * OSDEV-3754) for a query object (see util/candidates.js), refetched when
- * the query changes, with the in-flight request cancelled on change. Kept
+ * the query changes, with the in-flight request canceled on change. Kept
  * in component state rather than Redux for the same reason as the vote
  * hooks: one page reads it, the server owns the truth, and nothing else
  * in the app needs the list.

@@ -48,7 +48,7 @@ class FacilityDownloadTest(FacilityAPITestCaseBase):
         self.embed_config = EmbedConfig.objects.create()
 
         self.contributor.embed_config = self.embed_config
-        # Embed mode downloads are only honoured for contributors with an
+        # Embed mode downloads are only honored for contributors with an
         # embedded map enabled.
         self.contributor.embed_level = 1
         self.contributor.save()

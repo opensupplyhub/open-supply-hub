@@ -9,7 +9,7 @@ import {
     formatLevel,
 } from '../ProductionLocation/IndustryClassificationSection/utils';
 
-// ISIC values ([{ class: '1410 - ...' }]) are shown and labelled as on the
+// ISIC values ([{ class: '1410 - ...' }]) are shown and labeled as on the
 // production location profile: the most specific level's code and title.
 const ISIC_FIELDS = [FIELD_CONFIG.isic_4.key, FIELD_CONFIG.isic_5.key];
 

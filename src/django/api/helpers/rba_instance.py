@@ -17,7 +17,7 @@ safe. That is the ordinary cleanup case on this instance and must keep
 working.
 
 Guarding the merged-away record also covers the other reason the guard
-exists - absorbing another organisation's facility into an instance
+exists - absorbing another organization's facility into an instance
 record - because the absorbed facility is the merged-away one.
 
 This module is the single source of truth for "is this the RBA instance?"
@@ -43,7 +43,7 @@ def instance_source():
 
     Read defensively: the value arrives from an environment variable set in
     a task definition, so stray whitespace or casing must not silently
-    change behaviour.
+    change behavior.
 
     Three cases, deliberately distinguished:
 
@@ -79,6 +79,15 @@ def instance_source():
 def is_rba_instance():
     """True when this deployment is the RBA private instance."""
     return instance_source() == OriginSource.RBA
+
+
+def is_public_instance():
+    """
+    True only on public OS Hub (an unset INSTANCE_SOURCE counts as public).
+    An unrecognized value is not public, so a feature gated on this fails
+    closed on a misconfigured deployment.
+    """
+    return instance_source() == OriginSource.OSHUB
 
 
 def is_rba_origin(facility):

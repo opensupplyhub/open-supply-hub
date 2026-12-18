@@ -107,7 +107,7 @@ class FacilitiesDownloadService:
         """
         Validates an embed-mode request and returns the embed contributor id.
 
-        Embed mode skips download limits, so it is only honoured when the
+        Embed mode skips download limits, so it is only honored when the
         request targets exactly one contributor that has an embedded map
         enabled. The caller must also restrict the queryset to that
         contributor (see restrict_to_contributor) so embed downloads can
@@ -544,6 +544,14 @@ class FacilitiesDownloadService:
 
     @staticmethod
     def get_checkout_url(user_id, redirect_path):
+        # Without a price there is nothing to sell (RBA sets none), so fail
+        # the way a missing key does, without calling Stripe, even when the
+        # key secret holds a placeholder (OSDEV-3771).
+        if not STRIPE_PRICE_ID:
+            raise ServiceUnavailableException(
+                "Payment service temporarily unavailable"
+            )
+
         try:
             checkout_session = stripe.checkout.Session.create(
                 line_items=[

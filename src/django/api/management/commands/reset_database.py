@@ -81,7 +81,7 @@ class Command(BaseCommand):
     def check_supplied_tokens(cls):
         """Refuse any supplied fixture token outside a developer machine.
 
-        A supplied key is honoured only when DJANGO_ENV is Local. The
+        A supplied key is honored only when DJANGO_ENV is Local. The
         variable names are plausible enough that a deployed environment
         could acquire them from a shared env file or a CI secret, which
         would seed a predictable key on an internet-reachable host -- the

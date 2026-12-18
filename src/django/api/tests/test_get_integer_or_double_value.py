@@ -6,7 +6,7 @@ from api.extended_fields import get_integer_or_double_value
 class GetIntegerOrDoubleValueTest(SimpleTestCase):
     """
     Numeric data-center values (see DATA_CENTER_NUMERICAL_FIELDS) are
-    normalised before being stored in the ExtendedField value JSON.
+    normalized before being stored in the ExtendedField value JSON.
     """
 
     def test_whole_numbers_return_ints(self):

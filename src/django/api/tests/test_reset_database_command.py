@@ -207,7 +207,7 @@ class ResetDatabaseRevokeFixturePrivilegesTest(TestCase):
 
 
 class ResetDatabaseEnvironmentGuardTest(SimpleTestCase):
-    """A supplied key is honoured only on a developer's machine.
+    """A supplied key is honored only on a developer's machine.
 
     The variable names are plausible enough that a deployed environment
     could acquire them from a shared env file or a CI secret, which would

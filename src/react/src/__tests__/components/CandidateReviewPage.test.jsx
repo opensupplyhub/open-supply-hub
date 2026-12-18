@@ -234,7 +234,7 @@ describe('CandidateReviewPage', () => {
         await waitFor(() =>
             expect(lastListRequest()).toContain('country=US%2CMX'),
         );
-        // Re-typing the same codes in lower case normalises to the value
+        // Re-typing the same codes in lower case normalizes to the value
         // already applied; the field shows the applied form.
         fireEvent.change(country, { target: { value: 'us,mx' } });
         fireEvent.blur(country);

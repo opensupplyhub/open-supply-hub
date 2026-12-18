@@ -118,6 +118,7 @@ google_client_side_api_key_secret_name          = "oshub/preprod/google-client-s
 google_analytics_key_secret_name                = "oshub/preprod/google-analytics-key"
 google_service_account_creds_base64_secret_name = "oshub/preprod/google-service-account-creds-base64"
 oar_client_key_secret_name                      = "oshub/preprod/oar-client-key"
+rollbar_server_side_access_token_secret_name    = "oshub/preprod/rollbar-server-side-access-token"
 hubspot_api_key_secret_name                     = "oshub/preprod/hubspot-api-key"
 stripe_secret_key_secret_name                   = "oshub/preprod/stripe-secret-key"
 stripe_webhook_secret_secret_name               = "oshub/preprod/stripe-webhook-secret"

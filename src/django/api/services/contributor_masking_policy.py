@@ -42,7 +42,7 @@ class ContributorMaskingPolicy:
         (cached). Endpoint-agnostic; also drives the ``anonymised_only`` flag.
         """
         # Resolved here (not at import time) so test ``override_settings``
-        # for ``CACHES`` is honoured.
+        # for ``CACHES`` is honored.
         cache = caches['view_cache']
         cached = cache.get(MASKED_CONTRIBUTOR_IDS_CACHE_KEY)
         if cached is None:

@@ -5,7 +5,7 @@
  * EVERYTHING in this file is a placeholder awaiting Design review under
  * OSDEV-3192 (display treatment: unnamed-location placeholder, candidate and
  * disputed visuals). Design should be able to replace the final strings and
- * colours here without touching the components.
+ * colors here without touching the components.
  */
 import COLOURS from './COLOURS';
 
@@ -180,7 +180,7 @@ export const formatCandidateTally = ({
  *   confirmed           solid green outline
  *   retirement_pending  same as disputed, plus a "Retirement pending" label
  * Leaflet paths cannot be hatched without SVG patterns, so disputed uses a
- * distinct colour + dot pattern instead of true stripes.
+ * distinct color + dot pattern instead of true stripes.
  */
 export const CANDIDATE_STATE_STYLES = Object.freeze({
     [CANDIDATE_STATES.UNVERIFIED]: Object.freeze({

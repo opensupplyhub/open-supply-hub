@@ -32,6 +32,7 @@
 ### Final Review
 
 - [ ] I have performed a self-review on my PR and I am presenting my best work for my peers to review.
+- [ ] I have added one status label: `In Development`, `Ready for Review` (when the PR is ready for a reviewer) or `ICE BOX` (a big idea not ready for review). Reviewers add `Ready to MERGE`.
 
 ---
 

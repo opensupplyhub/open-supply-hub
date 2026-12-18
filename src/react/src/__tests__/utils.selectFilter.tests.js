@@ -66,7 +66,7 @@ describe('a two-letter query does not match inside words', () => {
 
 // The matcher is a union with react-select's default filter, so it can only
 // add options. Anything reachable before stays reachable.
-describe('existing substring behaviour is preserved', () => {
+describe('existing substring behavior is preserved', () => {
     it('still matches a raw substring that the token pass rejects', () => {
         // "hm" is a substring of "Cashmere" but is not one of its words.
         expect(filterSelectOption(option('Blue Sky Cashmere'), 'hm')).toBe(
@@ -162,7 +162,7 @@ describe('an initialism has to be where the name starts', () => {
 // letters whose diacritic is a stroke or a slash. NFD cannot decompose those,
 // so a hand-rolled NFD copy of the substring test silently stopped finding
 // names that carry one. The substring pass is react-select's own filter for
-// this reason; these pin the behaviour so a future copy cannot regress it.
+// this reason; these pin the behavior so a future copy cannot regress it.
 //
 // Note what these do *not* cover: every query below is a plain substring of
 // the name, so it is the substring pass answering, not the token pass. The

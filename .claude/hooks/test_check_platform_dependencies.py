@@ -7,7 +7,7 @@ pre-push hook path where the script is also used.
 
     .claude/hooks/test_check_platform_dependencies.py
 
-The cases below pin the one judgement the blocking finding rests on:
+The cases below pin the one judgment the blocking finding rests on:
 whether a migration physically writes to an indexed table. A false
 positive here blocks every PR carrying such a migration; a false
 negative lets a per-row reindex reach production. Both directions are
