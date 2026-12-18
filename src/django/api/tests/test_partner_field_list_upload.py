@@ -202,3 +202,54 @@ class PartnerFieldListUploadTest(FacilityAPITestCaseBase):
                 field_name='certification_status',
             ).exists()
         )
+
+    def test_an_object_value_is_checked_against_its_schema(self):
+        """
+        The cell parsers only check each leaf's primitive type, so
+        without a schema check a file upload could store what the API
+        answers 422 for.
+        """
+        self._add_field(
+            'audit',
+            field_type=PartnerField.OBJECT,
+            json_schema={
+                'type': 'object',
+                'required': ['score'],
+                'properties': {
+                    'score': {'type': 'number'},
+                    'status': {'enum': ['pass', 'fail']},
+                },
+            },
+        )
+
+        values, errors = self._values('audit_status', 'banana')
+
+        self.assertEqual(values, {})
+        self.assertEqual(len(errors), 1)
+        self.assertIn('audit', errors[0])
+
+    def test_a_field_named_for_a_platform_key_is_not_mapped(self):
+        """
+        `direct_data_load` refuses these names because the platform
+        writes an ExtendedField under each of them itself.
+        """
+        self._add_field('product_type')
+
+        row = self._row('product_type', 'Shirts')
+        mappings = build_partner_column_mappings(
+            self.contributor, row.raw_json.keys(),
+        )
+
+        self.assertEqual(mappings, {})
+
+    def test_a_semicolon_in_a_bad_cell_is_one_error_not_two(self):
+        """
+        The parser joins its per-column messages with '; ', so splitting
+        that string back apart would invent errors never raised.
+        """
+        self._add_field('worker_count', field_type=PartnerField.INT)
+
+        values, errors = self._values('worker_count', '12; 34')
+
+        self.assertEqual(values, {})
+        self.assertEqual(len(errors), 1)

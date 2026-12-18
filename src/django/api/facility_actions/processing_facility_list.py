@@ -74,9 +74,13 @@ class ProcessingFacilityList(ProcessingFacility):
         # OSDEV-4092: work out once which columns carry partner
         # (Spotlight) field values for this contributor. Empty for every
         # contributor without partner fields, which is almost all of them.
+        # Every row's keys, not just the first row's: the CSV parser
+        # builds each row with `dict(zip(header, values))`, which
+        # truncates a short line, so a ragged first row would hide a
+        # column from the whole file.
         self.__partner_column_mappings = build_partner_column_mappings(
             self.__facility_list.source.contributor,
-            header_row_keys,
+            {key for row in rows for key in row.raw_json.keys()},
         )
         # Hold the matched fields so the per-row creation does not rebuild
         # `all_partner_fields_including_inactive`, which is a fresh query
@@ -223,33 +227,28 @@ class ProcessingFacilityList(ProcessingFacility):
             item.geocoded_point = Point(lng, lat)
             self.is_geocoded = True
 
-        create_extendedfields_for_single_item(item, row.fields)
-        self.__process_partner_fields(item, row)
-
-    def __process_partner_fields(
-        self, item: FacilityListItem, row: RowDTO
-    ) -> None:
-        '''
-        OSDEV-4092: store the row's partner (Spotlight) field values.
-
-        Read from `row.raw_json` rather than `row.fields`: ContriCleaner
-        builds `fields` from the keys its serializers emit, and a partner
-        field column matches none of them, so it never reaches `fields`.
-        `raw_json` is the row as parsed, keyed by the file's own headers.
-
-        A cell that cannot be read as its field's type fails the row the
-        same way a ContriCleaner row error does, which matches the v1 API:
-        a contribution whose partner field value does not validate is
-        rejected rather than stored without it.
-        '''
+        # OSDEV-4092: read and check the partner (Spotlight) values
+        # first. Writing the ordinary extended fields and only then
+        # failing the row would leave those rows behind with a NULL
+        # facility forever, since a failed item is never matched.
+        #
+        # They are read from `row.raw_json` rather than `row.fields`:
+        # ContriCleaner builds `fields` from the keys its serializers
+        # emit, and a partner field column matches none of them, so it
+        # never reaches `fields`. `raw_json` is the row as parsed, keyed
+        # by the file's own headers.
         partner_values, partner_errors = partner_values_for_row(
             row.raw_json,
             self.__partner_column_mappings,
         )
-
         if partner_errors:
+            # Matches the v1 API, which rejects a contribution whose
+            # partner value does not validate rather than storing it
+            # without that value.
             self.__handle_partner_field_errors(item, partner_errors)
             return
+
+        create_extendedfields_for_single_item(item, row.fields)
 
         if partner_values:
             create_partner_extendedfields_for_single_item(

@@ -27,8 +27,16 @@ not this module's business.
 """
 from typing import Dict, Iterable, List, Mapping, Tuple
 
+import jsonschema
+from jsonschema.exceptions import ValidationError as JsonSchemaValidationError
+from jsonschema.validators import Draft202012Validator
+
+from api.management.commands.direct_data_load import RESERVED_RAW_DATA_KEYS
+from api.models.partner_field import PartnerField
 from api.partner_data_file_upload.parsing.parser import PartnerFieldSheetParser
 from api.partner_data_file_upload.parsing.types import ColumnMapping
+
+FORMAT_CHECKER = jsonschema.FormatChecker()
 
 
 def build_partner_column_mappings(
@@ -62,8 +70,15 @@ def build_partner_column_mappings(
             column,
             contributor_fields,
         )
-        if mapping is not None:
-            mappings[column] = mapping
+        if mapping is None:
+            continue
+        # `direct_data_load` refuses these names for the same reason: the
+        # platform writes an ExtendedField under each of them itself, and
+        # a second row with a partner field's shape breaks every reader
+        # that unpacks the standard one.
+        if mapping.partner_field.name in RESERVED_RAW_DATA_KEYS:
+            continue
+        mappings[column] = mapping
 
     return mappings
 
@@ -102,8 +117,60 @@ def partner_values_for_row(
             column_mappings,
         )
     except ValueError as error:
-        # `build_patch_raw_data` joins its per-column messages with '; '.
-        return {}, [part.strip() for part in str(error).split(';') if
-                    part.strip()]
+        # Kept whole. `build_patch_raw_data` joins its per-column
+        # messages with '; ', and a cell value may itself contain that,
+        # so splitting the string back apart invents errors that were
+        # never raised.
+        return {}, [str(error)]
+
+    schema_errors = _schema_errors(raw_data, column_mappings)
+    if schema_errors:
+        return {}, schema_errors
 
     return raw_data, []
+
+
+def _schema_errors(
+    raw_data: Mapping[str, object],
+    column_mappings: Mapping[str, ColumnMapping],
+) -> List[str]:
+    '''
+    Check an object field's assembled value against its JSON Schema.
+
+    The cell parsers only check each leaf's primitive type, so without
+    this a list upload would be the one write path that skips the schema:
+    the v1 API, the partner data file upload and `direct_data_load` all
+    reach `PartnerFieldTypeProcessor`, which runs the same validator
+    against the same schema. A value that the API answers 422 for must
+    not be storable by uploading a file instead.
+    '''
+    fields_by_name = {
+        mapping.partner_field.name: mapping.partner_field
+        for mapping in column_mappings.values()
+    }
+
+    errors = []
+    for field_name, value in raw_data.items():
+        partner_field = fields_by_name.get(field_name)
+        if partner_field is None:
+            continue
+        if partner_field.type != PartnerField.OBJECT:
+            continue
+        schema = partner_field.json_schema
+        if not schema:
+            continue
+        try:
+            Draft202012Validator(
+                schema=schema,
+                format_checker=FORMAT_CHECKER,
+            ).validate(instance=value)
+        except JsonSchemaValidationError as error:
+            path = '.'.join(str(part) for part in error.absolute_path)
+            errors.append(
+                f'{field_name}: {path}: {error.message}' if path
+                else f'{field_name}: {error.message}'
+            )
+        except Exception as error:
+            errors.append(f'{field_name}: schema validation error: {error}')
+
+    return errors
