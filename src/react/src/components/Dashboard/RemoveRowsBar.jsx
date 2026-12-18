@@ -44,13 +44,43 @@ export const confirmBody = (count, live) => {
     );
 };
 
-export const RemoveRowsBar = ({
-    classes,
-    checkedCount,
-    busy,
+/*
+ * The one place the consequence of a removal is stated, shared by the
+ * bar below and by the per-row buttons in the published section, so the
+ * two cannot drift apart on what they promise.
+ */
+export const RemoveConfirmDialog = ({
+    open,
+    count,
     live,
-    onRemove,
-}) => {
+    onCancel,
+    onConfirm,
+}) => (
+    <Dialog open={open} onClose={onCancel}>
+        <DialogTitle>{confirmTitle(live)}</DialogTitle>
+        <DialogContent>
+            <DialogContentText>{confirmBody(count, live)}</DialogContentText>
+        </DialogContent>
+        <DialogActions>
+            <Button onClick={onCancel}>Cancel</Button>
+            <Button variant="contained" color="secondary" onClick={onConfirm}>
+                {removeLabel(count)}
+            </Button>
+        </DialogActions>
+    </Dialog>
+);
+
+RemoveConfirmDialog.defaultProps = { live: false };
+
+RemoveConfirmDialog.propTypes = {
+    open: bool.isRequired,
+    count: number.isRequired,
+    live: bool,
+    onCancel: func.isRequired,
+    onConfirm: func.isRequired,
+};
+
+export const RemoveRowsBar = ({ classes, checkedCount, busy, onRemove }) => {
     const [asking, setAsking] = useState(false);
 
     const ready = checkedCount > 0 && !busy;
@@ -75,38 +105,24 @@ export const RemoveRowsBar = ({
             >
                 {removeLabel(checkedCount)}
             </Button>
-            <Dialog open={asking} onClose={() => setAsking(false)}>
-                <DialogTitle>{confirmTitle(live)}</DialogTitle>
-                <DialogContent>
-                    <DialogContentText>
-                        {confirmBody(checkedCount, live)}
-                    </DialogContentText>
-                </DialogContent>
-                <DialogActions>
-                    <Button onClick={() => setAsking(false)}>Cancel</Button>
-                    <Button
-                        variant="contained"
-                        color="secondary"
-                        onClick={confirm}
-                    >
-                        {removeLabel(checkedCount)}
-                    </Button>
-                </DialogActions>
-            </Dialog>
+            <RemoveConfirmDialog
+                open={asking}
+                count={checkedCount}
+                onCancel={() => setAsking(false)}
+                onConfirm={confirm}
+            />
         </div>
     );
 };
 
 RemoveRowsBar.defaultProps = {
     busy: false,
-    live: false,
 };
 
 RemoveRowsBar.propTypes = {
     classes: object.isRequired,
     checkedCount: number.isRequired,
     busy: bool,
-    live: bool,
     onRemove: func.isRequired,
 };
 

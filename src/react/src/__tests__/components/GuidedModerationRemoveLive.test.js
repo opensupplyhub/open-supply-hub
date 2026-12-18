@@ -59,13 +59,13 @@ const releasingPayload = {
     },
     columns: ['country', 'name', 'address'],
     counts: {
-        total: 4,
-        to_remove: 1,
+        total: 5,
+        to_remove: 2,
         to_approve: 1,
         incomplete_checks: 0,
         waiting: 2,
     },
-    to_remove: [row(1, WAITING, [criticalTag])],
+    to_remove: [row(1, WAITING, [criticalTag]), row(5, WAITING, [criticalTag])],
     to_approve: [row(2, WAITING)],
     published: { total: 2, shown: 2, rows: [publishedRow(3), publishedRow(4)] },
     catalog: [
@@ -172,13 +172,13 @@ describe('removing rows from a list that has already been decided', () => {
         expect(apiRequest.post).not.toHaveBeenCalled();
     });
 
-    it('removes several rows one call at a time', async () => {
+    it('removes several held rows one call at a time', async () => {
         renderPage();
         await screen.findByText('Test List');
-        show();
 
-        fireEvent.click(screen.getByLabelText('Check published row 5'));
-        fireEvent.click(screen.getByLabelText('Check published row 6'));
+        // Both in the same section, so one bar counts them both.
+        fireEvent.click(screen.getByLabelText('Check row 3'));
+        fireEvent.click(screen.getByLabelText('Check row 7'));
         fireEvent.click(screen.getByRole('button', { name: 'Remove 2 rows' }));
         fireEvent.click(
             within(screen.getByRole('dialog')).getByRole('button', {
@@ -188,72 +188,74 @@ describe('removing rows from a list that has already been decided', () => {
 
         await waitFor(() => expect(apiRequest.post).toHaveBeenCalledTimes(2));
         expect(apiRequest.post.mock.calls.map(([, body]) => body)).toEqual([
-            { list_item_id: 3 },
-            { list_item_id: 4 },
+            { list_item_id: 1 },
+            { list_item_id: 5 },
         ]);
     });
 
     /*
-     * Each section counts only its own rows. A single bar at the foot of
-     * the page would tell a moderator reading the held rows that four
-     * rows were checked when two of them were somewhere else.
+     * Two clicks on the row itself rather than a checkbox and a hunt for
+     * the bar below. These come off one at a time, and the row a
+     * moderator is reading is where they decide about it.
      */
-    it('counts each section separately', async () => {
-        renderPage();
-        await screen.findByText('Test List');
-        show();
-
-        fireEvent.click(screen.getByLabelText('Check row 3'));
-        fireEvent.click(screen.getByLabelText('Check published row 5'));
-
-        expect(
-            screen.getAllByRole('button', { name: 'Remove 1 row' }).length,
-        ).toBe(2);
-        expect(removeButtons().some(b => b.textContent === 'Remove 2 rows')).toBe(
-            false,
-        );
-    });
-
-    /*
-     * Every section reads and writes one selection. A section that
-     * rebuilt it from its own rows alone would clear the others, and the
-     * bar beside them would drop back to nothing checked.
-     */
-    it('keeps one section\'s checks when another is ticked', async () => {
-        renderPage();
-        await screen.findByText('Test List');
-        show();
-
-        fireEvent.click(screen.getByLabelText('Check published row 5'));
-        fireEvent.click(screen.getByLabelText('Check row 3'));
-        fireEvent.click(screen.getByLabelText('Check row 4'));
-
-        expect(
-            screen.getAllByRole('button', { name: 'Remove 1 row' }).length,
-        ).toBe(3);
-    });
-
-    it('checks every published row at once', async () => {
+    it('removes a published row from the row itself', async () => {
         renderPage();
         await screen.findByText('Test List');
         show();
 
         fireEvent.click(
-            screen.getByLabelText('Check every published row shown'),
+            screen.getByLabelText('Remove row 5 from Open Supply Hub'),
+        );
+        fireEvent.click(
+            within(screen.getByRole('dialog')).getByRole('button', {
+                name: 'Remove 1 row',
+            }),
         );
 
-        expect(
-            screen.getByRole('button', { name: 'Remove 2 rows' }),
-        ).toBeInTheDocument();
+        await waitFor(() =>
+            expect(apiRequest.post).toHaveBeenCalledWith(
+                '/api/facility-lists/7/remove/',
+                { list_item_id: 3 },
+            ),
+        );
     });
+
+    it('offers no checkboxes on the rows that went out', async () => {
+        renderPage();
+        await screen.findByText('Test List');
+        show();
+
+        expect(
+            screen.queryByLabelText(/^Check published row/),
+        ).not.toBeInTheDocument();
+    });
+
+    /*
+     * The bar beside the held rows counts those rows and no others.
+     */
+    it('counts only its own rows in the bar', async () => {
+        renderPage();
+        await screen.findByText('Test List');
+
+        fireEvent.click(screen.getByLabelText('Check row 3'));
+
+        expect(
+            screen.getByRole('button', { name: 'Remove 1 row' }),
+        ).toBeInTheDocument();
+        expect(
+            removeButtons().some(b => b.textContent === 'Remove 2 rows'),
+        ).toBe(false);
+    });
+
 
     it('says plainly that a published row comes off the site', async () => {
         renderPage();
         await screen.findByText('Test List');
         show();
 
-        fireEvent.click(screen.getByLabelText('Check published row 5'));
-        fireEvent.click(screen.getByRole('button', { name: 'Remove 1 row' }));
+        fireEvent.click(
+            screen.getByLabelText('Remove row 5 from Open Supply Hub'),
+        );
 
         const dialog = screen.getByRole('dialog');
         expect(
@@ -270,7 +272,7 @@ describe('removing rows from a list that has already been decided', () => {
         expect(confirmBody(2, false)).toMatch(/^2 rows/);
     });
 
-    it('invites the moderator to use the checkboxes it shows', async () => {
+    it('says how these rows got onto the site', async () => {
         renderPage();
         await screen.findByText('Test List');
         show();

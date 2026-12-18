@@ -380,7 +380,7 @@ describe('the rows that already went out', () => {
         // phrase.
         await waitFor(() =>
             expect(
-                sectionHeading('Already on Open Supply Hub'),
+                sectionHeading('Auto-approved and on Open Supply Hub'),
             ).toBeInTheDocument(),
         );
     });
@@ -391,7 +391,7 @@ describe('the rows that already went out', () => {
 
         await waitFor(() => sectionHeading('Rows to remove'));
         expect(
-            queryHeading('Already on Open Supply Hub'),
+            queryHeading('Auto-approved and on Open Supply Hub'),
         ).not.toBeInTheDocument();
     });
 });

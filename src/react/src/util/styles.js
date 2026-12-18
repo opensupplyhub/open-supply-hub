@@ -2240,6 +2240,25 @@ export const makePublishedRowsSectionStyles = Object.freeze({
         marginBottom: '32px',
         padding: '16px',
     }),
+    /*
+     * The heading and the sentence under it are one target. The pointer
+     * says so, and the outline is the keyboard's only sign of where it
+     * is, so it is left alone rather than reset away.
+     */
+    headerTarget: Object.freeze({
+        cursor: 'pointer',
+        display: 'block',
+    }),
+    toggle: Object.freeze({
+        textTransform: 'uppercase',
+        fontWeight: 700,
+        letterSpacing: '0.5px',
+        whiteSpace: 'nowrap',
+    }),
+    rowRemoveButton: Object.freeze({
+        whiteSpace: 'nowrap',
+        minWidth: 0,
+    }),
     header: Object.freeze({
         display: 'flex',
         alignItems: 'center',

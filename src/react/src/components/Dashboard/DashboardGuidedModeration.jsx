@@ -814,7 +814,7 @@ const DashboardGuidedModeration = ({
      */
     const canRemoveLive = mode === RELEASING;
 
-    const removeBarFor = (sectionRows, live) => {
+    const removeBarFor = sectionRows => {
         if (!canRemoveLive || sectionRows.length === 0) {
             return null;
         }
@@ -825,7 +825,6 @@ const DashboardGuidedModeration = ({
             <RemoveRowsBar
                 checkedCount={ids.length}
                 busy={applying}
-                live={live}
                 onRemove={() => removeRows(listID, ids)}
             />
         );
@@ -1061,7 +1060,7 @@ const DashboardGuidedModeration = ({
                             selectableRowIds={selectableRowIds}
                             checked={releasingChecked}
                             onCheck={onCheck}
-                            actions={removeBarFor(unfinished, false)}
+                            actions={removeBarFor(unfinished)}
                             onEditRow={setEditingRowId}
                             sortBy={sort.sortBy}
                             order={sort.order}
@@ -1085,7 +1084,7 @@ const DashboardGuidedModeration = ({
                             selectableRowIds={selectableRowIds}
                             checked={releasingChecked}
                             onCheck={onCheck}
-                            actions={removeBarFor(remaining, false)}
+                            actions={removeBarFor(remaining)}
                             onEditRow={setEditingRowId}
                             sortBy={sort.sortBy}
                             order={sort.order}
@@ -1113,7 +1112,7 @@ const DashboardGuidedModeration = ({
                                         onRemove={bulkRemove}
                                     />
                                 ) : (
-                                    removeBarFor(approved, false)
+                                    removeBarFor(approved)
                                 )
                             }
                             onEditRow={setEditingRowId}
@@ -1129,14 +1128,25 @@ const DashboardGuidedModeration = ({
                      * they sit below everything a moderator can act on.
                      */}
                     <PublishedRowsSection
+                        /*
+                         * Keyed by the list, so moving to another one
+                         * starts the section closed and drops anything
+                         * half-decided in it. Its open flag and the row
+                         * its confirmation is about are component state,
+                         * and the route renders this page without a key
+                         * of its own: without this, confirming a removal
+                         * begun on one list would send that list's row id
+                         * to the next one.
+                         */
+                        key={listID}
                         published={published}
                         columns={columns}
-                        checked={releasingChecked}
-                        onCheck={onCheck}
-                        actions={removeBarFor(
-                            (published && published.rows) || [],
-                            true,
-                        )}
+                        busy={applying}
+                        onRemoveRow={
+                            canRemoveLive
+                                ? row => removeRows(listID, [row.id])
+                                : null
+                        }
                     />
                 </React.Fragment>
             )}
