@@ -19,9 +19,10 @@ stage 2: the judgment. You run both, in that order, in one session.
 - **Never write to the brain directly.** The output is always a draft pull
   request. A job that edits `AGENTS.md` unattended fills it with confident
   nonsense that then steers every future run.
-- **Never propose a rule the ledger already records as turned down.** Check
-  `.agent/brain/ledger.jsonl` first. Re-litigating a settled decision wastes a
-  reviewer’s attention and is the fastest way to get this abandoned.
+- **Never propose a rule the ledger already records as turned down.** Settle
+  the last run first (Step 0), then check `.agent/brain/ledger.jsonl`.
+  Re-litigating a settled decision wastes a reviewer’s attention and is the
+  fastest way to get this abandoned.
 - **Never request reviewers.** Open the pull request as a draft with an empty
   reviewer list.
 - **Never invent a finding.** Every proposed rule cites the comment URLs it came
@@ -35,34 +36,99 @@ Build the evidence pack once, as your first step, unless the person invoking
 you has already given you one:
 
 ```bash
-python3 .agent/brain/mine_reviews.py --out /tmp/pack-$(date +%Y-%m-%d).json
+python3 .agent/brain/mine_reviews.py \
+  --out /tmp/pack-$(date +%Y-%m-%d).json \
+  --index .agent/brain/packs/$(date +%Y-%m)-index.md
 ```
 
-**Expect it to take about five minutes** over the default rolling 90 days,
-most of it spent comparing each comment's anchor commit against its pull
-request head. It is not stuck; let it finish. It prints a one-line summary and
-warns if it dropped findings below the cap. Pass `--since` only when the person
-asked for a specific window, and tell them the wait is normal.
+**Expect it to take three to eight minutes** over the default rolling 90 days,
+most of it spent reading each pull request's own commits to see what the author
+changed after a comment. It is not stuck; let it finish. It prints a one-line
+summary, the number of API calls it made, and a warning if the cap dropped
+anything. Pass `--since` only when the person asked for a specific window.
+
+Read the warnings before you use the pack. If it reports findings it could not
+compare, those are unresolved because the sweep could not look, not because
+nothing happened, and a run with a lot of them is worth repeating rather than
+clustering.
+
+`--index` is not optional in practice. The pack is too large to commit and
+lands outside the repository, so without the index the pull request cites
+evidence no reviewer can open. Commit the index; it is one row per finding,
+each linking to the comment it came from, and it carries the exact command
+that produced it.
 
 **Then do not run it again.** One pack per session. Everything you propose has
 to trace back to the same snapshot, so that the comment URLs you cite, the
 counts you report, and the pack a reviewer can open all agree. Re-running it
 mid-session quietly swaps the evidence under your own conclusions.
 
-Keep the pack. Reference its path in the pull request body so a reviewer can
-regenerate or inspect exactly what the proposals came from.
+Keep the pack. Put the command that made it, and the committed index path, in
+the pull request body so a reviewer can inspect it or make it again.
 
 Each finding carries `label` (`accepted`, `rejected`, `unresolved`), the
 `evidence` behind that label, the comment `body`, the thread `replies`, the
-`path`, the `pr` number and the `url`.
+`path`, the `pr` number, the `url` and `author_is_machine`.
 
 It also carries a quality rating: `quality` is `strong`, `useful` or `weak`,
 `quality_score` is the number behind it, and `quality_signals` lists what
 earned it, such as "came with a patch" or "author marked it low severity".
-Findings arrive sorted best first. The rating is computed in stage 1 by rules
-you can read, so argue with it when it is wrong rather than treating it as
-given. It ranks findings and never drops them, because a nit repeated in five
-pull requests is still a real standard.
+The rating is computed in stage 1 by rules you can read, so argue with it when
+it is wrong rather than treating it as given.
+
+Findings arrive accepted first, then rejected, then unresolved, strongest
+first within each. The rating ranks; it is the `--max-findings` cap that drops,
+and the order is what decides where the cap bites. It takes the unresolved
+tail first, because that is the part you never read, and it reaches the weak
+accepted findings last, because a nit repeated in five pull requests is one of
+the three strikes a rule needs. `counts` in the pack is the whole window,
+before the cap; `dropped_by_label` is what the cap cost. If accepted findings
+were dropped, stage 1 says so on stderr and the three-pull-request bar below
+is being counted from a partial set: rerun with a higher `--max-findings`
+rather than working from it.
+
+## Step 0: settle the last run before proposing anything
+
+The ledger is only a safeguard if something writes `accepted` and `declined`
+into it, and the run that proposes a rule cannot know how its own proposal
+ended. So nothing is proposed until the previous run is settled. Do this while
+stage 1 runs.
+
+```bash
+gh pr list --repo opensupplyhub/open-supply-hub --state all --limit 100 \
+  --search "head:chore/mine-reviews" \
+  --json number,headRefName,state,mergedAt,body \
+  --jq '[.[] | select(.headRefName | startswith("chore/mine-reviews-"))]'
+```
+
+The `--jq` filter is the authority, not the search: confirm the branch name
+rather than trusting what `head:` matched. If it comes back empty and you have
+reason to think a previous run exists, drop the `--search` and filter the full
+list the same way.
+
+For each of those pull requests the ledger does not already settle:
+
+- **Merged.** Every rule its body proposed that appears in the merged diff
+  (`gh pr diff <number>`) is `accepted`. Every rule it proposed that is *not*
+  in the merged diff was struck during review: record it `declined`.
+- **Closed unmerged.** Every rule it proposed is `declined`.
+- **Still open.** Leave it; a later run settles it.
+
+Read what was proposed from the **pull request body, not from the branch**.
+The branch is deleted on merge and lost on close, and so is any ledger line
+written on it, which is why this guarantee previously had nothing behind it.
+The body survives both, so the body is the record. That is also why Step 6
+requires each rule section to carry a stable `rule-id`.
+
+Append one line per settled rule to `.agent/brain/ledger.jsonl` on the branch
+you are about to open, so the outcomes reach `main` when this run's pull
+request merges. If this run's pull request is itself closed, nothing is lost:
+the next run reads the same pull request bodies and settles them again.
+
+Then treat every rule the ledger now records as `declined` as off limits for
+the rest of the session, however strongly the evidence recurs. If the evidence
+has changed enough that it deserves another hearing, say so explicitly in the
+pull request body rather than quietly proposing it again.
 
 ## Step 1: cluster the accepted findings
 
@@ -89,8 +155,10 @@ of one unexamined alert, not evidence of anything. Volume is not agreement.
 Write the rule from the strongest finding in the cluster, because that is the
 one that explains why the rule exists, and cite the rest as recurrence.
 
-Clusters that fall short are recorded in the ledger as `watching`, with their
-current count, so a later run can promote them.
+Clusters that fall short are reported in the pull request body with their
+current count, and nowhere else. They do not go in the ledger: their counts are
+recomputed from the window on every run, so nothing has to carry them forward,
+and writing them would change a tracked file on every single run.
 
 ## Step 3: route each rule to the right destination
 
@@ -140,31 +208,51 @@ has to notice next time.
 
 Branch name: `chore/mine-reviews-YYYY-MM`.
 
+Commit the evidence index the run produced, at
+`.agent/brain/packs/YYYY-MM-index.md`, in the same pull request. The pack it
+came from stays outside the repository; the index is the part a reviewer opens.
+
 The body states, in this order:
 
-1. The window mined and the counts, taken from the evidence pack.
-2. One section per proposed rule: the rule text, its destination, the number of
-   distinct pull requests behind it, and a bulleted list of the source comment
-   URLs.
-3. Proposed deletions with reasoning.
+1. The window mined and the counts, taken from the evidence pack, plus the
+   exact command that produced it and the path to the committed index. State
+   anything the run flagged: a partial window, or findings dropped below the
+   cap.
+2. One section per proposed rule, headed `### rule-id: <kebab-case-slug>`. The
+   slug has to be stable, because Step 0 of the next run matches on it to work
+   out what was accepted and what was struck. Under it: the rule text, its
+   destination, the number of distinct pull requests behind it, and a bulleted
+   list of the source comment URLs.
+3. Proposed deletions with reasoning, each with its own `rule-id`.
 4. Clusters now being watched and their counts.
+
+Everything a later run needs has to be in that body. The branch will be gone.
 
 Follow `pull_request_template.md`, as every pull request in this repository
 must, and ask which Jira ticket to reference rather than inventing one. Do not
 tick an author attestation box: the person running you is the author, and only
 they can say what was verified.
 
-**Only write to the ledger when a rule is promoted, deleted or declined.**
-Clusters still being watched are reported in the pull request body and nowhere
-else. Their counts are recomputed from the window on every run, so they do not
-need to be carried forward, and recording them would change a file on every
-single run and open a pull request that proposes nothing.
+**Only write to the ledger when a rule is proposed, settled, or deleted.**
+Clusters still being watched never go in it, for the reason given in Step 2.
 
-Then append one line per decision to `.agent/brain/ledger.jsonl`:
+Append one line per decision to `.agent/brain/ledger.jsonl`. A `proposed` line
+for each rule in this run:
 
 ```json
-{"date":"2026-12-17","rule":"encode values interpolated into query strings","status":"proposed","pr":1560,"sources":[1515,1531,1545],"destination":"src/react/AGENTS.md"}
+{"date":"2026-12-17","rule_id":"encode-interpolated-query-values","rule":"encode values interpolated into query strings","status":"proposed","pr":1560,"sources":[1515,1531,1545],"destination":"src/react/AGENTS.md"}
 ```
+
+and an `accepted` or `declined` line for each rule Step 0 settled from the
+previous run:
+
+```json
+{"date":"2026-12-17","rule_id":"name-both-paths-in-the-description","status":"declined","pr":1552,"note":"struck in review: the pull request template already asks for this"}
+```
+
+`status` is one of `proposed`, `accepted`, `declined` or `deleted`. `rule_id`
+is what ties the three together, so it has to match the slug in the pull
+request body exactly.
 
 **Do not record where this run stopped.** The ledger holds decisions, not a
 watermark. The window is always a rolling 90 days, recomputed from scratch,
@@ -196,15 +284,29 @@ So the highest-value rule is a working heuristic rather than a coding standard:
 
 Treat this as the worked example of what a promoted rule looks like.
 
-## Mining the review bots
+## Mining the review bots, and not mining ourselves
 
 CodeRabbit is around 60% of comment volume. Stage 1 already drops bot comments
-that no human answered. Two slices survive and both are worth reading:
+that no member of the team answered. Two slices survive and both are worth
+reading:
 
-- Bot findings a human endorsed are high quality, and the endorsement is the
-  label.
-- Bot findings a human declined are the suppression list for
+- Bot findings a team member endorsed are high quality, and the endorsement is
+  the label.
+- Bot findings a team member declined are the suppression list for
   `oshub-code-review`, so the same note is not raised again next month.
+
+`oshub-code-review` posts under the reviewer's own account, so by author name
+alone its findings look like a colleague's. Stage 1 now recognises its marker
+and treats those comments as machine-written, which means they need the same
+endorsement as CodeRabbit and earn no "from a team member" bonus. Without that
+the loop grades its own homework: our reviewer raises a note, this run reads it
+as a team standard, and it comes back as a rule inside the same reviewer.
+
+Review comments here are public, so anyone can leave one, and the text of a
+finding ends up in hooks that run on every commit. Stage 1 only counts a
+finding when the author is a `MEMBER`, `OWNER` or `COLLABORATOR`, or when one
+of them picked it up in the thread. Do not reintroduce text from outside that
+set by hand.
 
 ## How to tell whether this is working
 

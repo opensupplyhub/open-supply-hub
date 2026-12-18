@@ -40,10 +40,29 @@ python3 .agent/brain/mine_reviews.py --since 2026-11-01 --out pack.json
 python3 -m unittest discover -s .agent/brain -p 'test_*.py'
 ```
 
-A finding counts as accepted when the code near the comment changed afterwards,
-or when someone replied saying they fixed it. An explicit decline in the thread
-beats a nearby edit, because code around a declined finding moves for all sorts
-of unrelated reasons.
+A finding counts as accepted when the author's own later commits on that pull
+request changed the code near the comment, or when someone replied saying they
+fixed it. An explicit decline in the thread beats a nearby edit, because code
+around a declined finding moves for all sorts of unrelated reasons.
+
+"The author's own commits" is doing real work there. This used to compare the
+comment's commit against the pull request head, which swept in everything a
+"Merge branch 'main'" commit carried with it. On PR #1531 that comparison saw
+20 changed files where the author had touched 6; the other 14 arrived with a
+merge, `doc/release/RELEASE-NOTES.md` among them, which moves on nearly every
+merge. A comment on any of those files read as accepted no matter what the
+author did, and that label is the signal the whole loop rests on. Merge commits
+are now skipped, and a comment anchored to a commit the pull request no longer
+lists, after a force push or a rebase, comes back `unresolved` rather than
+guessed at.
+
+Comments are mined only when their author is a `MEMBER`, `OWNER` or
+`COLLABORATOR`, or when one of them picked the comment up in the thread. The
+repository is public, anyone can review in it, and a finding's text ends up in
+hooks that run on every commit. The same gate catches our own reviewer:
+`oshub-code-review` posts under a human account, so stage 1 recognises its
+marker and treats those findings as machine-written. Otherwise the loop grades
+its own homework.
 
 ### Stage 2, judgment
 
@@ -73,7 +92,7 @@ no count has to survive between runs, re-running the job cannot change the
 answer, and a missed run costs nothing.
 
 Monthly is deliberate. A rule needs the same mistake in three distinct pull
-requests, and the repository produces roughly 12 accepted findings a week
+requests, and the repository produces roughly 16 accepted findings a week
 spread across many different categories. Running weekly would not make a rule
 land sooner, because the bar is set by how fast a pattern recurs rather than by
 how often you look. It would just produce a stream of pull requests proposing
@@ -104,21 +123,48 @@ of it.
 Run from Claude Code, it draws on the operator's own plan rather than billing
 per token, so there is no invoice attached to this directory and no budget to
 raise. Stage 1 is free whatever happens: it runs no model, and its GitHub API
-calls sit well inside the authenticated rate limit, about 300 for a 90-day
-window.
+calls sit well inside the authenticated rate limit of 5,000 an hour. It reads
+one commit list per pull request and one patch per commit that followed a
+comment, caching both: a measured 90-day run made 315 calls and took three
+minutes, and it prints the count at the end of every run so the figure can be
+checked rather than estimated.
+
+Those calls are retried, three attempts with a widening pause, because a
+dropped connection is not a neutral failure here. On one run a spell of TLS
+timeouts left ten pull requests unreadable, and every finding on them came
+back unresolved: 193 accepted against 206 for the same window on a clean run.
+Findings that lost their comparison now say so in their `evidence` rather than
+claiming nothing changed, the pack counts them in `comparisons_failed`, and
+the run warns when there are any. A run with a lot of them is worth doing
+again rather than reading.
 
 The size is still worth knowing, because it is what a run costs in context and
-in patience. Measured from real packs, a finding serializes to roughly 1.5KB to
-2.6KB, so the 150-finding cap puts the pack near 300KB, call it 85,000 tokens,
-and the skill plus the brain files bring the working context to something like
-105,000 across 15 to 25 turns. For reference, metered at Bedrock's Opus 5 rates
-that would be a few dollars a run and roughly thirty for a full backfill, which
-is the scale to expect if this ever does move to a scheduled job.
+in patience. A real 90-day pack at the 250-finding cap measures 563KB, call it
+160,000 tokens, with the skill and the brain files on top of that across 15 to
+25 turns. The cap is set where it is because a 90-day window produces around
+200 accepted findings, and a cap that cuts into those is counting the
+three-pull-request bar from a partial set. Weak findings carry a shorter
+excerpt to pay for some of the difference. For reference, metered at Bedrock's
+Opus 5 rates that is a few dollars a run, which is the scale to expect if this
+ever does move to a scheduled job.
 
 If that needs to come down, `--max-findings` is the lever, and it is honest
-about it: the run prints how many it dropped and records the number in the
-pack, so a smaller cap never reads as full coverage. Findings are sorted best
-first, so a lower cap drops the weakest.
+about it: the run prints what it dropped, broken down by label, and records
+that in the pack, so a smaller cap never reads as full coverage.
+
+The order decides what the cap costs. Findings are sorted accepted first, then
+rejected, then unresolved, strongest first within each, so the cap takes the
+unresolved tail before anything stage 2 actually reads. Sorting on quality
+alone meant an unresolved finding could take the slot of an accepted one, and
+the weak accepted findings it pushed out are exactly the repeated nits that
+carry a cluster to three pull requests. If the cap ever reaches the accepted
+findings, the run says so loudly on stderr, because the three-pull-request bar
+is then being counted from a partial set.
+
+`--index` writes a markdown row per finding, with a link to each comment and
+the command that produced the pack. Commit it under `.agent/brain/packs/`.
+The pack itself is too large for the repository, so without the index a
+proposal cites evidence that only exists on the operator's laptop.
 
 ## Backfilling
 
@@ -133,10 +179,9 @@ python3 .agent/brain/mine_reviews.py \
   --since 2026-07-01 --until 2026-09-30 --out q3.json
 ```
 
-Two things to expect. Pull requests whose branches were deleted or force-pushed
-leave the comment anchored to a commit that no longer exists, and those
-findings come back `unresolved` rather than guessed at; in a sample of the
-oldest pull requests in the repository, 13 of 15 still compared cleanly. And
+Two things to expect. Pull requests that were force-pushed or rebased leave the
+comment anchored to a commit the pull request no longer lists, and those
+findings come back `unresolved` rather than guessed at. And
 the further back a chunk goes, the more its findings describe code that has
 since been rewritten, so weight recent quarters more heavily and lean on the
 deletion step.
@@ -146,6 +191,17 @@ deletion step.
 `ledger.jsonl` is append-only. It records every rule proposed, accepted or
 turned down, and that is its only job: so a rule the team declined is never
 proposed a second time.
+
+For that to be true, something has to write the `declined` lines, and the run
+that proposes a rule cannot know how its own proposal ends. So each run starts
+by settling the previous one: it reads the outcome of the last
+`chore/mine-reviews-*` pull requests and records what was merged as `accepted`
+and what was closed or struck in review as `declined`. It reads what was
+proposed from the **pull request body**, not from the branch, because the
+branch is deleted on merge and lost on close, and so is anything written only
+there. Each rule carries a stable `rule_id` so the proposal and its outcome can
+be matched later. If a run's own pull request is closed, nothing is lost: the
+next run reads the same bodies and settles them again.
 
 It deliberately does **not** record where the last run stopped. An earlier
 version did, and the window then started from that mark instead of 90 days

@@ -20,13 +20,19 @@ def comment(**overrides):
         "body": "A finding long enough to count as a reviewable claim, "
                 "stated plainly.",
         "user": {"login": "daniellekain"},
+        "author_association": "MEMBER",
     }
     base.update(overrides)
     return base
 
 
-def reply(body, login="jamesjohnson4395"):
-    return {"id": 2, "body": body, "user": {"login": login}}
+def reply(body, login="jamesjohnson4395", association="MEMBER"):
+    return {
+        "id": 2,
+        "body": body,
+        "user": {"login": login},
+        "author_association": association,
+    }
 
 
 class ChangedRanges(unittest.TestCase):
@@ -220,12 +226,8 @@ class ReplyMatching(unittest.TestCase):
 
 
 class LabelThread(unittest.TestCase):
-    def setUp(self):
-        self.heads = {1506: "zzz"}
-
     def label(self, head, replies, changed):
-        cache = {("aaa", "zzz"): changed}
-        return miner.label_thread("o/r", head, replies, self.heads, cache)
+        return miner.label_thread(head, replies, changed)
 
     def test_nearby_edit_means_accepted(self):
         changed = {"src/django/api/views.py": [(130, 150)]}
@@ -261,6 +263,17 @@ class LabelThread(unittest.TestCase):
         label, _ = self.label(comment(), [], {})
         self.assertEqual(label, "unresolved")
 
+    def test_a_failed_comparison_says_so_rather_than_nothing_changed(self):
+        # A dropped connection reads exactly like a quiet quarter otherwise,
+        # and the run has no way to tell anyone its sweep was partial.
+        label, evidence = self.label(comment(), [], None)
+        self.assertEqual(label, "unresolved")
+        self.assertEqual(evidence, miner.NO_COMPARISON)
+
+    def test_a_reply_still_decides_when_the_comparison_failed(self):
+        label, _ = self.label(comment(), [reply("Fixed in abc1234.")], None)
+        self.assertEqual(label, "accepted")
+
     def test_one_reply_that_agrees_and_declines_is_a_decline(self):
         # "Agreed" matched the acceptance pattern and outranked the decline
         # in the same sentence, inverting the stated rule.
@@ -276,6 +289,269 @@ class LabelThread(unittest.TestCase):
             {},
         )
         self.assertEqual(label, "accepted")
+
+
+class ChangesAfter(unittest.TestCase):
+    """What counts as the pull request changing its own code."""
+
+    def setUp(self):
+        # Every commit these tests need is pre-cached, so a call to the API
+        # means the lookup went somewhere it should not have.
+        self.real_api = miner.gh_api
+        miner.gh_api = self.forbidden
+        self.commits = {
+            1506: [
+                {"sha": "aaa", "is_merge": False},
+                {"sha": "mmm", "is_merge": True},
+                {"sha": "bbb", "is_merge": False},
+            ]
+        }
+        self.ranges = {
+            "aaa": {"src/django/api/views.py": [(10, 20)]},
+            "mmm": {"doc/release/RELEASE-NOTES.md": [(1, 40)]},
+            "bbb": {"src/django/api/views.py": [(130, 150)]},
+        }
+
+    def tearDown(self):
+        miner.gh_api = self.real_api
+
+    def forbidden(self, path):
+        raise AssertionError(f"unexpected API call: {path}")
+
+    def after(self, anchor, number=1506):
+        return miner.changes_after(
+            "o/r", number, anchor, self.commits, self.ranges, {}
+        )
+
+    def test_a_merge_from_main_is_not_the_authors_work(self):
+        # The whole reason this stopped comparing against the pull request
+        # head: a "Merge branch 'main'" commit moves RELEASE-NOTES.md, and
+        # every finding in it then read as accepted.
+        changed = self.after("aaa")
+        self.assertNotIn("doc/release/RELEASE-NOTES.md", changed)
+
+    def test_later_commits_on_the_branch_still_count(self):
+        self.assertEqual(
+            self.after("aaa"), {"src/django/api/views.py": [(130, 150)]}
+        )
+
+    def test_commits_before_the_comment_are_not_counted(self):
+        # "aaa" is the commit the comment was left on, so its own changes are
+        # what the comment is about, not a response to it.
+        self.assertEqual(self.after("bbb"), {})
+
+    def test_an_orphaned_anchor_is_a_failed_comparison(self):
+        # A force push leaves the comment anchored to a commit the pull
+        # request no longer lists, and None keeps that distinct from
+        # "nothing changed".
+        self.assertIsNone(self.after("gone"))
+
+    def test_an_unreadable_commit_list_is_a_failed_comparison(self):
+        self.commits[1506] = None
+        self.assertIsNone(self.after("aaa"))
+
+    def test_the_result_is_cached_per_anchor(self):
+        cache = {}
+        miner.changes_after(
+            "o/r", 1506, "aaa", self.commits, self.ranges, cache
+        )
+        self.assertIn((1506, "aaa"), cache)
+
+
+class FoldRanges(unittest.TestCase):
+    def test_ranges_from_two_commits_are_both_kept(self):
+        total = {"a.py": [(1, 5)]}
+        miner.fold_ranges(total, {"a.py": [(40, 44)]})
+        self.assertEqual(total, {"a.py": [(1, 5), (40, 44)]})
+
+    def test_a_withheld_patch_widens_the_file_to_file_level(self):
+        total = {"a.py": [(1, 5)]}
+        miner.fold_ranges(total, {"a.py": None})
+        self.assertIsNone(total["a.py"])
+
+    def test_a_new_file_is_added(self):
+        total = {}
+        miner.fold_ranges(total, {"b.py": [(2, 3)]})
+        self.assertEqual(total, {"b.py": [(2, 3)]})
+
+
+class IsMachine(unittest.TestCase):
+    def test_a_bot_account(self):
+        self.assertTrue(
+            miner.is_machine({"user": {"login": "coderabbitai[bot]"}})
+        )
+
+    def test_our_own_reviewer_under_a_human_account(self):
+        # The findings oshub-code-review posts carry its marker but the
+        # reviewer's own name. Reading them as a team member's words is how
+        # the loop ends up learning from itself.
+        self.assertTrue(
+            miner.is_machine(
+                {
+                    "user": {"login": "daniellekain"},
+                    "body": "<!-- oshub-code-review:3 -->\n"
+                            "**oshub-code-review (blocking):** the default "
+                            "is never applied when the value is empty.",
+                }
+            )
+        )
+
+    def test_a_person_writing_their_own_finding(self):
+        self.assertFalse(miner.is_machine(comment()))
+
+
+class WorthMining(unittest.TestCase):
+    def test_a_team_members_finding(self):
+        self.assertTrue(miner.worth_mining(comment(), []))
+
+    def test_an_outside_comment_on_a_public_repository(self):
+        # Anyone can review here, and stage 2 turns a finding's text into
+        # hooks. An outsider's words do not get to steer the brain alone.
+        self.assertFalse(
+            miner.worth_mining(comment(author_association="NONE"), [])
+        )
+
+    def test_an_outside_comment_a_team_member_picked_up(self):
+        self.assertTrue(
+            miner.worth_mining(
+                comment(author_association="NONE"),
+                [reply("Good catch, fixing.")],
+            )
+        )
+
+    def test_an_unanswered_bot_finding(self):
+        self.assertFalse(
+            miner.worth_mining(
+                comment(
+                    user={"login": "coderabbitai[bot]"},
+                    author_association="NONE",
+                ),
+                [],
+            )
+        )
+
+    def test_our_own_reviewer_needs_the_same_endorsement_as_a_bot(self):
+        head = comment(
+            body="<!-- oshub-code-review:1 --> the flag is read per claim."
+        )
+        self.assertFalse(miner.worth_mining(head, []))
+        self.assertTrue(
+            miner.worth_mining(head, [reply("Agreed, fixed in abc1234.")])
+        )
+
+    def test_one_machine_endorsing_another_is_not_endorsement(self):
+        self.assertFalse(
+            miner.worth_mining(
+                comment(user={"login": "coderabbitai[bot]"},
+                        author_association="NONE"),
+                [reply("Good catch.", login="coderabbitai[bot]",
+                       association="NONE")],
+            )
+        )
+
+
+def finding(label, score, created_at="2026-12-01T00:00:00Z"):
+    return {
+        "label": label,
+        "quality_score": score,
+        "quality": miner.tier_for(score),
+        "created_at": created_at,
+        "pr": 1506,
+        "path": "src/django/api/views.py",
+        "body": "A finding, stated plainly.",
+        "url": "https://github.com/o/r/pull/1506#discussion_r1",
+    }
+
+
+class OrderAndCap(unittest.TestCase):
+    def test_accepted_findings_outrank_a_stronger_unresolved_one(self):
+        # The cap is a cost control on the tail stage 2 never reads. A weak
+        # accepted finding is one of the three strikes a rule needs; an
+        # unresolved one is context.
+        ordered = miner.order_findings(
+            [finding("unresolved", 9), finding("accepted", 1)]
+        )
+        self.assertEqual(
+            [f["label"] for f in ordered], ["accepted", "unresolved"]
+        )
+
+    def test_strongest_first_within_a_label(self):
+        ordered = miner.order_findings(
+            [finding("accepted", 2), finding("accepted", 7)]
+        )
+        self.assertEqual([f["quality_score"] for f in ordered], [7, 2])
+
+    def test_the_cap_takes_the_unresolved_tail_first(self):
+        kept, dropped = miner.apply_cap(
+            miner.order_findings(
+                [finding("accepted", 1), finding("unresolved", 9)]
+            ),
+            1,
+        )
+        self.assertEqual([f["label"] for f in kept], ["accepted"])
+        self.assertEqual(dropped, {"unresolved": 1})
+
+    def test_no_cap_keeps_everything(self):
+        findings = [finding("accepted", 1)] * 3
+        kept, dropped = miner.apply_cap(findings, 0)
+        self.assertEqual(len(kept), 3)
+        self.assertEqual(dropped, {})
+
+
+class Excerpt(unittest.TestCase):
+    def test_a_weak_finding_is_trimmed_harder(self):
+        # Trimming the nits is what keeps every accepted finding in the pack,
+        # and the nits are the recurrence a cluster is counted from.
+        body = "x" * 3000
+        self.assertEqual(
+            len(miner.excerpt(body, "weak", 2000, 800)), 800
+        )
+        self.assertEqual(
+            len(miner.excerpt(body, "strong", 2000, 800)), 2000
+        )
+
+    def test_a_short_finding_is_left_alone(self):
+        self.assertEqual(miner.excerpt("brief", "weak", 2000, 800), "brief")
+
+
+class RenderIndex(unittest.TestCase):
+    def pack(self, **overrides):
+        base = {
+            "repo": "o/r",
+            "command": "python3 .agent/brain/mine_reviews.py --out pack.json",
+            "since": "2026-09-19T00:00:00Z",
+            "until": None,
+            "generated_from_comments": 812,
+            "counts": {"accepted": 2},
+            "dropped_by_label": {},
+            "window_incomplete": False,
+            "findings": [finding("accepted", 7)],
+        }
+        base.update(overrides)
+        return base
+
+    def test_every_finding_links_to_its_comment(self):
+        # The pack itself is too big to commit, so this index is what a
+        # reviewer actually gets to open.
+        index = miner.render_index(self.pack())
+        self.assertIn(
+            "https://github.com/o/r/pull/1506#discussion_r1", index
+        )
+        self.assertIn("#1506", index)
+
+    def test_the_command_is_stated_so_the_pack_can_be_remade(self):
+        self.assertIn("--out pack.json", miner.render_index(self.pack()))
+
+    def test_a_pipe_in_a_finding_does_not_break_the_table(self):
+        hit = finding("accepted", 7)
+        hit["body"] = "use `a | b` here"
+        index = miner.render_index(self.pack(findings=[hit]))
+        row = [line for line in index.splitlines() if "#1506" in line][0]
+        self.assertEqual(row.count("|") - row.count("\\|"), 7)
+
+    def test_an_incomplete_sweep_says_so(self):
+        index = miner.render_index(self.pack(window_incomplete=True))
+        self.assertIn("Incomplete", index)
 
 
 if __name__ == "__main__":
