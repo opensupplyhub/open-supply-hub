@@ -40,8 +40,23 @@ const facilityListsTableStyles = Object.freeze({
 function FacilityListsTable({ facilityLists, history: { push } }) {
     return (
         <Paper style={{ width: '100%' }}>
+            {/*
+             * 900, not the 1200 this asked for before. The table sits in
+             * a nine-column grid, so on a 1440px screen it is given 1080px
+             * - and a table that insisted on 1200 put its last column, the
+             * Status, 120px past the right edge of its own card. Nothing
+             * said so: the wrapper scrolls, and an overlay scrollbar only
+             * appears once you are already scrolling. A status that read
+             * "Approved" survived on the sliver that was left; "In
+             * progress - 3 rows waiting" did not, and the one column a
+             * contributor comes to this page to read was the one cut off.
+             *
+             * The minimum still earns its place further down, where the
+             * card is narrower than the table and the wrapper scrolls on
+             * purpose rather than by accident.
+             */}
             <div className="TABLE_WRAPPER" style={{ overflowX: 'auto' }}>
-                <Table style={{ tableLayout: 'fixed', minWidth: '1200px' }}>
+                <Table style={{ tableLayout: 'fixed', minWidth: '900px' }}>
                     <TableHead>
                         <TableRow>
                             <TableCell colSpan={2}>Name</TableCell>

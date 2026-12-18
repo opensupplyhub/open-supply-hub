@@ -63,6 +63,22 @@ const styles = {
         marginBottom: '60px',
         width: '100%',
     },
+    /*
+     * The table is wider than the card it sits in - eleven columns, and
+     * the Published one now carries a sentence rather than a word - and a
+     * Paper does not clip, so every row drew itself past the card's right
+     * edge. On an active list that is visible: its blue outline ran out
+     * into the page and stopped short of nothing, which read as the row
+     * being misaligned rather than as the table being too wide.
+     *
+     * Scrolling here keeps whatever still overflows inside the card, the
+     * way the contributor's own list table does. The columns below were
+     * tightened enough to fit a 1080px card, so at that width this does
+     * nothing; it is what catches the narrower ones.
+     */
+    tableScroll: {
+        overflowX: 'auto',
+    },
     filterRow: {
         padding: '20px',
         display: 'flex',
@@ -324,149 +340,174 @@ function DashboardLists({
                     />
                 </div>
             </div>
-            <Table>
-                <TableHead>
-                    <TableRow>
-                        <TableCell>Date Created</TableCell>
-                        <TableCell>Name</TableCell>
-                        <TableCell>Description</TableCell>
-                        <TableCell>Published</TableCell>
-                        <TableCell>File Name</TableCell>
-                        <TableCell padding="dense">Total</TableCell>
-                        <TableCell padding="dense">Matched</TableCell>
-                        <TableCell padding="dense">Error</TableCell>
-                        <TableCell padding="dense">Potential Match</TableCell>
-                        <TableCell padding="dense">Active</TableCell>
-                        <FeatureFlag flag={ENABLE_GUIDED_MODERATION}>
-                            <TableCell padding="dense">Moderate</TableCell>
-                        </FeatureFlag>
-                    </TableRow>
-                </TableHead>
-                <TableBody>
-                    {facilityLists.data?.map(list => (
-                        <TableRow
-                            key={list.id}
-                            hover
-                            onClick={() =>
-                                push(makeFacilityListItemsDetailLink(list.id), {
-                                    search,
-                                })
-                            }
-                            style={
-                                list.is_active
-                                    ? styles.activeList
-                                    : styles.inactiveList
-                            }
-                        >
-                            <TableCell>
-                                {moment(list.created_at).format('L')}
-                            </TableCell>
-                            <TableCell>{list.name}</TableCell>
-                            <TableCell>{list.description}</TableCell>
+            <div style={styles.tableScroll}>
+                <Table>
+                    <TableHead>
+                        <TableRow>
                             {/*
-                             * What has actually gone out, which `status`
-                             * does not answer for a v2 list: it reads
-                             * APPROVED while rows are still held. The
-                             * explanation is a tooltip on the one state
-                             * that needs it rather than on every row.
+                             * Dense like the rest of the row. Eleven
+                             * columns at the default padding came to
+                             * 1154px in a 1080px card, which is what
+                             * pushed the last of them - the link into
+                             * guided moderation - out of sight behind a
+                             * scrollbar.
                              */}
-                            <FacilityListsTooltipTableCell
-                                tooltipTitle={
-                                    publicationStateExplanation(
-                                        list.publication_state,
-                                    ) || ''
-                                }
-                                tableCellText={
-                                    publicationStateSummary(
-                                        list.publication_state,
-                                        list.status_counts?.ITEM_PENDING,
-                                    ) || ''
-                                }
-                            />
-                            <TableCell>{list.file_name}</TableCell>
-                            <FacilityListsTooltipTableCell
-                                tooltipTitle={
-                                    facilitiesListTableTooltipTitles.total
-                                }
-                                tableCellText={list.item_count}
-                            />
-                            <FacilityListsTooltipTableCell
-                                tooltipTitle={
-                                    facilitiesListTableTooltipTitles.matched
-                                }
-                                tableCellText={sum([
-                                    list.status_counts.MATCHED,
-                                    list.status_counts.CONFIRMED_MATCH,
-                                ])}
-                            />
-                            <FacilityListsTooltipTableCell
-                                tooltipTitle={
-                                    facilitiesListTableTooltipTitles.error
-                                }
-                                tableCellText={sum([
-                                    list.parsing_errors.length,
-                                    list.status_counts.ERROR,
-                                    list.status_counts.ERROR_PARSING,
-                                    list.status_counts.ERROR_GEOCODING,
-                                    list.status_counts.ERROR_MATCHING,
-                                ])}
-                            />
-                            <FacilityListsTooltipTableCell
-                                tooltipTitle={
-                                    facilitiesListTableTooltipTitles.potentialMatch
-                                }
-                                tableCellText={
-                                    list.status_counts.POTENTIAL_MATCH
-                                }
-                            />
+                            <TableCell padding="dense">Date Created</TableCell>
+                            <TableCell padding="dense">Name</TableCell>
+                            <TableCell padding="dense">Description</TableCell>
+                            <TableCell padding="dense">Published</TableCell>
+                            <TableCell padding="dense">File Name</TableCell>
+                            <TableCell padding="dense">Total</TableCell>
+                            <TableCell padding="dense">Matched</TableCell>
+                            <TableCell padding="dense">Error</TableCell>
                             <TableCell padding="dense">
-                                {list.is_active ? 'Active' : 'Inactive'}
+                                Potential Match
                             </TableCell>
+                            <TableCell padding="dense">Active</TableCell>
                             <FeatureFlag flag={ENABLE_GUIDED_MODERATION}>
-                                <TableCell padding="dense">
-                                    {/*
-                                     * The row itself navigates to the list
-                                     * detail page, so this link stops the
-                                     * click reaching it.
-                                     */}
-                                    <Link
-                                        to={makeGuidedModerationLink(list.id)}
-                                        onClick={event =>
-                                            event.stopPropagation()
-                                        }
-                                    >
-                                        Guided
-                                    </Link>
-                                </TableCell>
+                                <TableCell padding="dense">Moderate</TableCell>
                             </FeatureFlag>
                         </TableRow>
-                    ))}
-                    <ShowOnly when={when.contributorHasNoLists}>
-                        <TableRow>
-                            <TableCell
-                                colSpan={12}
-                                style={{ textAlign: 'center' }}
+                    </TableHead>
+                    <TableBody>
+                        {facilityLists.data?.map(list => (
+                            <TableRow
+                                key={list.id}
+                                hover
+                                onClick={() =>
+                                    push(
+                                        makeFacilityListItemsDetailLink(
+                                            list.id,
+                                        ),
+                                        {
+                                            search,
+                                        },
+                                    )
+                                }
+                                style={
+                                    list.is_active
+                                        ? styles.activeList
+                                        : styles.inactiveList
+                                }
                             >
-                                This contributor has no lists.
-                            </TableCell>
-                        </TableRow>
+                                <TableCell padding="dense">
+                                    {moment(list.created_at).format('L')}
+                                </TableCell>
+                                <TableCell padding="dense">
+                                    {list.name}
+                                </TableCell>
+                                <TableCell padding="dense">
+                                    {list.description}
+                                </TableCell>
+                                {/*
+                                 * What has actually gone out, which `status`
+                                 * does not answer for a v2 list: it reads
+                                 * APPROVED while rows are still held. The
+                                 * explanation is a tooltip on the one state
+                                 * that needs it rather than on every row.
+                                 */}
+                                <FacilityListsTooltipTableCell
+                                    tooltipTitle={
+                                        publicationStateExplanation(
+                                            list.publication_state,
+                                        ) || ''
+                                    }
+                                    tableCellText={
+                                        publicationStateSummary(
+                                            list.publication_state,
+                                            list.status_counts?.ITEM_PENDING,
+                                        ) || ''
+                                    }
+                                />
+                                <TableCell padding="dense">
+                                    {list.file_name}
+                                </TableCell>
+                                <FacilityListsTooltipTableCell
+                                    tooltipTitle={
+                                        facilitiesListTableTooltipTitles.total
+                                    }
+                                    tableCellText={list.item_count}
+                                />
+                                <FacilityListsTooltipTableCell
+                                    tooltipTitle={
+                                        facilitiesListTableTooltipTitles.matched
+                                    }
+                                    tableCellText={sum([
+                                        list.status_counts.MATCHED,
+                                        list.status_counts.CONFIRMED_MATCH,
+                                    ])}
+                                />
+                                <FacilityListsTooltipTableCell
+                                    tooltipTitle={
+                                        facilitiesListTableTooltipTitles.error
+                                    }
+                                    tableCellText={sum([
+                                        list.parsing_errors.length,
+                                        list.status_counts.ERROR,
+                                        list.status_counts.ERROR_PARSING,
+                                        list.status_counts.ERROR_GEOCODING,
+                                        list.status_counts.ERROR_MATCHING,
+                                    ])}
+                                />
+                                <FacilityListsTooltipTableCell
+                                    tooltipTitle={
+                                        facilitiesListTableTooltipTitles.potentialMatch
+                                    }
+                                    tableCellText={
+                                        list.status_counts.POTENTIAL_MATCH
+                                    }
+                                />
+                                <TableCell padding="dense">
+                                    {list.is_active ? 'Active' : 'Inactive'}
+                                </TableCell>
+                                <FeatureFlag flag={ENABLE_GUIDED_MODERATION}>
+                                    <TableCell padding="dense">
+                                        {/*
+                                         * The row itself navigates to the list
+                                         * detail page, so this link stops the
+                                         * click reaching it.
+                                         */}
+                                        <Link
+                                            to={makeGuidedModerationLink(
+                                                list.id,
+                                            )}
+                                            onClick={event =>
+                                                event.stopPropagation()
+                                            }
+                                        >
+                                            Guided
+                                        </Link>
+                                    </TableCell>
+                                </FeatureFlag>
+                            </TableRow>
+                        ))}
+                        <ShowOnly when={when.contributorHasNoLists}>
+                            <TableRow>
+                                <TableCell
+                                    colSpan={12}
+                                    style={{ textAlign: 'center' }}
+                                >
+                                    This contributor has no lists.
+                                </TableCell>
+                            </TableRow>
+                        </ShowOnly>
+                    </TableBody>
+                    <ShowOnly when={facilityListsCount}>
+                        <TableFooter>
+                            <TableRow>
+                                <TablePagination
+                                    count={facilityListsCount}
+                                    rowsPerPage={rowsPerPage}
+                                    rowsPerPageOptions={rowsPerPageOptions}
+                                    onChangeRowsPerPage={onPageSizeChange}
+                                    page={page - 1}
+                                    onChangePage={onPageChange}
+                                />
+                            </TableRow>
+                        </TableFooter>
                     </ShowOnly>
-                </TableBody>
-                <ShowOnly when={facilityListsCount}>
-                    <TableFooter>
-                        <TableRow>
-                            <TablePagination
-                                count={facilityListsCount}
-                                rowsPerPage={rowsPerPage}
-                                rowsPerPageOptions={rowsPerPageOptions}
-                                onChangeRowsPerPage={onPageSizeChange}
-                                page={page - 1}
-                                onChangePage={onPageChange}
-                            />
-                        </TableRow>
-                    </TableFooter>
-                </ShowOnly>
-            </Table>
+                </Table>
+            </div>
         </Paper>
     );
 }
