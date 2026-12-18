@@ -256,17 +256,39 @@ describe('HeldRows page', () => {
     });
 
     it('does not promise that a fix goes up by itself', async () => {
-        // Nothing a contributor can reach runs the checks again, so a row
-        // they correct is released by the next automated run or by a
-        // moderator - not "on its own". Saying otherwise leaves them
-        // watching a row that nothing they can do is going to move.
+        // A fix made here is not checked again by anything, so it goes to
+        // a moderator rather than straight up. Saying it goes up "on its
+        // own" would leave the contributor waiting for something that is
+        // not going to happen.
         renderPage();
 
         await screen.findByText(/have not been deleted/);
         expect(screen.queryByText(/goes up on its own/)).not.toBeInTheDocument();
         expect(
-            screen.getByText(/next time the automated checks run/),
+            screen.getByText(/checks your change before the row goes up/),
         ).toBeVisible();
+    });
+
+    it('offers to fix a row whose columns it was given', () => {
+        const onFix = jest.fn();
+        const row = heldRow(7, { columns: { address: 'PO Box 41, Dhaka' } });
+        renderWithProviders(
+            <HeldRow row={row} onAsk={jest.fn()} onFix={onFix} />,
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Fix this row' }));
+
+        expect(onFix).toHaveBeenCalledWith(row);
+    });
+
+    it('has no fix button on a row with nothing to edit', () => {
+        renderWithProviders(
+            <HeldRow row={heldRow(7)} onAsk={jest.fn()} onFix={jest.fn()} />,
+        );
+
+        expect(
+            screen.queryByRole('button', { name: 'Fix this row' }),
+        ).not.toBeInTheDocument();
     });
 
     it('asks the server to sign in first', () => {
@@ -327,6 +349,45 @@ describe('HeldRows page', () => {
         ).not.toBeInTheDocument();
         expect(
             screen.queryByText(/Nothing from this list is waiting/),
+        ).not.toBeInTheDocument();
+    });
+});
+
+describe('HeldRows page, rows a moderator removed', () => {
+    it('shows each removed row with the reason given', async () => {
+        apiRequest.get.mockResolvedValue({
+            data: {
+                ...heldPayload,
+                removed_rows: [
+                    {
+                        id: 9,
+                        row_number: 11,
+                        name: 'Facility 9',
+                        address: 'Bandung',
+                        reason: 'Address may be incomplete (address)',
+                    },
+                ],
+            },
+        });
+
+        renderPage();
+
+        expect(
+            await screen.findByText('Removed by a moderator (1)'),
+        ).toBeVisible();
+        expect(
+            screen.getByText('Address may be incomplete (address)'),
+        ).toBeVisible();
+    });
+
+    it('shows no such section when nothing was removed', async () => {
+        apiRequest.get.mockResolvedValue({ data: heldPayload });
+
+        renderPage();
+
+        await screen.findByText(/Facility 1/);
+        expect(
+            screen.queryByText(/Removed by a moderator/),
         ).not.toBeInTheDocument();
     });
 });

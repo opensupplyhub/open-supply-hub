@@ -73,17 +73,18 @@ class FeedbackEmailDraftTest(GuidedModerationTestBase):
         self.assertIn(self.po_box.feedback_text, draft.body)
         self.assertIn('1 of 2 rows were accepted', draft.body)
 
-    def test_a_suggestion_never_reaches_the_contributor(self):
-        # A non-critical tag did not stop the row being published, so asking
-        # the contributor to fix it would be asking for nothing.
+    def test_a_row_left_with_a_note_is_named_in_the_email(self):
+        # Approving removes a row still carrying a note, so its contributor
+        # is told which row and why. A note has no wording of its own, so
+        # its label is what the email says.
         item = self.item(0)
         self.tag(item, self.spelling, field='name')
 
         draft = self.draft()
 
-        self.assertEqual(draft.rows_not_approved, 0)
-        self.assertEqual(draft.groups, [])
-        self.assertNotIn(self.spelling.feedback_text or 'XXX', draft.body)
+        self.assertEqual(draft.rows_not_approved, 1)
+        self.assertEqual(draft.groups[0].row_numbers, [2])
+        self.assertIn(self.spelling.label, draft.body)
 
     def test_rows_are_numbered_as_the_uploaded_file_numbers_them(self):
         # row_index 0 is the first data row, which is row 2 of the file.

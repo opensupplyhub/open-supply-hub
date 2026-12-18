@@ -16,6 +16,9 @@ export const openRowReviewRequest = createAction('OPEN_ROW_REVIEW_REQUEST');
 export const editRowReviewRequest = createAction('EDIT_ROW_REVIEW_REQUEST');
 export const closeRowReviewRequest = createAction('CLOSE_ROW_REVIEW_REQUEST');
 
+// A held row came back from the server after its contributor edited it.
+export const replaceHeldRow = createAction('REPLACE_HELD_ROW');
+
 export const startAskAboutRow = createAction('START_ASK_ABOUT_ROW');
 export const failAskAboutRow = createAction('FAIL_ASK_ABOUT_ROW');
 export const completeAskAboutRow = createAction('COMPLETE_ASK_ABOUT_ROW');

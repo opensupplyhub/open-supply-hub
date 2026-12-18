@@ -2,6 +2,7 @@ import logging
 import json
 
 from django.conf import settings
+from django.db import transaction
 from django.db.models.signals import post_delete, post_save, pre_delete
 from django.dispatch import receiver
 from opensearchpy.exceptions import \
@@ -18,6 +19,7 @@ from api.models.facility.facility_activity_report import FacilityActivityReport
 from api.models.facility.facility_location import FacilityLocation
 from api.models.facility.facility_alias import FacilityAlias
 from api.models.moderation_event import ModerationEvent
+from api.models.facility.list_cleaning_run import ListCleaningRun
 from api.models.contributor.contributor import Contributor
 from api.services.opensearch.opensearch import OpenSearchServiceConnection
 from oar.rollbar import report_error_to_rollbar
@@ -96,6 +98,26 @@ def location_post_delete_handler_for_opensearch(instance, **kwargs):
             "data inconsistency."
         )
         signal_error_notifier(error_log_message, response)
+
+
+@receiver(post_save, sender=ListCleaningRun)
+def list_cleaning_run_closed_handler(instance, update_fields=None, **kwargs):
+    """
+    When a contributor's review closes (they submitted, or the window
+    lapsed), carry the findings still standing into guided moderation once
+    the surrounding transaction has committed. A no-op unless the
+    `enable_guided_moderation` switch is on, and it never raises into the
+    submission that triggered it.
+    """
+    if not update_fields or 'closed_at' not in update_fields:
+        return
+    if instance.closed_at is None:
+        return
+    from api.list_automation import feature, review_handoff
+    if not feature.is_enabled():
+        return
+    run_id = instance.pk
+    transaction.on_commit(lambda: review_handoff.on_review_closed(run_id))
 
 
 @receiver(post_save, sender=ModerationEvent)

@@ -4,8 +4,10 @@ from api.models.facility.facility_list_item import FacilityListItem
 from api.models.source import Source
 from api.pagination import PageAndSizePagination
 from api.permissions import IsSuperuser
-from api.serializers.facility.facility_list_query_params_serializer import \
-    FacilityListQueryParamsSerializer
+from api.serializers.facility.facility_list_query_params_serializer import (
+    ROWS_WAITING,
+    FacilityListQueryParamsSerializer,
+)
 from api.serializers.facility.facility_list_serializer import \
     FacilityListSerializer
 from rest_framework.exceptions import ValidationError
@@ -65,6 +67,18 @@ class AdminFacilityListView(ListAPIView):
                     FacilityListItem.ERROR_MATCHING
                 ])
             facility_lists = facility_lists.filter(source__in=sources)
+        elif status == ROWS_WAITING:
+            # Lists approved without a moderator that are still holding
+            # rows back. Their own status reads APPROVED, so without this
+            # a moderator has no queue to find them in.
+            facility_lists = facility_lists.filter(
+                status=FacilityList.APPROVED,
+                replaced_by__isnull=True,
+                source__is_active=True,
+                source__in=Source.objects.filter(
+                    facilitylistitem__status=FacilityListItem.ITEM_PENDING
+                ),
+            )
         elif status == FacilityList.REPLACED:
             facility_lists = facility_lists.filter(replaced_by__isnull=False)
         elif status in (FacilityList.PENDING, FacilityList.APPROVED):

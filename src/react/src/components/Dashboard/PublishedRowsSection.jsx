@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { withStyles } from '@material-ui/core/styles';
-import { arrayOf, number, object, shape, string } from 'prop-types';
+import { arrayOf, bool, number, object, shape, string } from 'prop-types';
 import Button from '@material-ui/core/Button';
 import Paper from '@material-ui/core/Paper';
 import Table from '@material-ui/core/Table';
@@ -36,8 +36,13 @@ const PUBLISHED_HELP =
  * act on, and opening the page onto a long list of rows they cannot touch
  * would bury them.
  */
-export const PublishedRowsSection = ({ classes, published, columns }) => {
-    const [open, setOpen] = useState(false);
+export const PublishedRowsSection = ({
+    classes,
+    published,
+    columns,
+    startOpen,
+}) => {
+    const [open, setOpen] = useState(startOpen);
 
     if (!published || !published.total) {
         return null;
@@ -104,6 +109,7 @@ export const PublishedRowsSection = ({ classes, published, columns }) => {
 
 PublishedRowsSection.defaultProps = {
     published: null,
+    startOpen: false,
 };
 
 PublishedRowsSection.propTypes = {
@@ -114,6 +120,7 @@ PublishedRowsSection.propTypes = {
         rows: arrayOf(object).isRequired,
     }),
     columns: arrayOf(string).isRequired,
+    startOpen: bool,
 };
 
 export default withStyles(makePublishedRowsSectionStyles)(PublishedRowsSection);

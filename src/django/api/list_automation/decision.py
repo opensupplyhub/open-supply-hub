@@ -27,7 +27,6 @@ from hashlib import sha256
 from django.db import transaction
 from django.utils import timezone
 
-from api.constants import ProcessingAction
 from api.models import (
     FacilityList,
     FacilityListItem,
@@ -37,6 +36,7 @@ from api.models import (
 from .feedback_email import build_draft
 from .locking import lock_list
 from .moderation import moderation_queryset, split_sections
+from .removal import mark_removed
 
 
 class DecisionError(Exception):
@@ -101,7 +101,6 @@ def _remove_flagged(items, moderator):
     moderator removed by hand - which is what it is.
     '''
     removed = []
-    now = str(timezone.now())
     for item in items:
         # A row that already failed processing, or that was removed by hand,
         # is finished with. Rewriting its status would erase why it never
@@ -110,13 +109,7 @@ def _remove_flagged(items, moderator):
                 or item.status == FacilityListItem.ITEM_REMOVED):
             continue
 
-        item.processing_results.append({
-            'action': ProcessingAction.ITEM_REMOVED,
-            'started_at': now,
-            'error': False,
-            'finished_at': now,
-        })
-        item.status = FacilityListItem.ITEM_REMOVED
+        mark_removed(item)
         item.save()
         removed.append(item.pk)
     return removed
@@ -207,6 +200,8 @@ def decide(facility_list, source, moderator, approve, subject, body,
     # counts in the email would be about a list nobody saw.
     items = list(moderation_queryset(source))
     draft = build_draft(facility_list, items, approved=approve)
+    # Every tagged row comes off, note or critical error alike: a row a
+    # moderator leaves a tag on is a row they have not accepted.
     to_remove, _ = split_sections(items)
 
     removed = []

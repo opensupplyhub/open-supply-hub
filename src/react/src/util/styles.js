@@ -1929,6 +1929,20 @@ export const makeHeldRowsStyles = theme =>
             whiteSpace: 'pre-wrap',
         }),
         actions: Object.freeze({ marginTop: '12px' }),
+        fixButton: Object.freeze({ marginRight: '12px' }),
+        removedSection: Object.freeze({ marginTop: '32px', width: '100%' }),
+        removedTitle: Object.freeze({
+            fontSize: '1.25rem',
+            fontWeight: theme.typography.fontWeightSemiBold,
+            marginBottom: '8px',
+        }),
+        removedReason: Object.freeze({
+            marginTop: '12px',
+            padding: '12px',
+            background: COLOURS.HOVER_GREY,
+            borderLeft: `3px solid ${COLOURS.LIGHT_BORDER}`,
+            whiteSpace: 'pre-wrap',
+        }),
     });
 
 export const makeAskAboutRowDialogStyles = Object.freeze({
@@ -2202,7 +2216,58 @@ export const makePublishedRowsSectionStyles = Object.freeze({
 export const makeGuidedModerationSectionStyles = Object.freeze({
     section: Object.freeze({ marginBottom: '32px' }),
     clickableRow: Object.freeze({ cursor: 'pointer' }),
-    editButton: Object.freeze({ whiteSpace: 'nowrap' }),
+    editButton: Object.freeze({
+        whiteSpace: 'nowrap',
+        textTransform: 'none',
+    }),
+    decideButtons: Object.freeze({
+        display: 'inline-flex',
+        gap: '8px',
+        marginLeft: '8px',
+    }),
+    /*
+     * The two verdicts read by colour before they are read as words, and
+     * are outlined so neither outweighs the row they sit on.
+     */
+    approveButton: Object.freeze({
+        whiteSpace: 'nowrap',
+        textTransform: 'none',
+        fontWeight: 700,
+        color: COLOURS.GREEN_TEXT,
+        borderColor: COLOURS.MATERIAL_GREEN,
+        backgroundColor: COLOURS.WHITE,
+    }),
+    removeButton: Object.freeze({
+        whiteSpace: 'nowrap',
+        textTransform: 'none',
+        fontWeight: 700,
+        color: COLOURS.MATERIAL_RED,
+        borderColor: COLOURS.MATERIAL_RED,
+        backgroundColor: COLOURS.WHITE,
+    }),
+    /*
+     * The decision is pinned to the right edge, so it is in reach however
+     * many columns the contributor uploaded and wherever the table has
+     * been scrolled to.
+     */
+    // Wide enough that a name or an address is not broken every word.
+    dataCell: Object.freeze({ minWidth: '180px' }),
+    actionCell: Object.freeze({
+        position: 'sticky',
+        right: 0,
+        zIndex: 1,
+        whiteSpace: 'nowrap',
+        backgroundColor: COLOURS.WHITE,
+        boxShadow: `-6px 0 6px -6px ${COLOURS.LIGHT_BORDER_GREY}`,
+    }),
+    actionHead: Object.freeze({
+        position: 'sticky',
+        top: 0,
+        right: 0,
+        zIndex: 3,
+        backgroundColor: COLOURS.WHITE,
+        boxShadow: `-6px 0 6px -6px ${COLOURS.LIGHT_BORDER_GREY}`,
+    }),
     editIcon: Object.freeze({ fontSize: '18px', marginRight: '4px' }),
     heading: Object.freeze({ marginBottom: '8px' }),
     // Prose under the heading, read before the table it describes.

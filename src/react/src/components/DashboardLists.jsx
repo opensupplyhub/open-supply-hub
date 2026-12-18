@@ -37,6 +37,7 @@ import {
     rowsPerPageOptions,
     facilityListStatusChoices,
     ENABLE_GUIDED_MODERATION,
+    ROWS_WAITING_STATUS_CHOICE,
 } from '../util/constants';
 
 import {
@@ -125,6 +126,7 @@ function DashboardLists({
         facilityLists,
         facilityListsCount,
     },
+    guidedModerationEnabled,
     history: {
         location: { search },
         push,
@@ -143,6 +145,12 @@ function DashboardLists({
     const { page, rowsPerPage } = createPaginationOptionsFromQueryString(
         search,
     );
+
+    // A list approved without a moderator reads "Approved" while rows of it
+    // are still held, so it needs a queue of its own to be found in.
+    const statusChoices = guidedModerationEnabled
+        ? [...facilityListStatusChoices, ROWS_WAITING_STATUS_CHOICE]
+        : facilityListStatusChoices;
 
     useEffect(() => {
         /*
@@ -313,10 +321,8 @@ function DashboardLists({
                         id={STATUS}
                         name={STATUS}
                         classNamePrefix="select"
-                        options={facilityListStatusChoices}
-                        value={facilityListStatusChoices.find(
-                            s => s.value === status,
-                        )}
+                        options={statusChoices}
+                        value={statusChoices.find(s => s.value === status)}
                         onChange={onStatusUpdate}
                         disabled={fetchingData}
                         styles={selectStyles}
@@ -471,7 +477,12 @@ function DashboardLists({
     );
 }
 
+DashboardLists.defaultProps = {
+    guidedModerationEnabled: false,
+};
+
 DashboardLists.propTypes = {
+    guidedModerationEnabled: bool,
     dashboardLists: shape({
         contributor: contributorOptionPropType,
         contributors: shape({
@@ -494,8 +505,13 @@ DashboardLists.propTypes = {
     fetchLists: func.isRequired,
 };
 
-function mapStateToProps({ dashboardLists }) {
-    return { dashboardLists };
+function mapStateToProps({ dashboardLists, featureFlags }) {
+    return {
+        dashboardLists,
+        guidedModerationEnabled: Boolean(
+            featureFlags?.flags?.[ENABLE_GUIDED_MODERATION],
+        ),
+    };
 }
 
 function mapDispatchToProps(dispatch) {

@@ -121,6 +121,13 @@ export const facilityListStatusChoices = [
     { value: facilityListStatusChoicesEnum.REPLACED, label: 'Replaced' },
 ];
 
+// Approved lists that are still holding rows back. Offered on the
+// moderation dashboard only while guided moderation is on.
+export const ROWS_WAITING_STATUS_CHOICE = {
+    value: 'ROWS_WAITING',
+    label: 'Approved, rows waiting',
+};
+
 // These choices must be kept in sync with the identical list
 // kept in the Django API's constants.py file
 export const matchResponsibilityEnum = Object.freeze({

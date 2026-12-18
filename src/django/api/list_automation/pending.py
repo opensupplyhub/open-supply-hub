@@ -111,7 +111,7 @@ def reconcile(items, moderator=None):
             _note(item, ProcessingAction.ITEM_RELEASED, {
                 'at': now,
                 'reason': (
-                    'Every critical error on this row has been resolved.'
+                    'Every error and note on this row has been resolved.'
                 ),
             })
             item.save(update_fields=['status', 'processing_results'])
@@ -136,14 +136,39 @@ def _must_be_held(item):
     it through, and treating "we do not know" as "it is fine" is how an
     error nobody looked at reaches the site.
     '''
-    return item.is_flagged or item.automated_check_incomplete
+    return (
+        item.is_flagged
+        or item.automated_check_incomplete
+        or _has_a_note(item)
+    )
+
+
+def _has_a_note(item):
+    '''
+    Whether anything at all is tagged on this row.
+
+    A tag that is not critical is a note: something the checks, or a
+    moderator, noticed without calling it an error. On a list a moderator
+    decides, a note is for them to read and the row goes out. On a list
+    approved with no moderator nobody has read it, so the row waits until
+    someone has - a moderator clearing the note is what lets it go.
+
+    Reads `error_tags.all()` so a prefetched row costs no query.
+    '''
+    return any(True for _ in item.error_tags.all())
 
 
 def _reason(item, moderator):
-    if not item.is_flagged:
+    if not item.is_flagged and item.automated_check_incomplete:
         return (
             'The automated checks did not finish for this row, so it is '
             'waiting rather than going on OS Hub unchecked.'
+        )
+    if not item.is_flagged:
+        codes = sorted({tag.error_tag.code for tag in item.error_tags.all()})
+        return (
+            'This row carries a note nobody has reviewed, so it is waiting '
+            f"for a moderator: {', '.join(codes)}."
         )
     codes = sorted({tag.error_tag.code for tag in item.critical_error_tags})
     who = (

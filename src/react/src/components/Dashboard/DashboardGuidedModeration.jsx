@@ -21,6 +21,8 @@ import Typography from '@material-ui/core/Typography';
 import EditRowTagsDialog from './EditRowTagsDialog';
 import GuidedModerationSection from './GuidedModerationSection';
 import PublishedRowsSection from './PublishedRowsSection';
+import HeldRowsFeedbackDialog from './HeldRowsFeedbackDialog';
+import RemoveRowDialog from './RemoveRowDialog';
 import GuidedModerationEmailDialog from './GuidedModerationEmailDialog';
 import RowReviewQueue from './RowReviewQueue';
 import KeepRowWaitingDialog from './KeepRowWaitingDialog';
@@ -53,9 +55,9 @@ import {
 } from '../../actions/guidedModeration';
 
 const TO_REMOVE_DESCRIPTION =
-    'These rows carry an error serious enough that they should not go on ' +
-    'Open Supply Hub until it is fixed. Clearing every such error on a row ' +
-    'moves it down to the rows to approve.';
+    'These rows carry an error or a note, and approving the list removes ' +
+    'them. To accept a row, delete its tags: it moves down to the rows to ' +
+    'approve.';
 
 /*
  * Approving removes every row the server holds a critical error for,
@@ -150,8 +152,8 @@ RecheckPanel.propTypes = {
 };
 
 const TO_APPROVE_DESCRIPTION =
-    'Nothing on these rows holds them back. Adding a critical error to a ' +
-    'row moves it up to the rows to remove.';
+    'Nothing is tagged on these rows. Adding an error or a note to a row ' +
+    'moves it up to the rows to remove.';
 
 /*
  * First on the page, because it is the only group the automated checks
@@ -205,7 +207,7 @@ const allSelectableWaitingRows = (toRemove, toApprove) =>
 const RELEASING_HELP =
     'This list was approved automatically. The rows below that are still ' +
     'waiting are being held for their contributor to fix - clearing the ' +
-    'last critical error on one releases it onto Open Supply Hub. The rows ' +
+    'last error or note on one releases it onto Open Supply Hub. The rows ' +
     'that already went out cannot be changed here.';
 
 /*
@@ -234,8 +236,8 @@ const RELEASING_TO_REMOVE_DESCRIPTION =
  */
 const RELEASING_TO_APPROVE_DESCRIPTION =
     'No critical error holds these rows back. They are waiting because ' +
-    'their automated checks did not finish, which clearing a tag here will ' +
-    'not resolve.';
+    'they carry a note nobody has reviewed - deleting the note releases ' +
+    'the row - or because their automated checks did not finish.';
 
 /*
  * A releasing list sends only the rows it is still holding. The rest went
@@ -483,6 +485,26 @@ const DashboardGuidedModeration = ({
      */
     const [editingRowId, setEditingRowId] = useState(null);
     const [combined, setCombined] = useState(false);
+    const [removingRow, setRemovingRow] = useState(null);
+    /*
+     * Offered only on a list that is already approved and still holding
+     * rows. On one a moderator is still deciding, a row goes out or comes
+     * off when the whole list is approved, and a per-row verdict would be
+     * a second way to say the same thing.
+     */
+    const decideHeldRow =
+        list && list.still_releasing
+            ? (row, verdict) => {
+                  // Removing asks for the reason first; approving does not.
+                  if (verdict === 'removed') {
+                      setRemovingRow(row);
+                      return;
+                  }
+                  decideRow(listID, row.id, verdict);
+              }
+            : null;
+    const [feedbackOpen, setFeedbackOpen] = useState(false);
+    const [feedbackSentTo, setFeedbackSentTo] = useState(null);
     /*
      * One sort for the page, not one per table: in the split view a moderator
      * reading down "to remove" and then "to approve" is comparing the same
@@ -624,7 +646,7 @@ const DashboardGuidedModeration = ({
     const numericColumns = numericSortColumns(allRows, columns);
 
     return (
-        <div>
+        <div style={{ width: '100%', minWidth: 0 }}>
             <Typography variant="headline">{list.name}</Typography>
             <Typography variant="body1" className={classes.summary}>
                 {/*
@@ -667,9 +689,30 @@ const DashboardGuidedModeration = ({
 
             <Paper className={classes.decision}>
                 {stillReleasing ? (
-                    <Typography className={classes.prose}>
-                        {RELEASING_HELP}
-                    </Typography>
+                    <React.Fragment>
+                        <Typography className={classes.prose}>
+                            {RELEASING_HELP}
+                        </Typography>
+                        <div className={classes.spacer} />
+                        {/*
+                         * Nothing emails a contributor when a list is
+                         * approved without a moderator, so this is how
+                         * they are told rows of it are still held.
+                         */}
+                        <Button
+                            variant="contained"
+                            color="primary"
+                            disabled={applying}
+                            onClick={() => setFeedbackOpen(true)}
+                        >
+                            Send feedback to contributor
+                        </Button>
+                        {feedbackSentTo && (
+                            <Typography className={classes.prose}>
+                                {`Feedback sent to ${feedbackSentTo}.`}
+                            </Typography>
+                        )}
+                    </React.Fragment>
                 ) : null}
                 {decided && !stillReleasing ? (
                     <Typography className={classes.prose}>
@@ -707,6 +750,17 @@ const DashboardGuidedModeration = ({
                     </React.Fragment>
                 )}
             </Paper>
+
+            {feedbackOpen && (
+                <HeldRowsFeedbackDialog
+                    listID={listID}
+                    onClose={() => setFeedbackOpen(false)}
+                    onSent={({ recipient }) => {
+                        setFeedbackSentTo(recipient);
+                        setFeedbackOpen(false);
+                    }}
+                />
+            )}
 
             <EditRowTagsDialog
                 row={editingRow}
@@ -753,6 +807,22 @@ const DashboardGuidedModeration = ({
              * the server answers. Rendered in both places, a refusal
              * appeared twice over.
              */}
+            <RemoveRowDialog
+                row={removingRow}
+                deciding={rowDeciding}
+                onClose={() => setRemovingRow(null)}
+                onConfirm={reason => {
+                    decideRow(listID, removingRow.id, 'removed', reason);
+                    setRemovingRow(null);
+                }}
+            />
+            {rowDecideError && !editingRow && (
+                <Typography className={classes.error}>
+                    {Array.isArray(rowDecideError)
+                        ? rowDecideError.join(' ')
+                        : String(rowDecideError)}
+                </Typography>
+            )}
             {applyError && !editingRow && (
                 <Typography className={classes.error}>
                     {Array.isArray(applyError)
@@ -810,13 +880,29 @@ const DashboardGuidedModeration = ({
                     columns={columns}
                     selectableRowIds={selectableRowIds}
                     onEditRow={setEditingRowId}
+                    onDecideRow={decideHeldRow}
+                    deciding={rowDeciding}
                     sortBy={sort.sortBy}
                     order={sort.order}
                     onSort={onSort}
                     numericColumns={numericColumns}
                     showSection
                 />
-            ) : (
+            ) : null}
+            {/*
+             * One list means the whole list. On a part-published list the
+             * rows above are only the ones still held, so without the rows
+             * that went out the switch would change a heading and nothing
+             * else. Shown open, because seeing them is what was asked for.
+             */}
+            {combined && (
+                <PublishedRowsSection
+                    published={published}
+                    columns={columns}
+                    startOpen
+                />
+            )}
+            {combined ? null : (
                 <React.Fragment>
                     {unfinished.length > 0 && (
                         <RecheckPanel
@@ -838,6 +924,8 @@ const DashboardGuidedModeration = ({
                             columns={columns}
                             selectableRowIds={selectableRowIds}
                             onEditRow={setEditingRowId}
+                            onDecideRow={decideHeldRow}
+                            deciding={rowDeciding}
                             sortBy={sort.sortBy}
                             order={sort.order}
                             onSort={onSort}
@@ -856,6 +944,8 @@ const DashboardGuidedModeration = ({
                         columns={columns}
                         selectableRowIds={selectableRowIds}
                         onEditRow={setEditingRowId}
+                        onDecideRow={decideHeldRow}
+                        deciding={rowDeciding}
                         sortBy={sort.sortBy}
                         order={sort.order}
                         onSort={onSort}
@@ -870,6 +960,8 @@ const DashboardGuidedModeration = ({
                         columns={columns}
                         selectableRowIds={selectableRowIds}
                         onEditRow={setEditingRowId}
+                        onDecideRow={decideHeldRow}
+                        deciding={rowDeciding}
                         sortBy={sort.sortBy}
                         order={sort.order}
                         onSort={onSort}
@@ -976,6 +1068,7 @@ function mapStateToProps(
             counts,
             toRemove,
             toApprove,
+            published,
             catalog,
             recheck,
             asking,
@@ -1006,6 +1099,7 @@ function mapStateToProps(
         counts,
         toRemove,
         toApprove,
+        published,
         catalog,
         recheck,
         asking,
@@ -1024,8 +1118,8 @@ function mapDispatchToProps(dispatch) {
     return {
         fetchList: listID => dispatch(fetchGuidedModeration(listID)),
         askForRecheck: listID => dispatch(requestRowRecheck(listID)),
-        decideRow: (listID, itemID, decision) =>
-            dispatch(decideUnjudgedRow(listID, itemID, decision)),
+        decideRow: (listID, itemID, decision, note) =>
+            dispatch(decideUnjudgedRow(listID, itemID, decision, note)),
         clearList: () => dispatch(abandonGuidedModeration()),
         addTag: (listID, itemIDs, code) =>
             dispatch(addGuidedModerationTag(listID, itemIDs, code)),

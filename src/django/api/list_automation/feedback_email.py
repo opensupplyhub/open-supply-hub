@@ -73,9 +73,15 @@ def _rows_phrase(group):
     return f'Rows {shown}'
 
 
-def _collect(items):
+def _collect(items, every_tag=False):
     '''
     Group the critical tags of the unapproved rows by error code.
+
+    With `every_tag`, notes count too. That is the case for a list a
+    moderator decides as a whole, where a row still carrying a note is
+    removed like one carrying a critical error, and its contributor needs
+    to be told which rows and why. A note has no wording of its own for a
+    contributor, so its label is used.
 
     Rows are walked in list order and the groups come out in the order their
     first row appears, so the email reads in the order the contributor would
@@ -99,7 +105,7 @@ def _collect(items):
 
         critical = [
             applied for applied in item.error_tags.all()
-            if applied.error_tag.is_critical
+            if every_tag or applied.error_tag.is_critical
         ]
         if not critical:
             continue
@@ -107,14 +113,21 @@ def _collect(items):
 
         for applied in critical:
             entry = applied.error_tag
-            if not entry.feedback_text:
+            wording = entry.feedback_text
+            if not wording and not entry.is_critical:
+                wording = (
+                    f'{entry.label}. Our moderators could not accept '
+                    f'this as it stands. Please check it and send the row '
+                    f'again.'
+                )
+            if not wording:
                 without_wording.add(entry.code)
                 continue
             if entry.code not in groups:
                 groups[entry.code] = ErrorGroup(
                     code=entry.code,
                     label=entry.label,
-                    feedback_text=entry.feedback_text,
+                    feedback_text=wording,
                 )
                 seen[entry.code] = set()
                 order.append(entry.code)
@@ -260,7 +273,9 @@ def build_draft(facility_list, items, approved=True):
     a contributor their data is live when none of it is.
     '''
     items = list(items)
-    groups, rows_not_approved, without_wording, failed = _collect(items)
+    groups, rows_not_approved, without_wording, failed = _collect(
+        items, every_tag=True
+    )
 
     if approved:
         body = _body(

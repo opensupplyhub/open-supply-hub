@@ -12,6 +12,12 @@ means ownership is checked once, at the top, against something they already
 have.
 '''
 
+from api.list_automation.removal import moderator_removal
+from api.list_automation.contributor_fix import (
+    ContributorFixError,
+    editable_columns,
+    fix_held_row,
+)
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import NotFound
@@ -136,6 +142,8 @@ def _serialize_held_row(item):
         'row_number': row_number_for(item.row_index),
         'name': item.name,
         'address': item.address,
+        # The row as uploaded, column by column, for correcting it here.
+        'columns': editable_columns(item),
         'country_code': item.country_code,
         'errors': errors,
         # A row held for a reason this page cannot spell out still has to
@@ -156,6 +164,27 @@ def _serialize_held_row(item):
             if latest_request is not None else None
         ),
     }
+
+
+def _removed_rows(source):
+    rows = []
+    removed = (
+        FacilityListItem.objects
+        .filter(source=source, status=FacilityListItem.ITEM_REMOVED)
+        .order_by('row_index')[:MAX_HELD_ROWS]
+    )
+    for item in removed:
+        record = moderator_removal(item)
+        if record is None:
+            continue
+        rows.append({
+            'id': item.id,
+            'row_number': row_number_for(item.row_index),
+            'name': item.name,
+            'address': item.address,
+            'reason': record.get('reason') or '',
+        })
+    return rows
 
 
 @api_view(['GET'])
@@ -194,6 +223,9 @@ def held_rows(request, pk):
             'status': facility_list.status,
         },
         'held_rows': [_serialize_held_row(item) for item in items],
+        # What a moderator took out, and why, so a row does not simply
+        # vanish from this page with nothing said.
+        'removed_rows': _removed_rows(source),
     })
 
 
@@ -273,3 +305,60 @@ def request_row_review(request, pk):
             status.HTTP_201_CREATED if created else status.HTTP_200_OK
         ),
     )
+
+
+@api_view(['POST'])
+@permission_classes([IsRegisteredAndConfirmed])
+def fix_held_row_view(request, pk):
+    '''
+    POST /api/facility-lists/{id}/held-rows/fix/
+
+    Body: `item_id`, and `values` mapping a column of the row to its new
+    text. The edit is saved and a moderator is asked to look at the row.
+    The row stays held: the check that flagged it has not been run on the
+    new value, so only a moderator can say it is fixed.
+    '''
+    require_enabled()
+    _, source = _list_for_contributor(request, pk)
+
+    if not isinstance(request.data, dict):
+        return Response(
+            {'detail': 'The request body must be a JSON object.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    item_id = request.data.get('item_id')
+    if not isinstance(item_id, int) or isinstance(item_id, bool):
+        return Response(
+            {'detail': 'item_id is required and must be an integer.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    try:
+        item, review_request, changes, still_found = fix_held_row(
+            source, item_id, request.data.get('values'), request.user
+        )
+    except ContributorFixError as exc:
+        return Response(
+            {'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST
+        )
+
+    item = (
+        FacilityListItem.objects
+        .prefetch_related('error_tags__error_tag', 'review_requests')
+        .get(pk=item.pk)
+    )
+    return Response({
+        'row': _serialize_held_row(item),
+        # False when the built-in rules still find a problem: the edit
+        # is saved, and the contributor is told what is left.
+        'sent': review_request is not None,
+        'still_found': still_found,
+        'review_request': (
+            _serialize_request(review_request)
+            if review_request is not None else None
+        ),
+        'changes': [
+            {'field': field, 'old': old, 'new': new}
+            for field, old, new in changes
+        ],
+    })
