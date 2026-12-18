@@ -7,8 +7,15 @@ from django.db import transaction
 from django.utils import timezone
 
 from api.constants import FileHeaderField, ProcessingAction
-from api.extended_fields import create_extendedfields_for_single_item
+from api.extended_fields import (
+    create_extendedfields_for_single_item,
+    create_partner_extendedfields_for_single_item,
+)
 from api.helpers.data_center import extract_provenance
+from api.partner_fields.list_upload import (
+    build_partner_column_mappings,
+    partner_values_for_row,
+)
 from api.helpers.helpers import exact_duplicate_key
 from api.facility_actions.processing_facility import ProcessingFacility
 from api.models.facility.facility_list import FacilityList
@@ -63,6 +70,25 @@ class ProcessingFacilityList(ProcessingFacility):
             header_row_keys,
             self.__facility_list.source.contributor
         )
+
+        # OSDEV-4092: work out once which columns carry partner
+        # (Spotlight) field values for this contributor. Empty for every
+        # contributor without partner fields, which is almost all of them.
+        # Every row's keys, not just the first row's: the CSV parser
+        # builds each row with `dict(zip(header, values))`, which
+        # truncates a short line, so a ragged first row would hide a
+        # column from the whole file.
+        self.__partner_column_mappings = build_partner_column_mappings(
+            self.__facility_list.source.contributor,
+            {key for row in rows for key in row.raw_json.keys()},
+        )
+        # Hold the matched fields so the per-row creation does not rebuild
+        # `all_partner_fields_including_inactive`, which is a fresh query
+        # every time it is read, once for each row of the list.
+        self.__partner_fields = list({
+            mapping.partner_field.id: mapping.partner_field
+            for mapping in self.__partner_column_mappings.values()
+        }.values())
 
         is_geocoded: bool = False
         parsed_items: Set[str] = set()
@@ -201,7 +227,53 @@ class ProcessingFacilityList(ProcessingFacility):
             item.geocoded_point = Point(lng, lat)
             self.is_geocoded = True
 
+        # OSDEV-4092: read and check the partner (Spotlight) values
+        # first. Writing the ordinary extended fields and only then
+        # failing the row would leave those rows behind with a NULL
+        # facility forever, since a failed item is never matched.
+        #
+        # They are read from `row.raw_json` rather than `row.fields`:
+        # ContriCleaner builds `fields` from the keys its serializers
+        # emit, and a partner field column matches none of them, so it
+        # never reaches `fields`. `raw_json` is the row as parsed, keyed
+        # by the file's own headers.
+        partner_values, partner_errors = partner_values_for_row(
+            row.raw_json,
+            self.__partner_column_mappings,
+        )
+        if partner_errors:
+            # Matches the v1 API, which rejects a contribution whose
+            # partner value does not validate rather than storing it
+            # without that value.
+            self.__handle_partner_field_errors(item, partner_errors)
+            return
+
         create_extendedfields_for_single_item(item, row.fields)
+
+        if partner_values:
+            create_partner_extendedfields_for_single_item(
+                item,
+                partner_values,
+                self.__partner_fields,
+            )
+
+    def __handle_partner_field_errors(
+        self, item: FacilityListItem, errors: List[str]
+    ) -> None:
+        message = '\n'.join(errors)
+        log.error(f'[List Upload] Partner field error: {message}')
+        log.info(f'[List Upload] FacilityListItem Id: {item.id}')
+        item.status = FacilityListItem.ERROR_PARSING
+        item.processing_results.append(
+            {
+                'action': ProcessingAction.PARSE,
+                'started_at': self.__parsing_started,
+                'error': True,
+                'message': message,
+                'trace': '',
+                'finished_at': str(timezone.now()),
+            }
+        )
 
     def __handle_processing_exception(
         self, item: FacilityListItem, exception: Exception

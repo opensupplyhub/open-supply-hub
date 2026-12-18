@@ -318,15 +318,26 @@ def create_extendedfields_for_single_item(
 
 def create_partner_extendedfields_for_single_item(
     item,
-    raw_data
+    raw_data,
+    partner_fields=None
 ):
+    """
+    Store a contribution's partner field values on the list item.
+
+    `partner_fields` lets a caller pass the contributor's fields it has
+    already loaded. `all_partner_fields_including_inactive` builds a fresh
+    queryset on every access, so a list upload calling this once per row
+    would otherwise run one query per row (OSDEV-4092).
+    """
     if item.id is None:
         return False
 
     contributor = item.source.contributor
 
-    for partner_field in item.source.contributor \
-            .all_partner_fields_including_inactive:
+    if partner_fields is None:
+        partner_fields = contributor.all_partner_fields_including_inactive
+
+    for partner_field in partner_fields:
         field = partner_field.name
         field_type = partner_field.type
         field_value = raw_data.get(field)
