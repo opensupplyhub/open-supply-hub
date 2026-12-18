@@ -19,6 +19,7 @@ import DashboardGeocoder from './DashboardGeocoder';
 import DashboardModerationQueue from './Dashboard/DashboardModerationQueue';
 import DashboardContributionRecord from './Dashboard/DashboardContributionRecord';
 import ClaimsV2Dashboard from './ClaimsV2/ClaimsV2Dashboard';
+import DashboardListModeration from './ListModeration/DashboardListModeration';
 import FeatureFlag from './FeatureFlag';
 import RouteNotFound from './RouteNotFound';
 import RequireAuthNotice from './RequireAuthNotice';
@@ -28,6 +29,8 @@ import { checkWhetherUserHasDashboardAccess } from '../util/util';
 import {
     CLAIM_A_FACILITY,
     ENABLE_CLAIMS_V2_DASHBOARD,
+    ENABLE_GUIDED_MODERATION,
+    ENABLE_LIST_AUTO_APPROVAL,
     OARFont,
     dashboardRoute,
     dashboardListsRoute,
@@ -44,6 +47,7 @@ import {
     dashboardGeocoderRoute,
     dashboardLinkOsIdRoute,
     dashboardModerationQueueRoute,
+    dashboardListModerationRoute,
     dashboardContributionRecordRoute,
 } from '../util/constants';
 
@@ -116,9 +120,27 @@ function Dashboard({
         return <RouteNotFound />;
     }
 
+    // The list moderation page serves both guided moderation and
+    // auto-approval, so it shows when either switch is on.
+    const listModerationLink = (
+        <Link to={dashboardListModerationRoute}>
+            List Moderation: Pending Rows and Report
+        </Link>
+    );
+
     const linkSection = (
         <div style={dashboardStyles.linkSectionStyles}>
             <Link to={dashboardListsRoute}>View Contributor Lists</Link>
+            <FeatureFlag
+                flag={ENABLE_GUIDED_MODERATION}
+                alternative={
+                    <FeatureFlag flag={ENABLE_LIST_AUTO_APPROVAL}>
+                        {listModerationLink}
+                    </FeatureFlag>
+                }
+            >
+                {listModerationLink}
+            </FeatureFlag>
             <FeatureFlag flag={CLAIM_A_FACILITY}>
                 <Link to={dashboardClaimsRoute}>View Facility Claims</Link>
             </FeatureFlag>
@@ -294,6 +316,13 @@ function Dashboard({
                                 />
                                 <Route
                                     exact
+                                    path={dashboardListModerationRoute}
+                                    render={makeClickableDashboardLinkFn(
+                                        'List Moderation',
+                                    )}
+                                />
+                                <Route
+                                    exact
                                     path={dashboardContributionRecordRoute}
                                     render={makeClickableDashboardLinkFn(
                                         'Contribution Record',
@@ -336,6 +365,25 @@ function Dashboard({
                                 exact
                                 path={dashboardModerationQueueRoute}
                                 component={DashboardModerationQueue}
+                            />
+                            <Route
+                                exact
+                                path={dashboardListModerationRoute}
+                                render={() => (
+                                    <FeatureFlag
+                                        flag={ENABLE_GUIDED_MODERATION}
+                                        alternative={
+                                            <FeatureFlag
+                                                flag={ENABLE_LIST_AUTO_APPROVAL}
+                                                alternative={linkSection}
+                                            >
+                                                <DashboardListModeration />
+                                            </FeatureFlag>
+                                        }
+                                    >
+                                        <DashboardListModeration />
+                                    </FeatureFlag>
+                                )}
                             />
                             <Route
                                 exact

@@ -35,6 +35,7 @@ from .facility.claim_campaign_view_set import ClaimCampaignViewSet
 from .facility.facility_claim_view_set import FacilityClaimViewSet
 from .facility.facilities_view_set import FacilitiesViewSet
 from .facility.facility_list_view_set import FacilityListViewSet
+from .facility.list_moderation_view_set import ListModerationViewSet
 from .facility.facility_list_deactivate_view import FacilityListDeactivateView
 from .facility.facility_match_view_set import FacilityMatchViewSet
 from .facility.facility_parameters import (

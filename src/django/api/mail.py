@@ -672,6 +672,14 @@ def notify_facility_list_complete(list_id):
         'mail/facility_list_complete_body.html')
 
     facility_list = FacilityList.objects.get(id=list_id)
+    # A list decided through guided moderation or auto-approval has
+    # already had its one email, built from the error tags; the
+    # contributor gets one email, not two.
+    from api.models.facility.list_moderation import ListModeration
+    if ListModeration.objects.filter(
+            facility_list=facility_list,
+            email_sent_at__isnull=False).exists():
+        return
     notification_to = facility_list.source.contributor.admin.email
 
     notification_dictionary = {

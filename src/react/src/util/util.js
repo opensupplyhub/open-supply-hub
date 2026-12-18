@@ -1402,12 +1402,25 @@ export const makeFacilityListDataURLs = (id, count) => {
     );
 };
 
-export const makeFacilityListSummaryStatus = statuses => {
-    const errorMessage = facilityListItemErrorStatuses.some(s =>
+export const makeFacilityListSummaryStatus = (
+    statuses,
+    { plainNotRead = false } = {},
+) => {
+    const errors = facilityListItemErrorStatuses.filter(s =>
         statuses.includes(s),
-    )
-        ? facilityListSummaryStatusMessages.ERROR
-        : '';
+    );
+    // With list automation on, a list whose only errors are rows that
+    // could not be read says so, in place of the general message.
+    const onlyNotRead =
+        plainNotRead &&
+        errors.length === 1 &&
+        errors[0] === facilityListItemStatusChoicesEnum.ERROR_PARSING;
+    let errorMessage = '';
+    if (onlyNotRead) {
+        errorMessage = facilityListSummaryStatusMessages.NOT_READ;
+    } else if (errors.length) {
+        errorMessage = facilityListSummaryStatusMessages.ERROR;
+    }
     const awaitingMessage = [
         facilityListItemStatusChoicesEnum.POTENTIAL_MATCH,
     ].some(s => statuses.includes(s))

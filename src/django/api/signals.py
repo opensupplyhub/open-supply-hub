@@ -2,6 +2,7 @@ import logging
 import json
 
 from django.conf import settings
+from django.db import transaction
 from django.db.models.signals import post_delete, post_save, pre_delete
 from django.dispatch import receiver
 from opensearchpy.exceptions import \
@@ -9,6 +10,7 @@ from opensearchpy.exceptions import \
 
 from api.models.facility.facility import Facility
 from api.models.facility.facility_list_item import FacilityListItem
+from api.models.facility.list_cleaning_run import ListCleaningRun
 from api.models.extended_field import ExtendedField
 from api.models.facility.facility_claim import FacilityClaim
 from api.models.facility.facility_claim_attachments import (
@@ -223,3 +225,23 @@ def close_deleted_contributor_claim_campaigns(instance, **kwargs):
         close_contributor_campaigns,
     )
     close_contributor_campaigns(instance)
+
+
+@receiver(post_save, sender=ListCleaningRun)
+def list_cleaning_run_closed_handler(instance, update_fields=None, **kwargs):
+    """
+    Phase 2 of list automation: when a contributor's review closes (they
+    submitted, or the window lapsed), hand the list to auto-approval once
+    the surrounding transaction has committed. A no-op unless the
+    `enable_list_auto_approval` switch is on, and it never raises into
+    the submission that triggered it.
+    """
+    if not update_fields or 'closed_at' not in update_fields:
+        return
+    if instance.closed_at is None:
+        return
+    from api.services import list_moderation
+    if not list_moderation.auto_enabled():
+        return
+    run_id = instance.pk
+    transaction.on_commit(lambda: list_moderation.on_run_closed(run_id))

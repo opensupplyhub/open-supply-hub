@@ -46,6 +46,8 @@ from api.views.v1.url_names import URLNames
 
 router = routers.DefaultRouter()
 router.register('facility-lists', views.FacilityListViewSet, 'facility-list')
+router.register('list-moderation', views.ListModerationViewSet,
+                'list-moderation')
 router.register('facilities', views.FacilitiesViewSet, 'facility')
 router.register('facility-claims', views.FacilityClaimViewSet,
                 'facility-claim')

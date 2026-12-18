@@ -56,6 +56,8 @@ import {
     facilityListSummaryStatusMessages,
     matchResponsibilityEnum,
     uploadedFileRowIndexOffset,
+    ENABLE_GUIDED_MODERATION,
+    ENABLE_LIST_AUTO_APPROVAL,
 } from '../util/constants';
 
 const facilityListItemsTableStyles = Object.freeze({
@@ -373,7 +375,9 @@ class FacilityListItemsTable extends Component {
                     style={facilityListItemsTableStyles.summaryStatusStyles}
                 >
                     {list.status !== facilityListStatusChoicesEnum.REJECTED
-                        ? makeFacilityListSummaryStatus(list.statuses)
+                        ? makeFacilityListSummaryStatus(list.statuses, {
+                              plainNotRead: this.props.listAutomationEnabled,
+                          })
                         : facilityListSummaryStatusMessages.REJECTED}
                 </Grid>
                 <Grid item sm={12} md={6}>
@@ -753,11 +757,13 @@ FacilityListItemsTable.defaultProps = {
     items: null,
     errorRemovingItem: null,
     mergeError: null,
+    listAutomationEnabled: false,
 };
 
 FacilityListItemsTable.propTypes = {
     items: arrayOf(facilityListItemPropType),
     filteredCount: number.isRequired,
+    listAutomationEnabled: bool,
     match: shape({
         params: shape({
             listID: string.isRequired,
@@ -793,6 +799,7 @@ function mapStateToProps({
     mergeFacilities: {
         merge: { fetching: merging, error: mergeError },
     },
+    featureFlags: { flags },
 }) {
     const isAdminUser =
         !user.isAnon &&
@@ -817,6 +824,11 @@ function mapStateToProps({
         readOnly,
         merging,
         mergeError,
+        listAutomationEnabled: !!(
+            flags &&
+            (flags[ENABLE_GUIDED_MODERATION] ||
+                flags[ENABLE_LIST_AUTO_APPROVAL])
+        ),
     };
 }
 
