@@ -7,8 +7,15 @@ from django.db import transaction
 from django.utils import timezone
 
 from api.constants import FileHeaderField, ProcessingAction
-from api.extended_fields import create_extendedfields_for_single_item
+from api.extended_fields import (
+    create_extendedfields_for_single_item,
+    create_partner_extendedfields_for_single_item,
+)
 from api.helpers.data_center import extract_provenance
+from api.partner_fields.list_upload import (
+    build_partner_column_mappings,
+    partner_values_for_row,
+)
 from api.helpers.helpers import exact_duplicate_key
 from api.facility_actions.processing_facility import ProcessingFacility
 from api.models.facility.facility_list import FacilityList
@@ -62,6 +69,14 @@ class ProcessingFacilityList(ProcessingFacility):
         create_nonstandard_fields(
             header_row_keys,
             self.__facility_list.source.contributor
+        )
+
+        # OSDEV-4092: work out once which columns carry partner
+        # (Spotlight) field values for this contributor. Empty for every
+        # contributor without partner fields, which is almost all of them.
+        self.__partner_column_mappings = build_partner_column_mappings(
+            self.__facility_list.source.contributor,
+            header_row_keys,
         )
 
         is_geocoded: bool = False
@@ -202,6 +217,56 @@ class ProcessingFacilityList(ProcessingFacility):
             self.is_geocoded = True
 
         create_extendedfields_for_single_item(item, row.fields)
+        self.__process_partner_fields(item, row)
+
+    def __process_partner_fields(
+        self, item: FacilityListItem, row: RowDTO
+    ) -> None:
+        '''
+        OSDEV-4092: store the row's partner (Spotlight) field values.
+
+        Read from `row.raw_json` rather than `row.fields`: ContriCleaner
+        builds `fields` from the keys its serializers emit, and a partner
+        field column matches none of them, so it never reaches `fields`.
+        `raw_json` is the row as parsed, keyed by the file's own headers.
+
+        A cell that cannot be read as its field's type fails the row the
+        same way a ContriCleaner row error does, which matches the v1 API:
+        a contribution whose partner field value does not validate is
+        rejected rather than stored without it.
+        '''
+        partner_values, partner_errors = partner_values_for_row(
+            row.raw_json,
+            self.__partner_column_mappings,
+        )
+
+        if partner_errors:
+            self.__handle_partner_field_errors(item, partner_errors)
+            return
+
+        if partner_values:
+            create_partner_extendedfields_for_single_item(
+                item,
+                partner_values,
+            )
+
+    def __handle_partner_field_errors(
+        self, item: FacilityListItem, errors: List[str]
+    ) -> None:
+        message = '\n'.join(errors)
+        log.error(f'[List Upload] Partner field error: {message}')
+        log.info(f'[List Upload] FacilityListItem Id: {item.id}')
+        item.status = FacilityListItem.ERROR_PARSING
+        item.processing_results.append(
+            {
+                'action': ProcessingAction.PARSE,
+                'started_at': self.__parsing_started,
+                'error': True,
+                'message': message,
+                'trace': '',
+                'finished_at': str(timezone.now()),
+            }
+        )
 
     def __handle_processing_exception(
         self, item: FacilityListItem, exception: Exception
