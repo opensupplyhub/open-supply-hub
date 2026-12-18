@@ -6,6 +6,11 @@ from io import StringIO
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import TestCase, override_settings
+from waffle.testutils import override_switch
+
+from api.list_automation.auto_approval import (
+    SWITCH as AUTO_APPROVAL_SWITCH,
+)
 
 from api.models import (
     Contributor,
@@ -348,3 +353,127 @@ class CheckListLocallyEnvironmentTest(TestCase):
             call_command('check_list_locally', 1, stdout=StringIO())
 
         self.assertIn('local database', str(caught.exception))
+
+
+class CheckListLocallyAutoApprovalTest(TestCase):
+    '''
+    The command stands in for the pipeline, so it has to finish a hand-off
+    the way the endpoint does - automatic approval included.
+
+    It did not, and the symptom was the one thing a v2 list must not do: a
+    locally checked list sat in the moderator's queue with a "Rows to
+    approve" section full of rows that nothing held back.
+    '''
+
+    def setUp(self):
+        self.user = User.objects.create(email='contributor@example.com')
+        self.contributor = Contributor.objects.create(
+            admin=self.user,
+            name='Test Contributor',
+            contrib_type=Contributor.OTHER_CONTRIB_TYPE,
+        )
+        self.facility_list = FacilityList.objects.create(
+            header='country,name,address',
+            file_name='list.csv',
+            name='Uploaded List',
+        )
+        self.source = Source.objects.create(
+            facility_list=self.facility_list,
+            source_type=Source.LIST,
+            is_active=True,
+            is_public=True,
+            contributor=self.contributor,
+        )
+
+    def row(self, row_index, name, address):
+        return FacilityListItem.objects.create(
+            name=name,
+            address=address,
+            country_code='BD',
+            sector=['Apparel'],
+            row_index=row_index,
+            status=FacilityListItem.PARSED,
+            source=self.source,
+            raw_data=f'BD,{name},{address}',
+        )
+
+    def check(self, **kwargs):
+        out = StringIO()
+        call_command(
+            'check_list_locally', self.facility_list.pk, stdout=out, **kwargs
+        )
+        return out.getvalue()
+
+    @override_switch(AUTO_APPROVAL_SWITCH, active=True)
+    def test_a_clean_list_is_approved_without_a_moderator(self):
+        clean = self.row(0, 'Everbright Textiles Ltd', '12 Mirpur Road, Dhaka')
+
+        output = self.check()
+
+        self.facility_list.refresh_from_db()
+        clean.refresh_from_db()
+        self.assertEqual(self.facility_list.status, FacilityList.APPROVED)
+        self.assertEqual(clean.status, FacilityListItem.PARSED)
+        self.assertIn('Approved automatically', output)
+
+    @override_switch(AUTO_APPROVAL_SWITCH, active=True)
+    def test_a_flagged_row_waits_and_the_rest_go_out(self):
+        clean = self.row(0, 'Everbright Textiles Ltd', '12 Mirpur Road, Dhaka')
+        flagged = self.row(1, 'Dhaka Knitwear', 'PO Box 4417, Dhaka')
+
+        self.check()
+
+        self.facility_list.refresh_from_db()
+        clean.refresh_from_db()
+        flagged.refresh_from_db()
+        self.assertEqual(self.facility_list.status, FacilityList.APPROVED)
+        self.assertEqual(clean.status, FacilityListItem.PARSED)
+        self.assertEqual(flagged.status, FacilityListItem.ITEM_PENDING)
+
+    def test_the_list_still_waits_when_the_switch_is_off(self):
+        self.row(0, 'Everbright Textiles Ltd', '12 Mirpur Road, Dhaka')
+
+        output = self.check()
+
+        self.facility_list.refresh_from_db()
+        self.assertEqual(self.facility_list.status, FacilityList.PENDING)
+        self.assertIn('Not approved automatically', output)
+        self.assertIn('turned off', output)
+
+    @override_switch(AUTO_APPROVAL_SWITCH, active=True)
+    def test_an_unjudged_row_keeps_the_whole_list_for_a_moderator(self):
+        self.row(0, 'Everbright Textiles Ltd', '12 Mirpur Road, Dhaka')
+        self.row(1, 'Padma Apparel Works', '48 Gulshan Avenue, Dhaka')
+
+        output = self.check(incomplete_rows=1)
+
+        self.facility_list.refresh_from_db()
+        self.assertEqual(self.facility_list.status, FacilityList.PENDING)
+        self.assertIn('Not approved automatically', output)
+        self.assertIn('no verdict', output)
+
+    @override_switch(AUTO_APPROVAL_SWITCH, active=True)
+    def test_a_releasing_list_is_not_called_a_moderator_queue(self):
+        '''
+        Re-checking an approved list is the contributor's fixes arriving,
+        not a verdict being withheld. Saying it is in the moderator queue
+        contradicts the APPROVED line printed right after it.
+        '''
+        clean = self.row(0, 'Everbright Textiles Ltd', '12 Mirpur Road, Dhaka')
+        flagged = self.row(1, 'Dhaka Knitwear', 'PO Box 4417, Dhaka')
+        self.check()
+        self.facility_list.refresh_from_db()
+        flagged.refresh_from_db()
+        self.assertEqual(self.facility_list.status, FacilityList.APPROVED)
+        self.assertEqual(flagged.status, FacilityListItem.ITEM_PENDING)
+
+        # The contributor repairs the address, and the checks run again.
+        flagged.address = '7 Mirpur Road, Dhaka'
+        flagged.save()
+        output = self.check()
+
+        flagged.refresh_from_db()
+        clean.refresh_from_db()
+        self.assertEqual(flagged.status, FacilityListItem.PARSED)
+        self.assertIn('have been released', output)
+        self.assertNotIn('moderator queue', output)

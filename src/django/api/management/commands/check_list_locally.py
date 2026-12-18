@@ -24,6 +24,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
 from api.list_automation import IngestError, ingest_handoff
+from api.list_automation.auto_approval import decide_after_handoff
 from api.list_automation.list_state import still_releasing
 from api.list_automation.pending import release_fixed_rows
 from api.list_automation.recheck import (
@@ -260,7 +261,16 @@ class Command(BaseCommand):
         except IngestError as exc:
             raise CommandError(f'The hand-off was refused: {exc}') from exc
 
-        self._report(facility_list, report, incomplete)
+        # The step the endpoint takes once the tags are on, and the reason a
+        # v2 list publishes its clean rows instead of queueing them. `submit`
+        # is None because nothing here runs a worker; the rows are left in
+        # PARSED for one to pick up, which is what the command's closing
+        # lines say.
+        outcome = decide_after_handoff(
+            facility_list, source, report.rows, submit=None
+        )
+
+        self._report(facility_list, report, incomplete, outcome)
 
     def _recheck(self, facility_list, source, items, incomplete):
         """
@@ -387,7 +397,7 @@ class Command(BaseCommand):
             f"{payload['list_id']} {path}"
         ))
 
-    def _report(self, facility_list, report, incomplete):
+    def _report(self, facility_list, report, incomplete, outcome):
         self.stdout.write(self.style.SUCCESS(
             f'Checked {report.rows} row(s) of "{facility_list.name}": '
             f'{report.tags_created} tag(s) written, '
@@ -413,6 +423,8 @@ class Command(BaseCommand):
                 f'{incomplete} row(s) are marked as rows the checks did not '
                 f'finish, so this list cannot be approved automatically.'
             )
+        facility_list.refresh_from_db()
+        self._report_auto_approval(facility_list, outcome)
         if facility_list.status != FacilityList.PENDING:
             self.stdout.write(self.style.WARNING(
                 f'This list is {facility_list.status}, not PENDING, so '
@@ -423,3 +435,38 @@ class Command(BaseCommand):
             f'Open /dashboard/guided-moderation/{facility_list.pk} as a '
             f'superuser.'
         )
+
+    def _report_auto_approval(self, facility_list, outcome):
+        '''
+        Say what automatic approval did, and when it declined, why.
+
+        The reason is the useful half. "Nothing was approved" sends someone
+        looking for a bug; "the switch is off" or "3 rows have no verdict"
+        tells them which of the two it is and what to do about it.
+
+        Not approving is not the same as needing a moderator. A list that
+        was already approved comes back here too, because this run was the
+        contributor's fixes rather than a first verdict, and telling someone
+        that list is in the moderator queue would be plainly wrong.
+        '''
+        if outcome.ran:
+            self.stdout.write(self.style.SUCCESS(
+                f'Approved automatically: {outcome.approved_rows} row(s) '
+                f'are loading, {outcome.pending_rows} are waiting for the '
+                f'contributor. No moderator is needed. In a running system '
+                f'the worker picks the loading rows up from here; this '
+                f'command does not start one.'
+            ))
+            return
+
+        self.stdout.write(self.style.WARNING(
+            f'Not approved automatically: {outcome.reason}'
+        ))
+        if outcome.rows_released:
+            self.stdout.write(self.style.SUCCESS(
+                f'{outcome.rows_released} row(s) that were waiting have '
+                f'been released. In a running system the worker picks them '
+                f'up from here; this command does not start one.'
+            ))
+        if facility_list.status == FacilityList.PENDING:
+            self.stdout.write('It is in the moderator queue.')

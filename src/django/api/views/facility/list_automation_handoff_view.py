@@ -24,12 +24,10 @@ from rest_framework.response import Response
 from api.aws_batch import submit_jobs
 from api.list_automation import IngestError, ingest_handoff
 from api.list_automation.auto_approval import (
-    AutoApprovalError,
-    auto_approve,
+    decide_after_handoff,
     is_enabled,
 )
 from api.list_automation.list_state import still_releasing
-from api.list_automation.pending import release_fixed_rows
 from api.models import FacilityList, Source
 from api.permissions import IsSuperuser
 from api.list_automation.feature import require_enabled
@@ -166,42 +164,24 @@ def _auto_approve(facility_list, source, checked_rows):
     '''
     Approve the list without a moderator, if that is turned on.
 
-    Reported rather than raised: the tags are applied either way, and a list
-    that cannot be approved automatically is not a failed hand-off - it is a
-    list that needs a person, which is a normal outcome and the one a
-    moderator's queue is for.
+    The decision itself is `decide_after_handoff`, which every caller that
+    finishes a hand-off shares. All this adds is the response body.
     '''
-    if not is_enabled():
-        return {'ran': False, 'reason': 'Automatic approval is turned off.'}
-
-    facility_list.refresh_from_db()
-    if still_releasing(facility_list, source):
-        # Already approved, and this run was the contributor's fixes. The
-        # ingest has rewritten the tags; reconciling turns a row that no
-        # longer carries a critical error back into one geocoding will
-        # pick up.
-        released = release_fixed_rows(
-            facility_list, source, submit=None if DEBUG else submit_jobs
-        )
+    outcome = decide_after_handoff(
+        facility_list,
+        source,
+        checked_rows,
+        submit=None if DEBUG else submit_jobs,
+    )
+    if not outcome.ran:
         return {
             'ran': False,
-            'reason': 'This list was already approved.',
-            'rows_released': released,
+            'reason': outcome.reason,
+            'rows_released': outcome.rows_released,
         }
-
-    try:
-        result = auto_approve(
-            facility_list,
-            source,
-            checked_rows,
-            submit=None if DEBUG else submit_jobs,
-        )
-    except AutoApprovalError as exc:
-        return {'ran': False, 'reason': str(exc)}
-
     return {
         'ran': True,
-        'approved_rows': result.approved_rows,
-        'pending_rows': result.pending_rows,
+        'approved_rows': outcome.approved_rows,
+        'pending_rows': outcome.pending_rows,
         'rows_released': 0,
     }

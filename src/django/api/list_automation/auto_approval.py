@@ -37,9 +37,10 @@ from waffle import switch_is_active
 
 from api.models import FacilityList, FacilityListItem
 
+from .list_state import still_releasing
 from .locking import lock_list
 from .moderation import moderation_queryset
-from .pending import reconcile
+from .pending import reconcile, release_fixed_rows
 
 SWITCH = 'enable_list_auto_approval'
 
@@ -157,4 +158,63 @@ def auto_approve(facility_list, source, checked_rows, submit=None):
         approved_rows=approved,
         pending_rows=len(report.made_pending),
         pending_item_ids=report.made_pending,
+    )
+
+
+@dataclass
+class HandoffOutcome:
+    '''What automatic approval did with a list a hand-off just covered.'''
+    ran: bool
+    reason: str = ''
+    approved_rows: int = 0
+    pending_rows: int = 0
+    rows_released: int = 0
+
+
+def decide_after_handoff(facility_list, source, checked_rows, submit=None):
+    '''
+    Do what a finished hand-off asks of automatic approval.
+
+    There are three answers, and which one applies is not the caller's to
+    work out. The switch may be off. The list may already be approved, in
+    which case this run was the contributor's fixes and the thing to do is
+    release the rows they repaired, not approve anything. Otherwise the list
+    is a candidate, and `auto_approve` decides whether it qualifies.
+
+    Reported rather than raised: the tags are applied either way, and a list
+    that cannot be approved automatically is not a failed hand-off - it is a
+    list that needs a person, which is a normal outcome and the one a
+    moderator's queue is for.
+
+    This lives here rather than in the endpoint because the endpoint is not
+    the only caller. `check_list_locally` stands in for the pipeline on a
+    developer's machine, and when it skipped this step a locally checked
+    list sat in the moderator's queue with its clean rows unpublished - the
+    one thing a v2 list is not supposed to do. Anything that finishes a
+    hand-off has to come through here.
+    '''
+    if not is_enabled():
+        return HandoffOutcome(
+            ran=False, reason='Automatic approval is turned off.'
+        )
+
+    facility_list.refresh_from_db()
+    if still_releasing(facility_list, source):
+        released = release_fixed_rows(facility_list, source, submit=submit)
+        return HandoffOutcome(
+            ran=False,
+            reason='This list was already approved.',
+            rows_released=released,
+        )
+
+    try:
+        result = auto_approve(facility_list, source, checked_rows,
+                              submit=submit)
+    except AutoApprovalError as exc:
+        return HandoffOutcome(ran=False, reason=str(exc))
+
+    return HandoffOutcome(
+        ran=True,
+        approved_rows=result.approved_rows,
+        pending_rows=result.pending_rows,
     )
