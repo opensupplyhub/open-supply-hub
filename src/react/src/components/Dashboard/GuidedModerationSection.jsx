@@ -5,6 +5,7 @@ import {
     bool,
     func,
     instanceOf,
+    node,
     number,
     object,
     shape,
@@ -12,6 +13,7 @@ import {
 } from 'prop-types';
 import Button from '@material-ui/core/Button';
 import AddIcon from '@material-ui/icons/Add';
+import Checkbox from '@material-ui/core/Checkbox';
 import Chip from '@material-ui/core/Chip';
 import Paper from '@material-ui/core/Paper';
 import Table from '@material-ui/core/Table';
@@ -90,6 +92,9 @@ const GuidedModerationSection = ({
     rows,
     columns,
     selectableRowIds,
+    checked,
+    onCheck,
+    actions,
     onEditRow,
     sortBy,
     order,
@@ -110,6 +115,32 @@ const GuidedModerationSection = ({
     const selectable =
         selectableRowIds === null ? null : new Set(selectableRowIds);
     const isSelectable = row => selectable === null || selectable.has(row.id);
+
+    /*
+     * The checkbox column is off unless the page hands in a `checked` set,
+     * because most sections have no bulk action to run on a selection and
+     * a column of checkboxes that does nothing is an invitation to click
+     * one and wonder what happened.
+     *
+     * Only rows this list would accept a change to are offered: checking
+     * a row that is already on Open Supply Hub would build a selection the
+     * server refuses.
+     */
+    const choosing = checked !== null;
+    const choosable = choosing ? sorted.filter(isSelectable) : [];
+    const checkedHere = choosable.filter(row => checked.has(row.id));
+    const allChecked =
+        choosable.length > 0 && checkedHere.length === choosable.length;
+
+    const toggleAll = () =>
+        onCheck(allChecked ? [] : choosable.map(row => row.id));
+
+    const toggleRow = row =>
+        onCheck(
+            checked.has(row.id)
+                ? checkedHere.filter(r => r.id !== row.id).map(r => r.id)
+                : [...checkedHere.map(r => r.id), row.id],
+        );
 
     const sortableHeader = (key, label) => (
         <TableCell
@@ -151,6 +182,13 @@ const GuidedModerationSection = ({
                     {note}
                 </Typography>
             )}
+            {/*
+             * Directly above the rows it acts on. The list decision sits
+             * at the end of the page, so a bulk action put there would be
+             * a button a moderator has to scroll away from the rows to
+             * find, which is the thing that was hard to spot.
+             */}
+            {actions}
             <Paper>
                 {rows.length === 0 ? (
                     <Typography className={classes.empty}>No rows.</Typography>
@@ -159,6 +197,24 @@ const GuidedModerationSection = ({
                         <Table className={classes.table}>
                             <TableHead>
                                 <TableRow>
+                                    {choosing && (
+                                        <TableCell
+                                            className={classes.stickyCell}
+                                            padding="checkbox"
+                                        >
+                                            <Checkbox
+                                                checked={allChecked}
+                                                indeterminate={
+                                                    checkedHere.length > 0 &&
+                                                    !allChecked
+                                                }
+                                                onChange={toggleAll}
+                                                inputProps={{
+                                                    'aria-label': `Check every row in ${title}`,
+                                                }}
+                                            />
+                                        </TableCell>
+                                    )}
                                     {showSection &&
                                         sortableHeader(SORT_SECTION, 'Section')}
                                     {sortableHeader(SORT_ROW, 'Row')}
@@ -185,6 +241,35 @@ const GuidedModerationSection = ({
                                         className={classes.clickableRow}
                                         onClick={() => onEditRow(row.id)}
                                     >
+                                        {choosing && (
+                                            <TableCell padding="checkbox">
+                                                {/*
+                                                 * The row itself opens the
+                                                 * edit dialog, so the click
+                                                 * stops here - checking a
+                                                 * row must not also open it.
+                                                 */}
+                                                <Checkbox
+                                                    checked={checked.has(
+                                                        row.id,
+                                                    )}
+                                                    disabled={
+                                                        !isSelectable(row)
+                                                    }
+                                                    onClick={event =>
+                                                        event.stopPropagation()
+                                                    }
+                                                    onChange={() =>
+                                                        toggleRow(row)
+                                                    }
+                                                    inputProps={{
+                                                        'aria-label': `Check row ${fileRowNumber(
+                                                            row,
+                                                        )}`,
+                                                    }}
+                                                />
+                                            </TableCell>
+                                        )}
                                         {showSection && (
                                             <TableCell>
                                                 <SectionLabel
@@ -310,6 +395,9 @@ GuidedModerationSection.defaultProps = {
     showSection: false,
     numericColumns: null,
     selectableRowIds: null,
+    checked: null,
+    onCheck: () => {},
+    actions: null,
 };
 
 GuidedModerationSection.propTypes = {
@@ -342,6 +430,14 @@ GuidedModerationSection.propTypes = {
     // null means every row; a list is only restricted while it is still
     // releasing rows to their contributor.
     selectableRowIds: arrayOf(number),
+    /*
+     * A Set of checked row ids, or null for no checkbox column at all.
+     * The page owns it, because what a selection is for lives there.
+     */
+    checked: instanceOf(Set),
+    onCheck: func,
+    // What to do with a selection; rendered just above the rows.
+    actions: node,
     onEditRow: func.isRequired,
     sortBy: string,
     order: string,

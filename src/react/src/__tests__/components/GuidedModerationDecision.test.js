@@ -307,7 +307,7 @@ describe('DashboardGuidedModeration decision', () => {
         renderPage();
         await screen.findByText('Test List');
 
-        fireEvent.click(screen.getByText('Approve list'));
+        fireEvent.click(screen.getAllByText('Approve list')[0]);
 
         await screen.findByText('Approve and send');
         expect(apiRequest.get).toHaveBeenCalledWith(
@@ -321,7 +321,7 @@ describe('DashboardGuidedModeration decision', () => {
         renderPage();
         await screen.findByText('Test List');
 
-        fireEvent.click(screen.getByText('Reject list'));
+        fireEvent.click(screen.getAllByText('Reject list')[0]);
 
         await waitFor(() =>
             expect(apiRequest.get).toHaveBeenCalledWith(
@@ -333,7 +333,7 @@ describe('DashboardGuidedModeration decision', () => {
     it('carries out the decision only when the moderator confirms', async () => {
         renderPage();
         await screen.findByText('Test List');
-        fireEvent.click(screen.getByText('Approve list'));
+        fireEvent.click(screen.getAllByText('Approve list')[0]);
         await screen.findByText('Approve and send');
 
         fireEvent.change(screen.getByLabelText('Email message'), {
@@ -359,7 +359,7 @@ describe('DashboardGuidedModeration decision', () => {
     it('reports what the decision did and stops offering it again', async () => {
         renderPage();
         await screen.findByText('Test List');
-        fireEvent.click(screen.getByText('Approve list'));
+        fireEvent.click(screen.getAllByText('Approve list')[0]);
         await screen.findByText('Approve and send');
         fireEvent.click(screen.getByText('Approve and send'));
 
@@ -367,8 +367,8 @@ describe('DashboardGuidedModeration decision', () => {
 
         expect(screen.getByText(/1 row\(s\) were removed/)).toBeVisible();
         expect(screen.getByText(/contrib@example.com/)).toBeVisible();
-        expect(screen.queryByText('Approve list')).not.toBeInTheDocument();
-        expect(screen.queryByText('Reject list')).not.toBeInTheDocument();
+        expect(screen.queryAllByText('Approve list')).toHaveLength(0);
+        expect(screen.queryAllByText('Reject list')).toHaveLength(0);
     });
 
     it('stops offering a decision on a list already decided elsewhere', async () => {
@@ -385,7 +385,7 @@ describe('DashboardGuidedModeration decision', () => {
         await screen.findByText('Test List');
 
         expect(screen.getByText(/already been approved/)).toBeVisible();
-        expect(screen.queryByText('Approve list')).not.toBeInTheDocument();
+        expect(screen.queryAllByText('Approve list')).toHaveLength(0);
 
         // Nor a tag change, which the server would refuse on a closed list.
         fireEvent.click(screen.getByLabelText(/^Row 3\b/));
@@ -405,10 +405,84 @@ describe('DashboardGuidedModeration decision', () => {
         });
         renderPage();
         await screen.findByText('Test List');
-        fireEvent.click(screen.getByText('Approve list'));
+        fireEvent.click(screen.getAllByText('Approve list')[0]);
         await screen.findByText('Approve and send');
         fireEvent.click(screen.getByText('Approve and send'));
 
         await screen.findByText(/no email was sent/);
+    });
+});
+
+/*
+ * The decision used to sit only above the rows. On a list long enough to
+ * need the scrolling box, a moderator who had read the rows had nothing
+ * to act on in sight - which read as there being no way to remove a row
+ * at all.
+ */
+describe('the decision at the end of the rows', () => {
+    const renderPage = () =>
+        renderWithProviders(
+            <MemoryRouter>
+                <DashboardGuidedModeration match={{ params: { listID: '7' } }} />
+            </MemoryRouter>,
+        );
+
+    beforeEach(() => {
+        jest.clearAllMocks();
+        apiRequest.get.mockImplementation(url =>
+            Promise.resolve({
+                data: url.includes('feedback-email') ? draft : listPayload,
+            }),
+        );
+    });
+
+    it('offers the decision twice while the list is undecided', async () => {
+        renderPage();
+        await screen.findByText('Test List');
+
+        expect(screen.getAllByText('Approve list')).toHaveLength(2);
+        expect(screen.getAllByText('Reject list')).toHaveLength(2);
+    });
+
+    it('decides the list from the copy at the end too', async () => {
+        renderPage();
+        await screen.findByText('Test List');
+
+        fireEvent.click(screen.getAllByText('Approve list')[1]);
+
+        await screen.findByText('Approve and send');
+        expect(apiRequest.get).toHaveBeenCalledWith(
+            '/api/facility-lists/7/guided-moderation/feedback-email/?decision=approve',
+        );
+    });
+
+    it('offers the decision at the end of the combined view too', async () => {
+        /*
+         * The combined view is the longest scroll on the page, so it is
+         * the one place the footer most has to be.
+         */
+        renderPage();
+        await screen.findByText('Test List');
+
+        fireEvent.click(screen.getByLabelText('Show as one list'));
+
+        expect(screen.getAllByText('Approve list')).toHaveLength(2);
+    });
+
+    it('takes both copies away once the list is decided', async () => {
+        /*
+         * Not only the one at the top: a pair left behind at the end
+         * would be a way to decide a list that is already decided.
+         */
+        apiRequest.get.mockResolvedValue({
+            data: {
+                ...listPayload,
+                list: { ...listPayload.list, status: 'APPROVED' },
+            },
+        });
+        renderPage();
+        await screen.findByText('Test List');
+
+        expect(screen.queryAllByText('Approve list')).toHaveLength(0);
     });
 });

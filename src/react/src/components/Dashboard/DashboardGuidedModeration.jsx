@@ -19,6 +19,7 @@ import Switch from '@material-ui/core/Switch';
 import Typography from '@material-ui/core/Typography';
 
 import EditRowTagsDialog from './EditRowTagsDialog';
+import BulkRemoveBar from './BulkRemoveBar';
 import GuidedModerationSection from './GuidedModerationSection';
 import PublishedRowsSection from './PublishedRowsSection';
 import GuidedModerationEmailDialog from './GuidedModerationEmailDialog';
@@ -199,6 +200,16 @@ const RELEASING_TAG_HELP =
     'Open a row to see and change the errors on it. Clearing the last ' +
     'critical error on a held row releases it onto Open Supply Hub. A row ' +
     'held because its checks never finished is not released by this.';
+
+/*
+ * Shorter than DECIDE_HELP: by the time a moderator reaches the end of
+ * the rows they have read the explanation at the top, and a second full
+ * copy of it would be the page repeating itself again.
+ *
+ * It counts no sections, because the page draws three whenever a row's
+ * checks did not finish - and that is the section it most wants read.
+ */
+const FOOTER_PROMPT = 'Finished reading the rows? Decide the list.';
 
 const DECIDE_HELP =
     'When the two sections are right, approve or reject the list. You read ' +
@@ -572,6 +583,13 @@ const DashboardGuidedModeration = ({
     const [editingRowId, setEditingRowId] = useState(null);
     const [combined, setCombined] = useState(false);
     /*
+     * Checked rows in the approve section, for the bulk remove. Kept here
+     * rather than in the section because what a selection is for is a
+     * page-level fact, and because it has to survive the re-render that
+     * applying the tag causes.
+     */
+    const [checkedIds, setCheckedIds] = useState(new Set());
+    /*
      * One sort for the page, not one per table: in the split view a moderator
      * reading down "to remove" and then "to approve" is comparing the same
      * thing, so the two tables must be in the same order.
@@ -605,6 +623,12 @@ const DashboardGuidedModeration = ({
     useEffect(() => {
         fetchList(listID);
         fetchQueue(listID);
+        /*
+         * The route renders this component without a key, so moving from
+         * one list to another keeps it mounted and the selection would
+         * survive the change.
+         */
+        setCheckedIds(new Set());
         return clearList;
     }, [listID, fetchList, fetchQueue, clearList]);
 
@@ -696,6 +720,40 @@ const DashboardGuidedModeration = ({
      * Both sections decide together which columns are numbers, so the same
      * header cannot sort as numbers in one table and as text in the other.
      */
+    /*
+     * Only offered while a moderator is still deciding. On a releasing or
+     * a closed list the rows in this section have already had their
+     * outcome, and the server would refuse the tag.
+     */
+    const canBulkRemove = mode === OPEN;
+
+    /*
+     * Both copies of the decision are built from this one, because two
+     * hand-written pairs of buttons are two things to keep in step and
+     * the disabled rule is the part that must not drift: asking for the
+     * email while a tag is in flight would show a draft describing a
+     * different split from the one the decision then acts on.
+     */
+    const decisionButtons = (
+        <React.Fragment>
+            <Button
+                variant="outlined"
+                disabled={applying}
+                onClick={() => openEmail(listID, 'reject')}
+            >
+                Reject list
+            </Button>
+            <Button
+                variant="contained"
+                color="primary"
+                disabled={applying}
+                onClick={() => openEmail(listID, 'approve')}
+            >
+                Approve list
+            </Button>
+        </React.Fragment>
+    );
+
     const allRows = combineSections(toRemove, toApprove);
     /*
      * Split in the page, not by the server: the server's two sections are
@@ -708,6 +766,34 @@ const DashboardGuidedModeration = ({
         approved,
         removedOnApprove,
     } = splitUnfinished(toRemove, toApprove);
+
+    /*
+     * The stored set is only ever read through this one, against the rows
+     * that are in the section now. A checked row can leave it without
+     * going through a checkbox - opening it and adding a critical error
+     * moves it to the rows to remove - and a stored id that outlived its
+     * row would otherwise still be sent, putting a second, different
+     * reason on a row that already has one and changing the sentence its
+     * contributor is sent.
+     *
+     * It also means nothing has to be cleared when the tag lands. The
+     * rows leave the section on success and the selection empties with
+     * them; on a refusal they stay, and so does the selection, so a
+     * moderator can try again rather than tick fifty boxes a second time.
+     */
+    const approvedIds = new Set(approved.map(row => row.id));
+    const liveChecked = new Set(
+        Array.from(checkedIds).filter(id => approvedIds.has(id)),
+    );
+
+    const bulkRemove = code => {
+        const ids = Array.from(liveChecked);
+        if (ids.length === 0 || !code) {
+            return;
+        }
+        addTag(listID, ids, code);
+    };
+
     /*
      * Looked up every render rather than stored: a tag change replaces
      * these arrays, and the dialog has to show what the server now says is
@@ -788,28 +874,7 @@ const DashboardGuidedModeration = ({
                             {DECIDE_HELP}
                         </Typography>
                         <div className={classes.spacer} />
-                        {/*
-                         * Not while a tag action is in flight: the draft is
-                         * built from the tags as they stand, and asking for
-                         * it before the tag commits would show the moderator
-                         * an email describing a different split from the one
-                         * the decision then acts on.
-                         */}
-                        <Button
-                            variant="outlined"
-                            disabled={applying}
-                            onClick={() => openEmail(listID, 'reject')}
-                        >
-                            Reject list
-                        </Button>
-                        <Button
-                            variant="contained"
-                            color="primary"
-                            disabled={applying}
-                            onClick={() => openEmail(listID, 'approve')}
-                        >
-                            Approve list
-                        </Button>
+                        {decisionButtons}
                     </React.Fragment>
                 )}
             </Paper>
@@ -980,6 +1045,18 @@ const DashboardGuidedModeration = ({
                             rows={approved}
                             columns={columns}
                             selectableRowIds={selectableRowIds}
+                            checked={canBulkRemove ? liveChecked : null}
+                            onCheck={ids => setCheckedIds(new Set(ids))}
+                            actions={
+                                canBulkRemove && approved.length > 0 ? (
+                                    <BulkRemoveBar
+                                        catalog={catalog}
+                                        checkedCount={liveChecked.size}
+                                        busy={applying}
+                                        onRemove={bulkRemove}
+                                    />
+                                ) : null
+                            }
                             onEditRow={setEditingRowId}
                             sortBy={sort.sortBy}
                             order={sort.order}
@@ -997,6 +1074,25 @@ const DashboardGuidedModeration = ({
                         columns={columns}
                     />
                 </React.Fragment>
+            )}
+
+            {/*
+             * The same decision again, where the rows end - in both
+             * views, because the combined one is the longest scroll on
+             * the page. The copy at the top is what a moderator arrives
+             * at, but it scrolls away behind the rows, and on a list long
+             * enough to need the scrolling box there was nothing to act
+             * on in sight by the time they had read them - which read as
+             * there being no way to remove a row at all.
+             */}
+            {!decided && (
+                <Paper className={classes.decisionFooter}>
+                    <Typography className={classes.prose}>
+                        {FOOTER_PROMPT}
+                    </Typography>
+                    <div className={classes.spacer} />
+                    {decisionButtons}
+                </Paper>
             )}
         </div>
     );

@@ -2045,6 +2045,22 @@ export const makeKeepRowWaitingDialogStyles = Object.freeze({
     note: Object.freeze({ marginTop: '12px', fontStyle: 'italic' }),
 });
 
+/*
+ * The bulk action sits directly above the rows it acts on, laid out in a
+ * line so the count, the reason and the button read as one sentence.
+ */
+export const makeBulkRemoveBarStyles = Object.freeze({
+    bar: Object.freeze({
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: '12px',
+        marginBottom: '8px',
+    }),
+    count: Object.freeze({ fontSize: '0.9rem' }),
+    reason: Object.freeze({ minWidth: '240px' }),
+});
+
 export const makeDashboardGuidedModerationStyles = Object.freeze({
     /*
      * The controls stay with the moderator down the page. In the split view
@@ -2136,6 +2152,19 @@ export const makeDashboardGuidedModerationStyles = Object.freeze({
     provenance: Object.freeze({
         fontSize: '1rem',
         marginBottom: '4px',
+    }),
+    /*
+     * The same bar as the one at the top of the page, with room above it
+     * so it reads as the end of the rows rather than part of the last
+     * section.
+     */
+    decisionFooter: Object.freeze({
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: '12px',
+        padding: '16px',
+        marginTop: '24px',
     }),
     spacer: Object.freeze({ flexGrow: 1 }),
 });

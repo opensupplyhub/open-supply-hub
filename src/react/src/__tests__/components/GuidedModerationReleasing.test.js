@@ -210,8 +210,8 @@ describe('DashboardGuidedModeration, a list still releasing rows', () => {
         await screen.findByText('Test List');
 
         expect(screen.getByText(/approved automatically/)).toBeVisible();
-        expect(screen.queryByText('Approve list')).not.toBeInTheDocument();
-        expect(screen.queryByText('Reject list')).not.toBeInTheDocument();
+        expect(screen.queryAllByText('Approve list')).toHaveLength(0);
+        expect(screen.queryAllByText('Reject list')).toHaveLength(0);
         // Not the v1 "already been approved" dead end, which says the
         // contributor has been emailed and nothing more will happen.
         expect(
@@ -299,7 +299,7 @@ describe('DashboardGuidedModeration, a list being moderated', () => {
         await screen.findByText('Test List');
 
         expect(sectionHeading('Rows to remove')).toBeVisible();
-        expect(screen.getByText('Approve list')).toBeVisible();
+        expect(screen.getAllByText('Approve list')[0]).toBeVisible();
         expect(
             screen.queryByText(/approved automatically/),
         ).not.toBeInTheDocument();

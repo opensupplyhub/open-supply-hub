@@ -620,11 +620,18 @@ describe('DashboardGuidedModeration page', () => {
         renderPage();
         await screen.findByText('Test List');
 
-        // Split view, so no Section cell: the file row number leads each
-        // body row and the Edit button closes it.
+        /*
+         * Split view, so no Section cell. The rows to approve lead with a
+         * checkbox for the bulk remove and the rows to remove do not, so
+         * the number is found by skipping the cell that holds an input
+         * rather than by counting from the left.
+         */
         const rowNumbers = () =>
             Array.from(document.querySelectorAll('tbody tr')).map(
-                tr => tr.children[0].textContent,
+                tr =>
+                    Array.from(tr.children).filter(
+                        cell => !cell.querySelector('input'),
+                    )[0].textContent,
             );
 
         expect(rowNumbers()).toEqual(['3', '4', '5', '4']);
