@@ -250,6 +250,158 @@ const RELEASING_SUMMARY =
     'still being held are shown here, because they are the only ones this ' +
     'page can still change.';
 
+/*
+ * A third state, and the one the page used to have no words for. A decided
+ * list with nothing left waiting is finished: its rows have been removed or
+ * loaded already, and no tag change on this page would do anything.
+ *
+ * It was drawn with the undecided copy, so a list whose own banner said it
+ * had been approved and its contributor emailed sat above two sections
+ * headed "Rows to remove" and "Rows to approve", telling a moderator what
+ * would happen when they decided - which they already had. Every sentence
+ * below is the same fact in the tense it actually happened in.
+ */
+const wasApproved = (decision, list) =>
+    decision === null
+        ? list.status === 'APPROVED'
+        : decision.list.status === 'APPROVED';
+
+const FINISHED_HELP_APPROVED =
+    'This list is closed. The rows below are a record of what happened to ' +
+    'them, not work still to do: the errors on them can no longer be ' +
+    'changed, and there is nothing left to approve.';
+
+const FINISHED_HELP_REJECTED =
+    'This list is closed. None of the rows below were loaded, and the ' +
+    'errors on them can no longer be changed.';
+
+const FINISHED_UNFINISHED_DESCRIPTION =
+    'The automated checks never finished on these rows, so nothing judged ' +
+    'them all the way through. They were decided with the rest of the list ' +
+    'anyway: the ones carrying a critical error were removed, and the ' +
+    'others were loaded without a full verdict behind them.';
+
+const FINISHED_REMOVED_DESCRIPTION =
+    'These rows carried a critical error, so they were taken off when the ' +
+    'list was approved. They are not on Open Supply Hub.';
+
+const FINISHED_LOADED_DESCRIPTION =
+    'These rows carried no critical error, so they were loaded onto Open ' +
+    'Supply Hub when the list was approved.';
+
+const REJECTED_UNFINISHED_DESCRIPTION =
+    'The automated checks never finished on these rows. The list was ' +
+    'rejected, so none of them were loaded either way.';
+
+const REJECTED_WITH_ERROR_DESCRIPTION =
+    'These rows carried a critical error. The list was rejected, so no row ' +
+    'on it was loaded.';
+
+const REJECTED_WITHOUT_ERROR_DESCRIPTION =
+    'Nothing on these rows held them back, but the list was rejected, so ' +
+    'they were not loaded.';
+
+/*
+ * The three states a list can be in on this page, and the three sections
+ * it can draw. The copy is a table rather than a chain of ternaries
+ * because every cell of it is a sentence someone has to read and get
+ * right, and a nested ternary hides which cell is which.
+ */
+export const OPEN = 'open';
+export const RELEASING = 'releasing';
+export const FINISHED_APPROVED = 'finished_approved';
+export const FINISHED_REJECTED = 'finished_rejected';
+
+export const UNFINISHED_SECTION = 'unfinished';
+export const REMOVE_SECTION = 'remove';
+export const APPROVE_SECTION = 'approve';
+
+const SECTION_COPY = Object.freeze({
+    [UNFINISHED_SECTION]: {
+        [OPEN]: ['Checks did not finish', UNFINISHED_DESCRIPTION],
+        [RELEASING]: [
+            'Checks did not finish',
+            RELEASING_UNFINISHED_DESCRIPTION,
+        ],
+        [FINISHED_APPROVED]: [
+            'Checks did not finish',
+            FINISHED_UNFINISHED_DESCRIPTION,
+        ],
+        [FINISHED_REJECTED]: [
+            'Checks did not finish',
+            REJECTED_UNFINISHED_DESCRIPTION,
+        ],
+    },
+    [REMOVE_SECTION]: {
+        [OPEN]: ['Rows to remove', TO_REMOVE_DESCRIPTION],
+        [RELEASING]: [
+            'Rows with a critical error',
+            RELEASING_TO_REMOVE_DESCRIPTION,
+        ],
+        [FINISHED_APPROVED]: ['Rows removed', FINISHED_REMOVED_DESCRIPTION],
+        [FINISHED_REJECTED]: [
+            'Rows with a critical error',
+            REJECTED_WITH_ERROR_DESCRIPTION,
+        ],
+    },
+    [APPROVE_SECTION]: {
+        [OPEN]: ['Rows to approve', TO_APPROVE_DESCRIPTION],
+        [RELEASING]: [
+            'Rows with no critical error',
+            RELEASING_TO_APPROVE_DESCRIPTION,
+        ],
+        [FINISHED_APPROVED]: [
+            'Rows loaded onto Open Supply Hub',
+            FINISHED_LOADED_DESCRIPTION,
+        ],
+        [FINISHED_REJECTED]: [
+            'Rows with no critical error',
+            REJECTED_WITHOUT_ERROR_DESCRIPTION,
+        ],
+    },
+});
+
+export const sectionCopy = (section, mode) => {
+    const [title, description] = SECTION_COPY[section][mode];
+    return { title, description };
+};
+
+export const pageMode = (finished, approvedOutcome, stillReleasing) => {
+    if (finished) {
+        return approvedOutcome ? FINISHED_APPROVED : FINISHED_REJECTED;
+    }
+    return stillReleasing ? RELEASING : OPEN;
+};
+
+/*
+ * The two numbers the summary ends on. Which tense they are in is the
+ * whole of the difference: on an open list they are work to do, and on a
+ * closed one they are what happened.
+ */
+export const countsSentence = (
+    toRemove,
+    toApprove,
+    finished,
+    approvedOutcome,
+) => {
+    if (!finished) {
+        return `${toRemove} to remove, ${toApprove} to approve.`;
+    }
+    if (approvedOutcome) {
+        return (
+            `${toRemove} removed, ${toApprove} loaded onto Open Supply ` +
+            'Hub.'
+        );
+    }
+    return (
+        `${toRemove} carried a critical error. The list was rejected, so ` +
+        'no rows were loaded.'
+    );
+};
+
+const finishedHelp = approvedOutcome =>
+    approvedOutcome ? FINISHED_HELP_APPROVED : FINISHED_HELP_REJECTED;
+
 const decidedMessage = (decision, list) => {
     /*
      * The list was decided before this page was opened, so there is no
@@ -409,6 +561,16 @@ const DashboardGuidedModeration = ({
     const stillReleasing = Boolean(list.still_releasing);
 
     /*
+     * Decided and holding nothing: the work is over. The page has three
+     * states, not two, and this is the one it used to draw with the
+     * undecided copy - telling a moderator what would happen when they
+     * approved a list that had already been approved.
+     */
+    const finished = decided && !stillReleasing;
+    const approvedOutcome = finished && wasApproved(decision, list);
+    const mode = pageMode(finished, approvedOutcome, stillReleasing);
+
+    /*
      * Which rows the server would still accept a tag change to, which is
      * what the page offers a checkbox on - offering one the server refuses
      * is offering an action that always fails.
@@ -473,11 +635,22 @@ const DashboardGuidedModeration = ({
                  * headed "Rows to remove (1)" is a summary of a different
                  * page.
                  */}
+                {/*
+                 * Past tense once the list is closed. "0 to remove, 8 to
+                 * approve" over a banner saying the list was approved and
+                 * its contributor emailed describes work that is already
+                 * done as though it were still waiting.
+                 */}
                 {`${counts.total} rows from ${
                     list.contributor || 'an unknown contributor'
-                }. ${unfinished.length} where the checks did not finish, ${
-                    remaining.length
-                } to remove, ${approved.length} to approve.`}
+                }. ${
+                    unfinished.length
+                } where the checks did not finish, ${countsSentence(
+                    remaining.length,
+                    approved.length,
+                    finished,
+                    approvedOutcome,
+                )}`}
                 {stillReleasing &&
                     ` ${counts.waiting || 0} row(s) are still waiting for
                       their contributor. ${RELEASING_SUMMARY}`}
@@ -555,7 +728,9 @@ const DashboardGuidedModeration = ({
             />
 
             <Paper className={classes.controls}>
-                <Typography className={classes.tagHelp}>{TAG_HELP}</Typography>
+                <Typography className={classes.tagHelp}>
+                    {finished ? finishedHelp(approvedOutcome) : TAG_HELP}
+                </Typography>
                 <div className={classes.spacer} />
                 <FormControlLabel
                     control={
@@ -656,9 +831,8 @@ const DashboardGuidedModeration = ({
                         <GuidedModerationSection
                             title="Checks did not finish"
                             description={
-                                stillReleasing
-                                    ? RELEASING_UNFINISHED_DESCRIPTION
-                                    : UNFINISHED_DESCRIPTION
+                                sectionCopy(UNFINISHED_SECTION, mode)
+                                    .description
                             }
                             rows={unfinished}
                             columns={columns}
@@ -671,16 +845,12 @@ const DashboardGuidedModeration = ({
                         />
                     )}
                     <GuidedModerationSection
-                        title={
-                            stillReleasing
-                                ? 'Rows with a critical error'
-                                : 'Rows to remove'
-                        }
+                        title={sectionCopy(REMOVE_SECTION, mode).title}
                         description={
-                            stillReleasing
-                                ? RELEASING_TO_REMOVE_DESCRIPTION
-                                : TO_REMOVE_DESCRIPTION +
-                                  alsoRemovedNote(removedOnApprove)
+                            sectionCopy(REMOVE_SECTION, mode).description +
+                            (mode === OPEN
+                                ? alsoRemovedNote(removedOnApprove)
+                                : '')
                         }
                         rows={remaining}
                         columns={columns}
@@ -692,15 +862,9 @@ const DashboardGuidedModeration = ({
                         numericColumns={numericColumns}
                     />
                     <GuidedModerationSection
-                        title={
-                            stillReleasing
-                                ? 'Rows with no critical error'
-                                : 'Rows to approve'
-                        }
+                        title={sectionCopy(APPROVE_SECTION, mode).title}
                         description={
-                            stillReleasing
-                                ? RELEASING_TO_APPROVE_DESCRIPTION
-                                : TO_APPROVE_DESCRIPTION
+                            sectionCopy(APPROVE_SECTION, mode).description
                         }
                         rows={approved}
                         columns={columns}
