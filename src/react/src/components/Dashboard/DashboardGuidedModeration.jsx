@@ -20,6 +20,7 @@ import Typography from '@material-ui/core/Typography';
 
 import EditRowTagsDialog from './EditRowTagsDialog';
 import BulkRemoveBar from './BulkRemoveBar';
+import RemoveRowsBar from './RemoveRowsBar';
 import GuidedModerationSection from './GuidedModerationSection';
 import PublishedRowsSection from './PublishedRowsSection';
 import GuidedModerationEmailDialog from './GuidedModerationEmailDialog';
@@ -49,6 +50,7 @@ import {
     fetchGuidedModerationEmail,
     fetchRowReviewQueue,
     removeGuidedModerationTag,
+    removeGuidedModerationRows,
     openKeepRowWaiting,
     editKeepRowWaiting,
     closeKeepRowWaiting,
@@ -564,6 +566,7 @@ const DashboardGuidedModeration = ({
     fetchQueue,
     clearList,
     addTag,
+    removeRows,
     removeTag,
     openEmail,
     editEmail,
@@ -795,6 +798,54 @@ const DashboardGuidedModeration = ({
     };
 
     /*
+     * Removal on a list that has already been decided.
+     *
+     * Tagging is what "remove" means while a list is open: it moves a row
+     * between the two sections and the moderator's Approve does the rest.
+     * Once the list is decided there is no Approve left to press, so a tag
+     * would move a row and remove nothing. From here the page calls the
+     * list's own remove endpoint instead, which takes a held row out of
+     * the list and takes a published row back off Open Supply Hub.
+     *
+     * Each section gets its own bar, counting only its own rows. One bar
+     * at the foot of the page would be a long way from the rows a
+     * moderator is reading, and its count would cover rows in sections
+     * they had already scrolled past.
+     */
+    const canRemoveLive = mode === RELEASING;
+
+    const removeBarFor = (sectionRows, live) => {
+        if (!canRemoveLive || sectionRows.length === 0) {
+            return null;
+        }
+        const ids = sectionRows
+            .filter(row => checkedIds.has(row.id))
+            .map(row => row.id);
+        return (
+            <RemoveRowsBar
+                checkedCount={ids.length}
+                busy={applying}
+                live={live}
+                onRemove={() => removeRows(listID, ids)}
+            />
+        );
+    };
+
+    /*
+     * What each section is handed to read the selection from.
+     *
+     * While tagging, the approve section gets the narrowed set: a stale
+     * id there would put a second reason on a row that already has one.
+     * While removing, every section gets the whole set and scopes by its
+     * own rows - handing one a set with the others' rows filtered out
+     * would make it wipe them the moment anything in it was ticked.
+     */
+    const releasingChecked = canRemoveLive ? checkedIds : null;
+    const approveChecked = canBulkRemove ? liveChecked : releasingChecked;
+
+    const onCheck = ids => setCheckedIds(new Set(ids));
+
+    /*
      * Looked up every render rather than stored: a tag change replaces
      * these arrays, and the dialog has to show what the server now says is
      * on the row. A row that is no longer there closes the dialog instead
@@ -1008,6 +1059,9 @@ const DashboardGuidedModeration = ({
                             rows={unfinished}
                             columns={columns}
                             selectableRowIds={selectableRowIds}
+                            checked={releasingChecked}
+                            onCheck={onCheck}
+                            actions={removeBarFor(unfinished, false)}
                             onEditRow={setEditingRowId}
                             sortBy={sort.sortBy}
                             order={sort.order}
@@ -1029,6 +1083,9 @@ const DashboardGuidedModeration = ({
                             rows={remaining}
                             columns={columns}
                             selectableRowIds={selectableRowIds}
+                            checked={releasingChecked}
+                            onCheck={onCheck}
+                            actions={removeBarFor(remaining, false)}
                             onEditRow={setEditingRowId}
                             sortBy={sort.sortBy}
                             order={sort.order}
@@ -1045,8 +1102,8 @@ const DashboardGuidedModeration = ({
                             rows={approved}
                             columns={columns}
                             selectableRowIds={selectableRowIds}
-                            checked={canBulkRemove ? liveChecked : null}
-                            onCheck={ids => setCheckedIds(new Set(ids))}
+                            checked={approveChecked}
+                            onCheck={onCheck}
                             actions={
                                 canBulkRemove && approved.length > 0 ? (
                                     <BulkRemoveBar
@@ -1055,7 +1112,9 @@ const DashboardGuidedModeration = ({
                                         busy={applying}
                                         onRemove={bulkRemove}
                                     />
-                                ) : null
+                                ) : (
+                                    removeBarFor(approved, false)
+                                )
                             }
                             onEditRow={setEditingRowId}
                             sortBy={sort.sortBy}
@@ -1072,6 +1131,12 @@ const DashboardGuidedModeration = ({
                     <PublishedRowsSection
                         published={published}
                         columns={columns}
+                        checked={releasingChecked}
+                        onCheck={onCheck}
+                        actions={removeBarFor(
+                            (published && published.rows) || [],
+                            true,
+                        )}
                     />
                 </React.Fragment>
             )}
@@ -1148,6 +1213,7 @@ DashboardGuidedModeration.propTypes = {
     fetchList: func.isRequired,
     clearList: func.isRequired,
     addTag: func.isRequired,
+    removeRows: func.isRequired,
     removeTag: func.isRequired,
     openEmail: func.isRequired,
     editEmail: func.isRequired,
@@ -1237,6 +1303,8 @@ function mapDispatchToProps(dispatch) {
         decideRow: (listID, itemID, decision) =>
             dispatch(decideUnjudgedRow(listID, itemID, decision)),
         clearList: () => dispatch(abandonGuidedModeration()),
+        removeRows: (listID, itemIDs) =>
+            dispatch(removeGuidedModerationRows(listID, itemIDs)),
         addTag: (listID, itemIDs, code) =>
             dispatch(addGuidedModerationTag(listID, itemIDs, code)),
         removeTag: (listID, itemIDs, code) =>

@@ -4,9 +4,13 @@ from unittest.mock import patch
 from django.urls import reverse
 from rest_framework.test import APITestCase
 
+from django.contrib.gis.geos import Point
+
 from api.models import (
+    Facility,
     FacilityList,
     FacilityListItem,
+    FacilityMatch,
     FacilityListItemErrorTag,
     ListErrorTag,
     ListModerationOverride,
@@ -517,6 +521,64 @@ class ReleasingListPayloadTest(APITestCase, GuidedModerationTestBase):
 
         sent = {row['id'] for row in data['to_remove'] + data['to_approve']}
         self.assertEqual(sent, {self.held.pk})
+
+    def publish(self, item):
+        '''
+        Put a row on Open Supply Hub the way matching does, so that taking
+        it back off has something to deactivate.
+        '''
+        item.status = FacilityListItem.CONFIRMED_MATCH
+        item.save()
+        facility = Facility.objects.create(
+            name=item.name,
+            address=item.address,
+            country_code=item.country_code,
+            location=Point(0, 0),
+            created_from=item,
+        )
+        return FacilityMatch.objects.create(
+            status=FacilityMatch.AUTOMATIC,
+            facility=facility,
+            facility_list_item=item,
+            confidence=0.85,
+            results='',
+            is_active=True,
+        )
+
+    def test_a_row_taken_back_off_the_site_stops_being_published(self):
+        '''
+        Taking a published row off Open Supply Hub deactivates its matches
+        and leaves its status alone, so status by itself would still call
+        it published. A moderator who removed a row would reload the page,
+        see it still listed as live, and conclude their removal had done
+        nothing - when it had done exactly what they asked.
+        '''
+        match = self.publish(self.gone)
+        self.approve_with_the_row_held()
+
+        before = self.client.get(self.url).json()['published']
+        self.assertEqual(before['total'], 1)
+
+        match.is_active = False
+        match.save()
+
+        after = self.client.get(self.url).json()['published']
+        self.assertEqual(after['total'], 0)
+
+    def test_a_row_that_has_not_reached_matching_is_still_published(self):
+        '''
+        A row with no matches at all is on its way to the site through
+        geocoding and matching, not off it. Reading "no active match" as
+        "removed" would drop every row the matcher had not reached yet.
+        '''
+        self.approve_with_the_row_held()
+
+        published = self.client.get(self.url).json()['published']
+
+        self.assertEqual(published['total'], 1)
+        self.assertEqual(
+            [row['id'] for row in published['rows']], [self.gone.pk]
+        )
 
     def test_the_counts_still_describe_the_whole_list(self):
         # Only the held rows are sent, but "2 rows" is the truth about the

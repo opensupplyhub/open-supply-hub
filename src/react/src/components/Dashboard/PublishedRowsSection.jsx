@@ -1,7 +1,17 @@
 import React, { useState } from 'react';
 import { withStyles } from '@material-ui/core/styles';
-import { arrayOf, number, object, shape, string } from 'prop-types';
+import {
+    arrayOf,
+    func,
+    instanceOf,
+    node,
+    number,
+    object,
+    shape,
+    string,
+} from 'prop-types';
 import Button from '@material-ui/core/Button';
+import Checkbox from '@material-ui/core/Checkbox';
 import Paper from '@material-ui/core/Paper';
 import Table from '@material-ui/core/Table';
 import TableBody from '@material-ui/core/TableBody';
@@ -21,22 +31,38 @@ import { fileRowNumber } from './guidedModerationSorting';
  * six held rows had no way to see the thirty-nine that went live and no
  * way to check what had been published in their name.
  *
- * Read-only, and visibly so: no checkboxes, no Edit column, no tags. The
- * server refuses changes to these rows, and a control that looked live
- * would promise something it cannot do.
+ * Their tags are not shown and there is no Edit column: the checks that
+ * would have produced a tag are spent, and a row that is already live is
+ * not waiting on anyone's judgement. What a moderator can still do is
+ * take one back off, which is what the checkboxes are for when the page
+ * passes a selection in.
  */
-const PUBLISHED_HELP =
+export const PUBLISHED_HELP =
+    'These rows went out when the list was approved and are on Open ' +
+    'Supply Hub now. Check any that should not be, and they will be ' +
+    'taken back off the site.';
+
+/*
+ * Said instead when the page offers no selection - a list whose rows a
+ * moderator may read but not change.
+ */
+export const PUBLISHED_HELP_READ_ONLY =
     'These rows went out when the list was approved. They are on Open ' +
-    'Supply Hub now and cannot be changed from this page - a row that was ' +
-    'published in error is a moderator task on the production location ' +
-    'itself, not a tag change here.';
+    'Supply Hub now and cannot be changed from this page.';
 
 /*
  * Collapsed by default. The rows above are the ones a moderator came to
  * act on, and opening the page onto a long list of rows they cannot touch
  * would bury them.
  */
-export const PublishedRowsSection = ({ classes, published, columns }) => {
+export const PublishedRowsSection = ({
+    classes,
+    published,
+    columns,
+    checked,
+    onCheck,
+    actions,
+}) => {
     const [open, setOpen] = useState(false);
 
     if (!published || !published.total) {
@@ -45,6 +71,38 @@ export const PublishedRowsSection = ({ classes, published, columns }) => {
 
     const { total, shown, rows } = published;
     const capped = shown < total;
+
+    /*
+     * Only the rows actually on screen can be checked. The section shows
+     * a capped sample of a long list, and a check-all that quietly took
+     * in rows nobody had seen would remove them unseen.
+     */
+    const choosing = checked !== null;
+    const checkedHere = choosing ? rows.filter(row => checked.has(row.id)) : [];
+    const allChecked =
+        choosing && rows.length > 0 && checkedHere.length === rows.length;
+
+    const toggleRow = row => {
+        const next = new Set(checked);
+        if (next.has(row.id)) {
+            next.delete(row.id);
+        } else {
+            next.add(row.id);
+        }
+        onCheck(Array.from(next));
+    };
+
+    const toggleAll = () => {
+        const next = new Set(checked);
+        rows.forEach(row => {
+            if (allChecked) {
+                next.delete(row.id);
+            } else {
+                next.add(row.id);
+            }
+        });
+        onCheck(Array.from(next));
+    };
 
     return (
         <Paper className={classes.section}>
@@ -57,7 +115,7 @@ export const PublishedRowsSection = ({ classes, published, columns }) => {
                 </Button>
             </div>
             <Typography variant="body1" className={classes.prose}>
-                {PUBLISHED_HELP}
+                {choosing ? PUBLISHED_HELP : PUBLISHED_HELP_READ_ONLY}
             </Typography>
             {open && (
                 <React.Fragment>
@@ -77,6 +135,18 @@ export const PublishedRowsSection = ({ classes, published, columns }) => {
                     <Table className={classes.table}>
                         <TableHead>
                             <TableRow>
+                                {choosing && (
+                                    <TableCell padding="checkbox">
+                                        <Checkbox
+                                            checked={allChecked}
+                                            onChange={toggleAll}
+                                            inputProps={{
+                                                'aria-label':
+                                                    'Check every published row shown',
+                                            }}
+                                        />
+                                    </TableCell>
+                                )}
                                 <TableCell>Row</TableCell>
                                 {columns.map(column => (
                                     <TableCell key={column}>{column}</TableCell>
@@ -86,6 +156,19 @@ export const PublishedRowsSection = ({ classes, published, columns }) => {
                         <TableBody>
                             {rows.map(row => (
                                 <TableRow key={row.id}>
+                                    {choosing && (
+                                        <TableCell padding="checkbox">
+                                            <Checkbox
+                                                checked={checked.has(row.id)}
+                                                onChange={() => toggleRow(row)}
+                                                inputProps={{
+                                                    'aria-label': `Check published row ${fileRowNumber(
+                                                        row,
+                                                    )}`,
+                                                }}
+                                            />
+                                        </TableCell>
+                                    )}
                                     <TableCell>{fileRowNumber(row)}</TableCell>
                                     {columns.map(column => (
                                         <TableCell key={column}>
@@ -96,6 +179,7 @@ export const PublishedRowsSection = ({ classes, published, columns }) => {
                             ))}
                         </TableBody>
                     </Table>
+                    {actions}
                 </React.Fragment>
             )}
         </Paper>
@@ -104,6 +188,9 @@ export const PublishedRowsSection = ({ classes, published, columns }) => {
 
 PublishedRowsSection.defaultProps = {
     published: null,
+    checked: null,
+    onCheck: () => {},
+    actions: null,
 };
 
 PublishedRowsSection.propTypes = {
@@ -114,6 +201,9 @@ PublishedRowsSection.propTypes = {
         rows: arrayOf(object).isRequired,
     }),
     columns: arrayOf(string).isRequired,
+    checked: instanceOf(Set),
+    onCheck: func,
+    actions: node,
 };
 
 export default withStyles(makePublishedRowsSectionStyles)(PublishedRowsSection);

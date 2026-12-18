@@ -10,6 +10,7 @@ a tag is the only thing that moves a row, and the two can never disagree.
 import json
 
 from django.db import transaction
+from django.db.models import Count, Q
 from oar.settings import DEBUG
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
@@ -139,6 +140,14 @@ def _published_items(source):
     and matching. Reading it as an explicit list of the good statuses
     would need updating every time one is added, and would quietly drop a
     row from the count when somebody forgot.
+
+    Status alone is not enough for a row that has already been matched.
+    Taking a published row back off the site deactivates its matches and
+    leaves its status where it was, so a row removed that way would still
+    read as CONFIRMED_MATCH and still be counted here - telling a
+    moderator their removal had done nothing when it had done exactly
+    what they asked. A row that once had matches and has none active any
+    more is off the site, whatever its status says.
     '''
     return (
         FacilityListItem.objects
@@ -147,6 +156,15 @@ def _published_items(source):
             FacilityListItem.ITEM_PENDING,
             FacilityListItem.ITEM_REMOVED,
         ))
+        .annotate(
+            match_count=Count('facilitymatch', distinct=True),
+            live_match_count=Count(
+                'facilitymatch',
+                filter=Q(facilitymatch__is_active=True),
+                distinct=True,
+            ),
+        )
+        .exclude(match_count__gt=0, live_match_count=0)
         .order_by('row_index')
     )
 

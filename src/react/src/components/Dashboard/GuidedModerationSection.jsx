@@ -132,15 +132,31 @@ const GuidedModerationSection = ({
     const allChecked =
         choosable.length > 0 && checkedHere.length === choosable.length;
 
+    /*
+     * More than one section can offer checkboxes at a time, and they all
+     * read and write the same selection. Each handler rebuilds only its
+     * own rows and carries everything else through untouched - otherwise
+     * ticking a row here would silently clear a row ticked further down
+     * the page, and the bar beside it would go back to nothing checked.
+     */
+    const here = new Set(sorted.map(row => row.id));
+    const elsewhere = choosing
+        ? Array.from(checked).filter(id => !here.has(id))
+        : [];
+
     const toggleAll = () =>
-        onCheck(allChecked ? [] : choosable.map(row => row.id));
+        onCheck([
+            ...elsewhere,
+            ...(allChecked ? [] : choosable.map(row => row.id)),
+        ]);
 
     const toggleRow = row =>
-        onCheck(
-            checked.has(row.id)
+        onCheck([
+            ...elsewhere,
+            ...(checked.has(row.id)
                 ? checkedHere.filter(r => r.id !== row.id).map(r => r.id)
-                : [...checkedHere.map(r => r.id), row.id],
-        );
+                : [...checkedHere.map(r => r.id), row.id]),
+        ]);
 
     const sortableHeader = (key, label) => (
         <TableCell

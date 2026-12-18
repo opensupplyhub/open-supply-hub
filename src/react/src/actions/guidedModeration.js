@@ -5,6 +5,7 @@ import {
     makeGuidedModerationURL,
     makeGuidedModerationAddTagURL,
     makeGuidedModerationRemoveTagURL,
+    createRemoveFacilityListItemURL,
     makeGuidedModerationEmailURL,
     makeGuidedModerationApproveURL,
     makeGuidedModerationRejectURL,
@@ -218,6 +219,68 @@ export function removeGuidedModerationTag(listID, itemIDs, code) {
         { item_ids: itemIDs, code },
         'An error prevented removing that error tag',
     );
+}
+
+/*
+ * Taking rows off a list that has already been decided.
+ *
+ * On an open list "remove" means tagging a row critical: nothing leaves
+ * until the moderator approves, and the tag is what the contributor is
+ * told. Once a list has been decided that machinery is spent - the email
+ * has gone, and a new tag would move a row between two sections without
+ * removing anything. So from here the page calls the list's own remove
+ * endpoint, which is what the rest of the dashboard uses: a held row
+ * becomes ITEM_REMOVED and any open request against it is withdrawn, and
+ * a published row has its matches deactivated, which takes it back off
+ * Open Supply Hub.
+ *
+ * One call per row, in sequence rather than at once. Every call ends by
+ * settling the list's status from its rows, and two of those landing
+ * together would each settle from a half-finished picture.
+ */
+export function removeGuidedModerationRows(listID, itemIDs) {
+    return dispatch => {
+        const requestID = pageGeneration;
+        dispatch(startApplyGuidedModerationTag());
+
+        /*
+         * Refetched on failure as well as on success. A batch that stops
+         * at its third row has still removed the first two, and leaving
+         * the page showing the rows as they were before would hide that.
+         */
+        const refresh = () => {
+            if (requestID !== pageGeneration) {
+                return null;
+            }
+            return dispatch(fetchGuidedModeration(listID));
+        };
+
+        return itemIDs
+            .reduce(
+                (chain, itemID) =>
+                    chain.then(() =>
+                        apiRequest.post(
+                            createRemoveFacilityListItemURL(listID),
+                            { list_item_id: itemID },
+                        ),
+                    ),
+                Promise.resolve(),
+            )
+            .then(refresh)
+            .catch(err => {
+                if (requestID !== pageGeneration) {
+                    return null;
+                }
+                dispatch(
+                    logErrorAndDispatchFailure(
+                        err,
+                        'An error prevented removing those rows',
+                        failApplyGuidedModerationTag,
+                    ),
+                );
+                return refresh();
+            });
+    };
 }
 
 export const startFetchGuidedModerationEmail = createAction(
