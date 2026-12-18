@@ -7,6 +7,8 @@ only the v1 contribution flow and the moderator Google Sheet upload
 created partner extended fields.
 """
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 
 from api.extended_fields import create_partner_extendedfields_for_single_item
 from api.models import ExtendedField
@@ -171,4 +173,32 @@ class PartnerFieldListUploadTest(FacilityAPITestCaseBase):
         self.assertEqual(
             values,
             {'audit': {'score': 4.5, 'auditor': 'Example Auditor'}},
+        )
+
+    def test_preloaded_fields_are_not_requeried_per_row(self):
+        """
+        A list is processed row by row, and
+        `all_partner_fields_including_inactive` builds a fresh queryset
+        every time it is read, so reading it per row would cost one query
+        per row on a 5,000-row list. The caller passes the fields it has
+        already matched instead.
+        """
+        field = self._add_field('certification_status')
+        values, _ = self._values('certification_status', 'Certified')
+
+        with CaptureQueriesContext(connection) as captured:
+            create_partner_extendedfields_for_single_item(
+                self.list_item, values, [field],
+            )
+
+        partner_field_reads = [
+            query['sql'] for query in captured.captured_queries
+            if 'api_partnerfield' in query['sql']
+        ]
+        self.assertEqual(partner_field_reads, [])
+        self.assertTrue(
+            ExtendedField.objects.filter(
+                facility_list_item=self.list_item,
+                field_name='certification_status',
+            ).exists()
         )

@@ -78,6 +78,13 @@ class ProcessingFacilityList(ProcessingFacility):
             self.__facility_list.source.contributor,
             header_row_keys,
         )
+        # Hold the matched fields so the per-row creation does not rebuild
+        # `all_partner_fields_including_inactive`, which is a fresh query
+        # every time it is read, once for each row of the list.
+        self.__partner_fields = list({
+            mapping.partner_field.id: mapping.partner_field
+            for mapping in self.__partner_column_mappings.values()
+        }.values())
 
         is_geocoded: bool = False
         parsed_items: Set[str] = set()
@@ -248,6 +255,7 @@ class ProcessingFacilityList(ProcessingFacility):
             create_partner_extendedfields_for_single_item(
                 item,
                 partner_values,
+                self.__partner_fields,
             )
 
     def __handle_partner_field_errors(
