@@ -81,6 +81,15 @@ def is_rba_instance():
     return instance_source() == OriginSource.RBA
 
 
+def is_public_instance():
+    """
+    True only on public OS Hub (an unset INSTANCE_SOURCE counts as public).
+    An unrecognized value is not public, so a feature gated on this fails
+    closed on a misconfigured deployment.
+    """
+    return instance_source() == OriginSource.OSHUB
+
+
 def is_rba_origin(facility):
     """
     True when the facility was created on the RBA instance.

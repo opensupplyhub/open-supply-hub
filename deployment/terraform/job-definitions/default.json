@@ -12,9 +12,7 @@
       { "name": "DJANGO_ENV", "value": "${environment}" },
       { "name": "BATCH_JOB_QUEUE_NAME", "value": "${batch_job_queue_name}" },
       { "name": "BATCH_JOB_DEF_NAME", "value": "${batch_job_def_name}" },
-      { "name": "HUBSPOT_API_KEY", "value": "${hubspot_api_key}" },
       { "name": "HUBSPOT_SUBSCRIPTION_ID", "value": "${hubspot_subscription_id}" },
-      { "name": "ROLLBAR_SERVER_SIDE_ACCESS_TOKEN", "value": "${rollbar_server_side_access_token}" },
       { "name": "BATCH_MODE", "value": "True" },
       { "name": "EXTERNAL_DOMAIN", "value": "${external_domain}" },
       { "name": "CACHE_HOST", "value": "${cache_host}" },
@@ -35,6 +33,8 @@
       { "name": "INSTANCE_SOURCE", "value": "${instance_source}" }
   ],
   "secrets": [
+      { "name": "HUBSPOT_API_KEY", "valueFrom": "${hubspot_api_key_arn}" },
+      { "name": "ROLLBAR_SERVER_SIDE_ACCESS_TOKEN", "valueFrom": "${rollbar_server_side_access_token_arn}" },
       { "name": "POSTGRES_USER", "valueFrom": "${rds_master_secret_arn}:username::" },
       { "name": "POSTGRES_PASSWORD", "valueFrom": "${rds_master_secret_arn}:password::" },
       { "name": "DJANGO_SECRET_KEY", "valueFrom": "${django_secret_key_arn}" },
