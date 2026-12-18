@@ -4,6 +4,7 @@ import {
     FINISHED_REJECTED,
     OPEN,
     RELEASING,
+    showSection,
     REMOVE_SECTION,
     UNFINISHED_SECTION,
     summaryFigures,
@@ -228,5 +229,33 @@ describe('the wording on a list that is still releasing', () => {
         expect(tagHelp(OPEN, false)).toContain('rows to approve');
         expect(tagHelp(FINISHED_APPROVED, true)).toContain('closed');
         expect(tagHelp(FINISHED_REJECTED, false)).toContain('closed');
+    });
+});
+
+/*
+ * Three paragraphs used to stack up between the figures and the first
+ * row, two of them carrying the same sentence about clearing the last
+ * critical error. The figures say what went out and what is held, so the
+ * prose only has to say what they cannot.
+ */
+describe('how much the page says before the rows', () => {
+    it('draws an empty section while a moderator is deciding', () => {
+        // "Rows to approve (0)" is a fact about the decision in front of
+        // them: nothing would be loaded.
+        expect(showSection(OPEN, [])).toBe(true);
+    });
+
+    it('leaves out a reason that holds nothing', () => {
+        expect(showSection(RELEASING, [])).toBe(false);
+    });
+
+    it('still draws a reason that holds something', () => {
+        expect(showSection(RELEASING, [{ id: 1 }])).toBe(true);
+    });
+
+    it('keeps an empty section on a closed list', () => {
+        // The record of what happened, where a zero is part of the record.
+        expect(showSection(FINISHED_APPROVED, [])).toBe(true);
+        expect(showSection(FINISHED_REJECTED, [])).toBe(true);
     });
 });

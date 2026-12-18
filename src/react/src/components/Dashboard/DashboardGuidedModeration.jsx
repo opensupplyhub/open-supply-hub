@@ -217,11 +217,15 @@ const allSelectableWaitingRows = (toRemove, toApprove) =>
         .filter(row => row.status === WAITING_STATUS)
         .map(row => row.id);
 
+/*
+ * Short on purpose. The figures above already count what went out and
+ * what is held, and the instruction for acting on a row sits with the
+ * rows; this says the one thing neither of those can - how the list came
+ * to be in this state without a moderator.
+ */
 const RELEASING_HELP =
-    'This list was approved automatically. The rows below that are still ' +
-    'waiting are being held for their contributor to fix - clearing the ' +
-    'last critical error on one releases it onto Open Supply Hub. The rows ' +
-    'that already went out cannot be changed here.';
+    'This list was approved automatically. The rows below are held for ' +
+    'their contributor to fix.';
 
 /*
  * While a list is releasing, "to remove" and "to approve" no longer describe
@@ -251,19 +255,6 @@ const RELEASING_TO_APPROVE_DESCRIPTION =
     'No critical error holds these rows back. They are waiting because ' +
     'their automated checks did not finish, which clearing a tag here will ' +
     'not resolve.';
-
-/*
- * A releasing list sends only the rows it is still holding. The rest went
- * to Open Supply Hub when it was approved and nothing here can act on
- * them, so the page said as much by greying their checkboxes - and a long
- * list could not be opened at all, which is what left a held row on a
- * 2,001-row list with nothing able to release it. The summary still
- * counts the whole list, so this says which part is on screen.
- */
-const RELEASING_SUMMARY =
-    'The rest of the list is already on Open Supply Hub. Only the rows ' +
-    'still being held are shown here, because they are the only ones this ' +
-    'page can still change.';
 
 /*
  * A third state, and the one the page used to have no words for. A decided
@@ -387,6 +378,20 @@ const SECTION_COPY = Object.freeze({
         ],
     },
 });
+
+/*
+ * An empty section is worth drawing while a moderator is still deciding:
+ * "Rows to approve (0)" tells them nothing will be loaded, which is a
+ * fact about the decision in front of them.
+ *
+ * On a releasing list the two sections are the reasons a row is held, and
+ * a reason that applies to nothing is not a fact about anything - just a
+ * heading and a "No rows." between the figures and the rows that matter.
+ * A releasing list always holds at least one row, so this cannot empty
+ * the page.
+ */
+export const showSection = (mode, rows) =>
+    mode !== RELEASING || rows.length > 0;
 
 export const sectionCopy = (section, mode) => {
     const [title, description] = SECTION_COPY[section][mode];
@@ -661,14 +666,6 @@ const DashboardGuidedModeration = ({
             : '';
 
     /*
-     * Joined rather than rendered side by side, so neither sentence can
-     * run into the next and an absent one leaves no stray space.
-     */
-    const summaryLine = [stillReleasing ? RELEASING_SUMMARY : '', wholeListNote]
-        .filter(Boolean)
-        .join(' ');
-
-    /*
      * Which rows the server would still accept a tag change to, which is
      * what the page offers a checkbox on - offering one the server refuses
      * is offering an action that always fails.
@@ -768,9 +765,9 @@ const DashboardGuidedModeration = ({
              * above carry their own bottom margin, and an empty paragraph
              * is a gap a reader has to account for.
              */}
-            {summaryLine && (
+            {wholeListNote && (
                 <Typography variant="body1" className={classes.summary}>
-                    {summaryLine}
+                    {wholeListNote}
                 </Typography>
             )}
 
@@ -953,39 +950,43 @@ const DashboardGuidedModeration = ({
                             numericColumns={numericColumns}
                         />
                     )}
-                    <GuidedModerationSection
-                        title={sectionCopy(REMOVE_SECTION, mode).title}
-                        description={
-                            sectionCopy(REMOVE_SECTION, mode).description
-                        }
-                        note={
-                            mode === OPEN
-                                ? alsoRemovedNote(removedOnApprove)
-                                : ''
-                        }
-                        rows={remaining}
-                        columns={columns}
-                        selectableRowIds={selectableRowIds}
-                        onEditRow={setEditingRowId}
-                        sortBy={sort.sortBy}
-                        order={sort.order}
-                        onSort={onSort}
-                        numericColumns={numericColumns}
-                    />
-                    <GuidedModerationSection
-                        title={sectionCopy(APPROVE_SECTION, mode).title}
-                        description={
-                            sectionCopy(APPROVE_SECTION, mode).description
-                        }
-                        rows={approved}
-                        columns={columns}
-                        selectableRowIds={selectableRowIds}
-                        onEditRow={setEditingRowId}
-                        sortBy={sort.sortBy}
-                        order={sort.order}
-                        onSort={onSort}
-                        numericColumns={numericColumns}
-                    />
+                    {showSection(mode, remaining) && (
+                        <GuidedModerationSection
+                            title={sectionCopy(REMOVE_SECTION, mode).title}
+                            description={
+                                sectionCopy(REMOVE_SECTION, mode).description
+                            }
+                            note={
+                                mode === OPEN
+                                    ? alsoRemovedNote(removedOnApprove)
+                                    : ''
+                            }
+                            rows={remaining}
+                            columns={columns}
+                            selectableRowIds={selectableRowIds}
+                            onEditRow={setEditingRowId}
+                            sortBy={sort.sortBy}
+                            order={sort.order}
+                            onSort={onSort}
+                            numericColumns={numericColumns}
+                        />
+                    )}
+                    {showSection(mode, approved) && (
+                        <GuidedModerationSection
+                            title={sectionCopy(APPROVE_SECTION, mode).title}
+                            description={
+                                sectionCopy(APPROVE_SECTION, mode).description
+                            }
+                            rows={approved}
+                            columns={columns}
+                            selectableRowIds={selectableRowIds}
+                            onEditRow={setEditingRowId}
+                            sortBy={sort.sortBy}
+                            order={sort.order}
+                            onSort={onSort}
+                            numericColumns={numericColumns}
+                        />
+                    )}
                     {/*
                      * Last, and only on a part-published list. These rows
                      * are a record of what went out, not work to do, so
