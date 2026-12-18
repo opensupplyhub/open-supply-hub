@@ -353,6 +353,11 @@ export const contributeRoute = '/contribute';
 export const multipleLocationRoute = '/contribute/multiple-locations';
 export const listsRoute = '/lists';
 export const facilityListItemsRoute = '/lists/:listID';
+// List automation (guided moderation and the contributor's pending
+// rows). Declared before the list page's route wherever routes are
+// matched in order, since that one is a prefix of both.
+export const listGuidedModerationRoute = '/lists/:listID/moderation';
+export const listPendingRowsRoute = '/lists/:listID/pending';
 export const facilitiesRoute = '/facilities';
 // Earth Genome candidate review page (OSDEV-3755); flagged and login-gated.
 export const candidatesRoute = '/candidates';
@@ -392,6 +397,7 @@ export const dashboardApiBlockRoute = '/dashboard/apiblocks/:blockId';
 export const dashboardClaimsRoute = '/dashboard/claims';
 export const dashboardClaimsV2Route = '/dashboard/claims-v2';
 export const dashboardModerationQueueRoute = '/dashboard/moderation-queue';
+export const dashboardListModerationRoute = '/dashboard/list-moderation';
 export const dashboardContributionRecordRoute =
     '/dashboard/moderation-queue/:moderationID';
 export const dashboardDeleteFacilityRoute = '/dashboard/deletefacility';
@@ -558,6 +564,7 @@ export const facilityListStatusFilterChoices = Object.freeze([
 
 export const facilityListSummaryStatusMessages = Object.freeze({
     ERROR: 'Some items failed to be processed.',
+    NOT_READ: 'Some rows could not be read and were not loaded.',
     AWAITING: 'Some potential matches require your feedback.',
     PROCESSING: 'The list is still being processed.',
     COMPLETED: 'This list has been processed successfully.',
@@ -630,6 +637,12 @@ export const ENABLE_IDENTITY_RESOLVER = 'enable_identity_resolver';
 export const PRIVATE_INSTANCE = 'private_instance';
 export const ENABLE_DROMO_UPLOADING = 'enable_dromo_uploading';
 export const ENABLE_LIST_CLEANING_FEEDBACK = 'enable_list_cleaning_feedback';
+// List automation v1: the moderator's guided moderation page, where a
+// submitted list opens split into rows to remove and rows to approve.
+export const ENABLE_GUIDED_MODERATION = 'enable_guided_moderation';
+// List automation v2: rows with no critical error tag are approved
+// without a moderator and the rest stay pending.
+export const ENABLE_LIST_AUTO_APPROVAL = 'enable_list_auto_approval';
 export const ENABLE_V1_CLAIMS_FLOW = 'enable_v1_claims_flow';
 // Earth Genome candidate pilot kill switch (OSDEV-3627): off hides the
 // candidate footprint layer; the API answers 404 for candidates anyway.

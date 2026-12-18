@@ -1708,6 +1708,25 @@ it('creates a list of data URLs for retrieving facility list items data', () => 
     )).toBe(true);
 });
 
+it('says rows could not be read only when asked to and only for unread rows', () => {
+    const unread = [
+        facilityListItemStatusChoicesEnum.MATCHED,
+        facilityListItemStatusChoicesEnum.ERROR_PARSING,
+    ];
+    expect(makeFacilityListSummaryStatus(unread)).toBe(
+        facilityListSummaryStatusMessages.ERROR,
+    );
+    expect(makeFacilityListSummaryStatus(unread, { plainNotRead: true })).toBe(
+        facilityListSummaryStatusMessages.NOT_READ,
+    );
+    expect(
+        makeFacilityListSummaryStatus(
+            [...unread, facilityListItemStatusChoicesEnum.ERROR_MATCHING],
+            { plainNotRead: true },
+        ),
+    ).toBe(facilityListSummaryStatusMessages.ERROR);
+});
+
 it('creates a summary status message given a list of facility list item statuses', () => {
     expect(isEqual(
         makeFacilityListSummaryStatus([

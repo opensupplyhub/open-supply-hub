@@ -17,6 +17,8 @@ import ContributeList from './components/ContributeList';
 import AddLocationData from './components/AddLocationData';
 import Homepage from './components/Homepage';
 import FacilityLists from './components/FacilityLists';
+import GuidedModerationPage from './components/ListModeration/GuidedModerationPage';
+import PendingRowsPage from './components/ListModeration/PendingRowsPage';
 import FacilityListItems from './components/FacilityListItems';
 import ErrorBoundary from './components/ErrorBoundary';
 import GDPRNotification from './components/GDPRNotification';
@@ -63,6 +65,8 @@ import {
     multipleLocationRoute,
     contributeRoute,
     listsRoute,
+    listGuidedModerationRoute,
+    listPendingRowsRoute,
     facilityListItemsRoute,
     facilitiesRoute,
     identityRecordRoute,
@@ -309,6 +313,16 @@ class Routes extends Component {
                                 <Route
                                     path={dashboardRoute}
                                     component={Dashboard}
+                                />
+                                <Route
+                                    exact
+                                    path={listGuidedModerationRoute}
+                                    component={GuidedModerationPage}
+                                />
+                                <Route
+                                    exact
+                                    path={listPendingRowsRoute}
+                                    component={PendingRowsPage}
                                 />
                                 <Route
                                     path={facilityListItemsRoute}

@@ -839,3 +839,65 @@ admin_site.register(Polygon, PolygonAdmin)
 admin_site.register(ZoneSet, ZoneSetAdmin)
 admin_site.register(Zone, ZoneAdmin)
 admin_site.register(models.PartnerDataFileUpload, PartnerDataFileUploadAdmin)
+
+
+class ListErrorTagAdmin(admin.ModelAdmin):
+    """The standard list of list error tags: which are critical, which
+    the automated checks apply by themselves, and what each one says in
+    the feedback email."""
+    list_display = ('label', 'code', 'is_critical', 'auto_flag',
+                    'is_active', 'locked', 'sort_order', 'updated_at')
+    list_editable = ('is_critical', 'auto_flag', 'is_active', 'sort_order')
+    list_filter = ('is_critical', 'auto_flag', 'is_active')
+    search_fields = ('code', 'label', 'email_text')
+    readonly_fields = ('locked', 'created_at', 'updated_at')
+
+    def get_readonly_fields(self, request, obj=None):
+        if obj is not None:
+            return self.readonly_fields + ('code',)
+        return self.readonly_fields
+
+
+class ListEmailTemplateAdmin(admin.ModelAdmin):
+    list_display = ('key', 'subject', 'updated_at')
+    readonly_fields = ('updated_at',)
+
+
+class ListItemTagAdmin(admin.ModelAdmin):
+    """Read-only record of every tag put on a row and every override."""
+    list_display = ('facility_list_item', 'tag', 'source', 'added_by',
+                    'added_at', 'removed_by', 'removed_at')
+    list_filter = ('source', 'tag')
+    raw_id_fields = ('facility_list_item', 'suggestion')
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+class ListModerationAdmin(admin.ModelAdmin):
+    list_display = ('facility_list', 'mode', 'decision', 'decided_by',
+                    'decided_at', 'rows_approved', 'rows_removed',
+                    'rows_pending', 'email_sent_at')
+    list_filter = ('mode', 'decision')
+    raw_id_fields = ('facility_list',)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+admin_site.register(models.ListErrorTag, ListErrorTagAdmin)
+admin_site.register(models.ListEmailTemplate, ListEmailTemplateAdmin)
+admin_site.register(models.ListItemTag, ListItemTagAdmin)
+admin_site.register(models.ListModeration, ListModerationAdmin)

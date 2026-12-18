@@ -19,6 +19,7 @@ import FacilityListItemsTable from './FacilityListItemsTable';
 import FacilityListControls from './FacilityListControls';
 import ListUploadErrors from './ListUploadErrors';
 import ListCleaningStatusNote from './ListCleaningStatusNote';
+import ListModerationBanner from './ListModeration/ListModerationBanner';
 import RequireAuthNotice from './RequireAuthNotice';
 
 import {
@@ -353,6 +354,11 @@ const FacilityListItems = ({
                     fetchList();
                     fetchListItems();
                 }}
+            />
+            <ListModerationBanner
+                listID={list.id}
+                listStatus={list.status}
+                isListOwner={isListOwner}
             />
 
             {list.item_count ? (
