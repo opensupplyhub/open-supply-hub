@@ -10,6 +10,10 @@ import unittest
 import mine_reviews as miner
 
 
+POSTED = "2026-12-01T10:00:00Z"
+LATER = "2026-12-02T10:00:00Z"
+
+
 def comment(**overrides):
     base = {
         "id": 1,
@@ -36,12 +40,26 @@ def reply(body, login="jamesjohnson4395", association="MEMBER"):
 
 
 class ChangedRanges(unittest.TestCase):
-    def test_parses_hunk_headers(self):
+    def test_parses_hunk_headers_on_both_sides(self):
         patch = "@@ -1,5 +1,7 @@\n context\n@@ -40,2 +60,10 @@\n more\n"
-        self.assertEqual(miner.changed_ranges(patch), [(1, 7), (60, 69)])
+        self.assertEqual(
+            miner.changed_ranges(patch),
+            [(1, 5), (1, 7), (40, 41), (60, 69)],
+        )
 
     def test_single_line_hunk_has_no_count(self):
-        self.assertEqual(miner.changed_ranges("@@ -3 +9 @@\n"), [(9, 9)])
+        self.assertEqual(
+            miner.changed_ranges("@@ -3 +9 @@\n"), [(3, 3), (9, 9)]
+        )
+
+    def test_a_deletion_keeps_the_lines_it_removed(self):
+        # Deleting lines 1 to 180 leaves a new-side hunk of 1 to 3. Without
+        # the old side, a comment on line 140 reads as untouched even though
+        # the code it pointed at is exactly what went.
+        ranges = miner.changed_ranges("@@ -1,183 +1,3 @@\n")
+        self.assertTrue(
+            any(start <= 140 <= end for start, end in ranges)
+        )
 
     def test_empty_patch(self):
         self.assertEqual(miner.changed_ranges(None), [])
@@ -50,27 +68,40 @@ class ChangedRanges(unittest.TestCase):
 class RegionChanged(unittest.TestCase):
     def test_line_inside_a_hunk(self):
         changed = {"a.py": [(100, 160)]}
-        self.assertTrue(miner.region_changed(changed, "a.py", 140))
+        self.assertTrue(miner.region_changed(changed, "a.py", 140, 140))
 
     def test_line_within_the_drift_window(self):
         # The comment sits 10 lines past the hunk, which the window absorbs.
         changed = {"a.py": [(100, 130)]}
-        self.assertTrue(miner.region_changed(changed, "a.py", 140))
+        self.assertTrue(miner.region_changed(changed, "a.py", 140, 140))
 
     def test_line_far_from_any_hunk_is_not_a_match(self):
         # This is the case that used to mislabel a dismissal as accepted,
         # because some unrelated commit touched the same file.
         changed = {"a.py": [(1, 20)]}
-        self.assertFalse(miner.region_changed(changed, "a.py", 900))
+        self.assertFalse(miner.region_changed(changed, "a.py", 900, 900))
+
+    def test_a_fix_at_the_start_of_a_multi_line_comment_counts(self):
+        # The comment covers 100 to 200 and the fix lands at 105. Testing
+        # only the last line put the fix 70 lines outside the window.
+        changed = {"a.py": [(100, 110)]}
+        self.assertTrue(miner.region_changed(changed, "a.py", 100, 200))
 
     def test_untouched_file(self):
-        self.assertFalse(miner.region_changed({"a.py": [(1, 20)]}, "b.py", 5))
+        self.assertFalse(
+            miner.region_changed({"a.py": [(1, 20)]}, "b.py", 5, 5)
+        )
 
     def test_failed_comparison_never_counts_as_changed(self):
-        self.assertFalse(miner.region_changed(None, "a.py", 5))
+        self.assertFalse(miner.region_changed(None, "a.py", 5, 5))
 
     def test_withheld_patch_falls_back_to_file_level(self):
-        self.assertTrue(miner.region_changed({"a.py": None}, "a.py", 5))
+        self.assertTrue(miner.region_changed({"a.py": None}, "a.py", 5, 5))
+
+    def test_a_file_level_comment_matches_any_change(self):
+        self.assertTrue(
+            miner.region_changed({"a.py": [(1, 2)]}, "a.py", None, None)
+        )
 
 
 class IsFinding(unittest.TestCase):
@@ -102,6 +133,18 @@ class StripMarkup(unittest.TestCase):
             "**Real point** here"
         )
         self.assertEqual(miner.strip_markup(body), "**Real point** here")
+
+    def test_comparison_operators_are_not_html(self):
+        # `<[^>]+>` ate everything between two operators, so the sentence
+        # that decided whether this counted as a finding came out mangled.
+        body = "Keep `a <= b` because `a >= b` reverses the boundary."
+        self.assertEqual(miner.strip_markup(body), body)
+
+    def test_a_lone_angle_bracket_survives(self):
+        self.assertEqual(
+            miner.strip_markup("fails when n < 0 and m > 1 both hold"),
+            "fails when n < 0 and m > 1 both hold",
+        )
 
     def test_removes_badge_images(self):
         self.assertEqual(
@@ -288,6 +331,35 @@ class LabelThread(unittest.TestCase):
         )
         self.assertEqual(label, "rejected")
 
+    def test_an_outsider_cannot_accept_their_own_finding(self):
+        # The thread is admitted because a member engaged with it. Without
+        # filtering the verdict by author, the outsider's own "Fixed" then
+        # outranks the member's decline and the finding is counted as a team
+        # standard nobody on the team agreed to.
+        label, _ = self.label(
+            comment(author_association="NONE"),
+            [
+                reply("Out of scope for this PR."),
+                reply(
+                    "Fixed.", login="passer-by", association="NONE"
+                ),
+            ],
+            {},
+        )
+        self.assertEqual(label, "rejected")
+
+    def test_a_bot_saying_fixed_is_not_a_verdict(self):
+        label, _ = self.label(
+            comment(),
+            [reply(
+                "Fixed in abc1234.",
+                login="coderabbitai[bot]",
+                association="NONE",
+            )],
+            {},
+        )
+        self.assertEqual(label, "unresolved")
+
     def test_a_quoted_decline_above_a_fix_is_still_a_fix(self):
         label, _ = self.label(
             comment(),
@@ -307,9 +379,9 @@ class ChangesAfter(unittest.TestCase):
         miner.gh_api = self.forbidden
         self.commits = {
             1506: [
-                {"sha": "aaa", "is_merge": False},
-                {"sha": "mmm", "is_merge": True},
-                {"sha": "bbb", "is_merge": False},
+                {"sha": "aaa", "is_merge": False, "date": POSTED},
+                {"sha": "mmm", "is_merge": True, "date": LATER},
+                {"sha": "bbb", "is_merge": False, "date": LATER},
             ]
         }
         self.ranges = {
@@ -324,9 +396,9 @@ class ChangesAfter(unittest.TestCase):
     def forbidden(self, path):
         raise AssertionError(f"unexpected API call: {path}")
 
-    def after(self, anchor, number=1506):
+    def after(self, anchor, number=1506, posted=POSTED):
         return miner.changes_after(
-            "o/r", number, anchor, self.commits, self.ranges, {}
+            "o/r", number, anchor, posted, self.commits, self.ranges, {}
         )
 
     def test_a_merge_from_main_is_not_the_authors_work(self):
@@ -367,12 +439,21 @@ class ChangesAfter(unittest.TestCase):
         self.ranges["bbb"] = None
         self.assertEqual(self.after("aaa"), (None, miner.UNREADABLE))
 
-    def test_the_result_is_cached_per_anchor(self):
+    def test_work_that_predates_the_comment_is_not_a_response(self):
+        # A review can be left on a commit that is not the branch tip, so a
+        # commit can sit after the anchor and still have been written before
+        # the reviewer said anything.
+        self.commits[1506][2]["date"] = "2026-12-01T09:00:00Z"
+        self.assertEqual(self.after("aaa", posted=POSTED), ({}, None))
+
+    def test_the_result_is_cached_per_anchor_and_timestamp(self):
+        # Two comments can share an anchor and still have different work
+        # following them, so the timestamp belongs in the key.
         cache = {}
         miner.changes_after(
-            "o/r", 1506, "aaa", self.commits, self.ranges, cache
+            "o/r", 1506, "aaa", POSTED, self.commits, self.ranges, cache
         )
-        self.assertIn((1506, "aaa"), cache)
+        self.assertIn((1506, "aaa", POSTED), cache)
 
 
 class FoldRanges(unittest.TestCase):
@@ -536,6 +617,7 @@ class RenderIndex(unittest.TestCase):
         base = {
             "repo": "o/r",
             "command": "python3 .agent/brain/mine_reviews.py --out pack.json",
+            "findings_digest": "abc123def456",
             "since": "2026-09-19T00:00:00Z",
             "until": None,
             "generated_from_comments": 812,

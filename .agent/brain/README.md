@@ -167,8 +167,10 @@ unresolved tail before anything stage 2 actually reads. Sorting on quality
 alone meant an unresolved finding could take the slot of an accepted one, and
 the weak accepted findings it pushed out are exactly the repeated nits that
 carry a cluster to three pull requests. If the cap ever reaches the accepted
-findings, the run says so loudly on stderr, because the three-pull-request bar
-is then being counted from a partial set.
+findings the run writes nothing and exits non-zero, because a pack written
+there is perfectly usable and someone would use it: the counts look whole,
+and the three-pull-request bar would be measured against a set the run
+already knows is short. Raise `--max-findings`, or pass `0` to remove the cap.
 
 `--index` writes a markdown row per finding, with a link to each comment and
 the command that produced the pack. Commit it under `.agent/brain/packs/`.

@@ -38,8 +38,11 @@ you has already given you one:
 ```bash
 python3 .agent/brain/mine_reviews.py \
   --out /tmp/pack-$(date +%Y-%m-%d).json \
-  --index .agent/brain/packs/$(date +%Y-%m)-index.md
+  --index .agent/brain/packs/$(date +%Y-%m-%d)-index.md
 ```
+
+If a run today already wrote that index, add the same suffix you will give
+the branch in Step 6 rather than overwriting it.
 
 **Expect it to take three to eight minutes** over the default rolling 90 days,
 most of it spent reading each pull request's own commits to see what the author
@@ -111,11 +114,24 @@ list the same way.
 
 For each of those pull requests the ledger does not already settle:
 
-- **Merged.** Every rule its body proposed that appears in the merged diff
-  (`gh pr diff <number>`) is `accepted`. Every rule it proposed that is *not*
-  in the merged diff was struck during review: record it `declined`.
+- **Merged.** Take the rules its body proposed, by `rule-id`, and look for
+  each in the merged diff (`gh pr diff <number>`). Match only the changed
+  lines: an addition against `+` lines, a proposed deletion against `-`
+  lines. **Context lines do not count.** `gh pr diff` prints the unchanged
+  lines around a change too, so a rule that was struck in review can still
+  appear in the output as context, and reading that as agreement records a
+  rule the team removed as `accepted`, which no later run will ever question.
+  Found on a changed line: `accepted`. Absent from them: struck in review,
+  so `declined`.
 - **Closed unmerged.** Every rule it proposed is `declined`.
 - **Still open.** Leave it; a later run settles it.
+
+Where the previous run's pull request merged, its own `proposed` lines are on
+`main`, so take the rule list from the ledger and use the body only to fill
+gaps. A body can be edited after review, and a changed `rule-id` would settle
+a rule nobody proposed while leaving the real one unsettled. For a pull
+request that never merged, the body is all there is; treat a body whose rules
+do not match any `proposed` line with suspicion rather than as fact.
 
 Read what was proposed from the **pull request body, not from the branch**.
 The branch is deleted on merge and lost on close, and so is any ledger line
@@ -209,11 +225,26 @@ has to notice next time.
 
 ## Step 6: open the draft pull request
 
-Branch name: `chore/mine-reviews-YYYY-MM`.
+**First, check there is anything to open one for.** If no cluster cleared the
+gate, nothing is proposed for deletion, and Step 0 settled nothing, then stop
+here. Report the watched clusters and their counts in the session and commit
+nothing. Running this often is meant to be free, and a pull request that
+proposes nothing teaches everyone to skim past the ones that do.
+
+Branch name: `chore/mine-reviews-YYYY-MM-DD`, from the day of the run. Keep
+the `chore/mine-reviews-` prefix, which is what Step 0 searches on. If that
+branch already exists, because an earlier proposal is still open or you have
+run twice in a day, add `-2`, `-3` and so on rather than reusing it.
 
 Commit the evidence index the run produced, at
-`.agent/brain/packs/YYYY-MM-index.md`, in the same pull request. The pack it
-came from stays outside the repository; the index is the part a reviewer opens.
+`.agent/brain/packs/<branch date and suffix>-index.md`, matching the branch so
+one run can never overwrite another's evidence. The pack it came from stays
+outside the repository; the index is the part a reviewer opens.
+
+Before committing the index, check that its `Evidence digest` line matches
+`findings_digest` in the pack you actually clustered from. They are written as
+two files and only the pack is in front of you; if the digests differ, you are
+about to commit one run's evidence beside another run's conclusions.
 
 The body states, in this order:
 
@@ -253,8 +284,17 @@ previous run:
 {"date":"2026-12-17","rule_id":"name-both-paths-in-the-description","status":"declined","pr":1552,"note":"struck in review: the pull request template already asks for this"}
 ```
 
-`status` is one of `proposed`, `accepted`, `declined` or `deleted`. `rule_id`
-is what ties the three together, so it has to match the slug in the pull
+`status` is one of:
+
+- `proposed` — put to the team in this run's pull request.
+- `accepted` — Step 0 found it on a changed line of a merged diff.
+- `declined` — struck in review, or its pull request closed unmerged. Never
+  propose it again.
+- `deleted` — an existing rule this run proposed removing under Step 5,
+  written when that removal merges. It is a separate status from `declined`
+  because a rule the team retired is not a rule the team refused.
+
+`rule_id` is what ties them together, so it has to match the slug in the pull
 request body exactly.
 
 **Do not record where this run stopped.** The ledger holds decisions, not a
@@ -310,6 +350,18 @@ finding ends up in hooks that run on every commit. Stage 1 only counts a
 finding when the author is a `MEMBER`, `OWNER` or `COLLABORATOR`, or when one
 of them picked it up in the thread. Do not reintroduce text from outside that
 set by hand.
+
+The verdict is read only from the team's own replies, for the same reason.
+An outsider who answers their own finding with "Fixed" is not the team
+agreeing with them, and before that filter existed their reply outranked a
+member's "Out of scope" in the same thread.
+
+What a thread admitted this way can still earn on its own is the code
+evidence: if a member engaged and the code the comment pointed at moved
+afterwards, it counts as accepted without anyone writing "fixed". That is
+deliberate, because most fixes land as a commit rather than as a reply, and
+it is the reason the three-pull-request gate and a person reading the draft
+both sit downstream of this.
 
 ## How to tell whether this is working
 

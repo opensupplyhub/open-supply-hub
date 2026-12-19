@@ -15,6 +15,7 @@ laptop, in a scheduled task, or anywhere else `gh` is authenticated.
 """
 
 import argparse
+import hashlib
 import json
 import re
 import shlex
@@ -123,7 +124,11 @@ MAX_PAGES = 200
 MARKUP = [
     (re.compile(r"<!--.*?-->", re.S), " "),
     (re.compile(r"!\[[^\]]*\]\([^)]*\)"), " "),
-    (re.compile(r"<[^>]+>"), " "),
+    # Only something that looks like a tag. A bare `<[^>]+>` ate the prose
+    # between any two comparison operators, so "`a <= b` because `a >= b`
+    # reverses it" came out mangled, and the mangled text then decided
+    # whether the comment counted as a finding at all.
+    (re.compile(r"</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?/?>"), " "),
     (re.compile(r"https://storage\.googleapis\.com/\S+"), " "),
     (re.compile(r"[ \t]+"), " "),
     (re.compile(r"\n{3,}"), "\n\n"),
@@ -364,7 +369,7 @@ def fetch_comments(repo, since):
     return in_window, reached, truncated
 
 
-HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", re.M)
+HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", re.M)
 
 # Comment line numbers are anchored to the commit under review, while the hunks
 # come from the commits that followed it, so the two drift as edits land above
@@ -374,12 +379,20 @@ LINE_WINDOW = 25
 
 
 def changed_ranges(patch):
-    """New-side line ranges touched by a unified diff."""
+    """Line ranges a unified diff touched, on both sides of the change.
+
+    Both sides, because a comment is anchored to the file as it was. A commit
+    that deletes lines 1 to 180 of a 200-line file leaves a new-side hunk of
+    1 to 3, so a comment on line 140 falls well outside it and reads as
+    untouched, when the lines it pointed at are exactly the ones that went.
+    The old-side range still covers it.
+    """
     ranges = []
     for match in HUNK.finditer(patch or ""):
-        start = int(match.group(1))
-        length = int(match.group(2) or 1)
-        ranges.append((start, start + max(length, 1) - 1))
+        for start_group, length_group in ((1, 2), (3, 4)):
+            start = int(match.group(start_group))
+            length = int(match.group(length_group) or 1)
+            ranges.append((start, start + max(length, 1) - 1))
     return ranges
 
 
@@ -427,27 +440,55 @@ def pr_commits(repo, number, cache):
         None
         if commits is None
         else [
-            {"sha": c["sha"], "is_merge": len(c.get("parents", [])) > 1}
+            {
+                "sha": c["sha"],
+                "is_merge": len(c.get("parents", [])) > 1,
+                "date": (c.get("commit") or {})
+                .get("committer", {})
+                .get("date"),
+            }
             for c in commits
         ]
     )
     return cache[number]
 
 
+# The API lists at most 300 of a commit's files, three pages of 100. Past
+# that the rest of the commit is invisible, and calling those files untouched
+# would be a guess rather than a reading.
+COMMIT_FILE_LIMIT = 300
+
+
 def commit_ranges(repo, sha, cache):
-    """New-side line ranges a single commit touched, by filename."""
+    """Line ranges a single commit touched, by filename."""
     if sha in cache:
         return cache[sha]
     try:
-        data = gh_api(f"repos/{repo}/commits/{sha}")
         changed = {}
-        for entry in data.get("files", []):
-            # Very large diffs come back without a patch. Fall back to marking
-            # the file as touched everywhere rather than dropping it.
-            patch = entry.get("patch")
-            changed[entry["filename"]] = (
-                changed_ranges(patch) if patch else None
+        page = 1
+        while True:
+            data = gh_api(
+                f"repos/{repo}/commits/{sha}?per_page=100&page={page}"
             )
+            files = data.get("files") or []
+            for entry in files:
+                # Very large diffs come back without a patch. Fall back to
+                # marking the file as touched everywhere rather than
+                # dropping it.
+                patch = entry.get("patch")
+                changed[entry["filename"]] = (
+                    changed_ranges(patch) if patch else None
+                )
+            if len(files) < 100:
+                break
+            page += 1
+        if len(changed) >= COMMIT_FILE_LIMIT:
+            print(
+                f"warning: commit {sha[:7]} changed more files than the API "
+                f"will list",
+                file=sys.stderr,
+            )
+            changed = None
     except RuntimeError as exc:
         print(
             f"warning: could not read commit {sha[:7]}: {exc}",
@@ -471,8 +512,13 @@ def fold_ranges(total, addition):
             total[name].extend(ranges)
 
 
-def changes_after(repo, number, anchor, commits, ranges, cache):
+def changes_after(repo, number, anchor, posted, commits, ranges, cache):
     """Line ranges the pull request's own later commits touched.
+
+    Later than the comment, not merely later than the commit it hangs off.
+    A review can be left on a commit that is not the branch tip, so work that
+    already existed when the reviewer wrote can sit after the anchor in the
+    list; counting it would read the author's earlier work as a response.
 
     Merges are skipped deliberately. This used to compare the comment's commit
     against the pull request head, which swept in everything a "Merge branch
@@ -485,7 +531,9 @@ def changes_after(repo, number, anchor, commits, ranges, cache):
     Returns None when the comparison could not be made, which is kept distinct
     from "nothing changed" so a finding is never labelled on a failed call.
     """
-    key = (number, anchor)
+    # The timestamp belongs in the key: two comments can share an anchor and
+    # still have different work following them.
+    key = (number, anchor, posted)
     if key in cache:
         return cache[key]
     listing = pr_commits(repo, number, commits)
@@ -502,6 +550,9 @@ def changes_after(repo, number, anchor, commits, ranges, cache):
     for commit in listing[shas.index(anchor) + 1:]:
         if commit["is_merge"]:
             continue
+        if posted and commit["date"] and commit["date"] <= posted:
+            # Already written when the reviewer wrote, so not a response.
+            continue
         touched = commit_ranges(repo, commit["sha"], ranges)
         if touched is None:
             # The commit we could not read might hold the very change this
@@ -514,18 +565,26 @@ def changes_after(repo, number, anchor, commits, ranges, cache):
     return cache[key]
 
 
-def region_changed(changed, path, line):
-    """Did the code near this comment change, rather than merely its file?"""
+def region_changed(changed, path, start, end):
+    """Did the code near this comment change, rather than merely its file?
+
+    A comment can cover a range of lines, not just one. Testing only its last
+    line missed a fix made near the start of a long selection and called the
+    finding unresolved.
+    """
     if changed is None or path not in changed:
         return False
     ranges = changed[path]
     if ranges is None:  # Patch withheld, so file-level is the best available.
         return True
-    if line is None:
+    first = start if start is not None else end
+    last = end if end is not None else start
+    if first is None:
         return bool(ranges)
+    low, high = min(first, last) - LINE_WINDOW, max(first, last) + LINE_WINDOW
     return any(
-        start - LINE_WINDOW <= line <= end + LINE_WINDOW
-        for start, end in ranges
+        low <= hunk_end and hunk_start <= high
+        for hunk_start, hunk_end in ranges
     )
 
 
@@ -560,10 +619,21 @@ def label_thread(head, replies, changed, no_comparison=UNREADABLE):
     # to "any change in the file" is exactly the file-level match that used to
     # mislabel dismissals as accepted. `original_line` survives both, so
     # prefer it over giving up the region check.
-    anchor = head.get("line") or head.get("original_line")
-    code_changed = region_changed(changed, head["path"], anchor)
+    end = head.get("line") or head.get("original_line")
+    start = (
+        head.get("start_line") or head.get("original_start_line") or end
+    )
+    code_changed = region_changed(changed, head["path"], start, end)
 
-    bodies = [reply_text(r["body"]) for r in replies]
+    # Only the team's own replies carry a verdict. An outsider or a bot can
+    # open a thread a member engaged with, and without this their own "Fixed"
+    # would outrank the member's "Out of scope": self-endorsement, laundered
+    # through the one reply that admitted the thread.
+    bodies = [
+        reply_text(r["body"])
+        for r in replies
+        if is_trusted(r) and not is_machine(r)
+    ]
     # A reply that both acknowledges and declines ("Agreed, but leaving this
     # as is") is a decline. Counting it as a fix let the acknowledgement win
     # and inverted the rule that a decline beats other evidence.
@@ -628,6 +698,17 @@ def apply_cap(findings, cap):
 INDEX_SUMMARY_CHARS = 160
 
 
+def findings_digest(findings):
+    """A short fingerprint of exactly these findings.
+
+    Not a security control, only a way for a reviewer to tell that the
+    committed index and the pack the proposals were clustered from are the
+    same evidence.
+    """
+    serialized = json.dumps(findings, sort_keys=True).encode("utf-8")
+    return hashlib.sha256(serialized, usedforsecurity=False).hexdigest()[:12]
+
+
 def render_index(pack):
     """A reviewable list of every finding, small enough to commit.
 
@@ -641,6 +722,8 @@ def render_index(pack):
         f"# Evidence index: {pack['repo']}",
         "",
         f"- Generated by: `{pack['command']}`",
+        f"- Evidence digest: `{pack['findings_digest']}` — must match the "
+        f"pack the proposals were clustered from",
         f"- Window: {pack['since']} to {pack['until'] or 'the present'}",
         f"- Comments read: {pack['generated_from_comments']}",
         "- Findings over the window: "
@@ -764,6 +847,7 @@ def main():
             args.repo,
             pr_number(head),
             head["original_commit_id"],
+            head["created_at"],
             pr_commit_cache,
             commit_cache,
             window_cache,
@@ -856,12 +940,17 @@ def main():
             file=sys.stderr,
         )
     if dropped_by_label.get("accepted"):
+        # Stop rather than warn. A pack written here is usable, and someone
+        # would use it: the counts look whole and the bar would be measured
+        # against a set this run already knows is short.
         print(
             f"ERROR: the cap dropped {dropped_by_label['accepted']} accepted "
-            f"findings, so the three-pull-request bar is counted from a "
-            f"partial set. Raise --max-findings.",
+            f"findings, so the three-pull-request bar would be counted from "
+            f"a partial set. Nothing written. Raise --max-findings "
+            f"(0 removes the cap).",
             file=sys.stderr,
         )
+        sys.exit(2)
 
     pack = {
         "repo": args.repo,
@@ -869,6 +958,11 @@ def main():
         # So the pull request can state how the pack was made, and anyone can
         # make it again.
         "command": "python3 " + " ".join(shlex.quote(a) for a in sys.argv),
+        # Printed in the index too, so the two can be checked against each
+        # other. They are written separately, and a second run in the same
+        # month overwrites one of them, which would otherwise leave a
+        # reviewer reading an index of evidence the proposal never saw.
+        "findings_digest": findings_digest(findings),
         # So a partial sweep cannot be read as full coverage of the window.
         "oldest_comment_reached": reached,
         "window_incomplete": truncated,
