@@ -1,0 +1,1 @@
+{"date": "2026-12-17", "status": "bootstrap", "note": "Decisions only: this file records rules proposed, accepted and declined, so a declined rule is never raised again. It deliberately holds no watermark, because the mining window is always a rolling 90 days recomputed from scratch.", "sources": [], "destination": null}

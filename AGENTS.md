@@ -43,6 +43,10 @@ docker compose exec django python manage.py test
 
 - To review a pull request or your own diff before opening one, use the [oshub-code-review](.agent/skills/oshub-code-review/SKILL.md) skill (`/oshub-review` in Claude Code). It checks the diff against the pitfalls the team has actually hit in reviews and bug tickets and against SOC 2 controls, also runs Claude Code's built-in `/code-review` and merges its findings, and flags pull requests over 2,000 hand-written lines. When a review or a bug turns up a new class of problem, add it to that skill.
 
+## Keeping these instructions current
+
+- To turn the corrections reviewers keep repeating into proposed updates to this file, the skills and the hooks, use the [mine-reviews](.agent/skills/mine-reviews/SKILL.md) skill (`/mine-reviews` in Claude Code). Run it roughly monthly. It reads the last 90 days of inline review comments, works out which findings the team acted on by checking whether the code a comment pointed at changed afterwards, and proposes a rule only where the same underlying mistake recurs across three or more pull requests. Each rule is routed to the narrowest home that fits: a hook when it is mechanically checkable, otherwise the skill that owns that phase, otherwise a nested `AGENTS.md`, and only then this file. It never edits any of them directly: the output is always a draft pull request citing the comments behind each rule, and `.agent/brain/ledger.jsonl` records what was declined so it is never proposed again.
+
 ## Coaching
 
 - For a coaching session on one engineer's recently merged pull requests (their AI Prompt Logs and their code), use the [osdev-mentor](.agent/skills/osdev-mentor/SKILL.md) skill (`/osdev-mentor` in Claude Code). Anyone can run it, on their own work or someone else's. It looks at the last 14 days by default and returns up to 4 top learnings, 4 strengths and 4 areas to improve, prompting tips, and suggested changes to the repository's skills and docs, in the chat.
