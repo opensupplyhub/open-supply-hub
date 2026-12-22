@@ -1058,23 +1058,24 @@ class ClaimLiveCheckEmailTest(ClaimLiveCheckTestBase):
         )
         html = email.alternatives[0][0]
         for fix in (
-            FIX_UPLOAD_DOCUMENT,
             FIX_NAME_AND_COMPANY_DOCUMENT,
             FIX_COMPANY_ADDRESS_DOCUMENT,
         ):
             self.assertIn(FIX_TEXTS[fix], email.body)
             self.assertIn(FIX_TEXTS[fix], html)
+        # The address line already asks for the first document.
+        self.assertNotIn(FIX_TEXTS[FIX_UPLOAD_DOCUMENT], email.body)
+        self.assertNotIn(FIX_TEXTS[FIX_UPLOAD_DOCUMENT], html)
         self.assertIn(link, email.body)
         self.assertIn(link.replace('&', '&amp;'), html)
         self.assertIn('The claim did not pass the automatic check.',
                       email.body)
         for content in (email.body, html):
-            self.assertIn('Fix these 3 things:', content)
-            self.assertNotIn('Fix this:', content)
-            self.assertIn('which can take much longer.', content)
+            self.assertIn('Please upload:', content)
+            self.assertIn('which can take up to 15 business days.', content)
         self.assertIn(
             'You can also leave the claim as it is. A person will review '
-            'it, which can take much longer.',
+            'it, which can take up to 15 business days.',
             email.body,
         )
         self.assertIn(self.facility.name, email.body)
@@ -1106,8 +1107,7 @@ class ClaimLiveCheckEmailTest(ClaimLiveCheckTestBase):
 
         email = mail.outbox[0]
         for content in (email.body, email.alternatives[0][0]):
-            self.assertIn('Fix this:', content)
-            self.assertNotIn('Fix these', content)
+            self.assertIn('Please upload:', content)
             self.assertIn(FIX_TEXTS[FIX_COMPANY_NAME_DOCUMENT], content)
 
     def test_check_settled_by_a_read_is_emailed_once(self):
@@ -1273,11 +1273,11 @@ class ClaimLiveCheckEmailTest(ClaimLiveCheckTestBase):
         email = mail.outbox[0]
         self.assertEqual(email.subject, NOT_PASSED_SUBJECT)
         self.assertIn(
-            'A person will review your claim, which can take much '
-            'longer.',
+            'A person will review your claim, which can take up to '
+            '15 business days.',
             email.body,
         )
-        self.assertNotIn('Fix this:', email.body)
+        self.assertNotIn('Please upload:', email.body)
         self.assertIsNotNone(self.checks().get().emailed_at)
 
     def test_check_whose_review_was_never_requested_sends_nothing(self):
@@ -1341,12 +1341,11 @@ class ClaimLiveCheckEmailTest(ClaimLiveCheckTestBase):
         html = email.alternatives[0][0]
         for content in (email.body, html):
             self.assertIn(
-                'A person will review your claim, which can take much '
-                'longer.',
+                'A person will review your claim, which can take up to '
+                '15 business days.',
                 content,
             )
-            self.assertNotIn('Fix this:', content)
-            self.assertNotIn('Fix these', content)
+            self.assertNotIn('Please upload:', content)
         self.assertIn(
             '/claimed/pending/{}'.format(self.claim.id), email.body
         )
@@ -1481,10 +1480,11 @@ class ClaimLiveCheckEmailTest(ClaimLiveCheckTestBase):
 
         self.assertEqual(len(mail.outbox), 1)
         self.assertIn(
-            'A person will review your claim, which can take much longer.',
+            'A person will review your claim, which can take up to 15 '
+            'business days.',
             mail.outbox[0].body,
         )
-        self.assertNotIn('Fix this:', mail.outbox[0].body)
+        self.assertNotIn('Please upload:', mail.outbox[0].body)
         self.assertEqual(self.checks().get().status, UNAVAILABLE)
 
     def test_result_after_the_late_window_sends_nothing(self):
@@ -1664,7 +1664,7 @@ class ClaimLiveCheckNoResultTest(ClaimLiveCheckTestBase):
             )
             self.assertIn('A person will review your claim', content)
             self.assertNotIn('did not pass', content)
-            self.assertNotIn('Fix this', content)
+            self.assertNotIn('Please upload:', content)
         check = self.check()
         self.assertEqual('failed', check.no_result_reason)
         self.assertIsNotNone(check.emailed_at)

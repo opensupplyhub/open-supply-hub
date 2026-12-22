@@ -59,6 +59,11 @@ const claimAttachmentsUploaderStyles = Object.freeze({
     }),
 });
 
+const UPLOAD_FILE_TEXT = 'Select or drag and drop a PNG, JPG, or PDF file.';
+// For a field whose earlier files were already checked and did not pass.
+const UPLOAD_DIFFERENT_FILE_TEXT =
+    'Select or drag and drop a different PNG, JPG, or PDF file.';
+
 // The upload area outlined in red: a live check fix is about it. The
 // offset keeps the browser's focus ring outside the red border, so the
 // red still shows when the page opens with the focus on this area.
@@ -74,6 +79,7 @@ const ClaimAttachmentsUploader = ({
     files,
     updateUploadFiles,
     flagged,
+    askForDifferent,
 }) => {
     const [errorMessage, setErrorMessage] = useState();
     const fileInputRef = useRef(null);
@@ -191,7 +197,9 @@ const ClaimAttachmentsUploader = ({
                 </SvgIcon>
                 <p style={claimAttachmentsUploaderStyles.primary}>{title}</p>
                 <p style={claimAttachmentsUploaderStyles.secondary}>
-                    Select or drag and drop a PNG, JPG, or PDF file.
+                    {askForDifferent
+                        ? UPLOAD_DIFFERENT_FILE_TEXT
+                        : UPLOAD_FILE_TEXT}
                 </p>
                 <p style={claimAttachmentsUploaderStyles.secondary}>
                     File size must be 5 MB or less; 10 files maximum
@@ -204,6 +212,7 @@ const ClaimAttachmentsUploader = ({
 ClaimAttachmentsUploader.defaultProps = {
     files: [],
     flagged: false,
+    askForDifferent: false,
 };
 
 ClaimAttachmentsUploader.propTypes = {
@@ -212,6 +221,7 @@ ClaimAttachmentsUploader.propTypes = {
     files: PropTypes.arrayOf(PropTypes.object),
     updateUploadFiles: PropTypes.func.isRequired,
     flagged: PropTypes.bool,
+    askForDifferent: PropTypes.bool,
 };
 
 export default ClaimAttachmentsUploader;

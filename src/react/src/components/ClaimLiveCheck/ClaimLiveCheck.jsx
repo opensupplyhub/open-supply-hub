@@ -39,6 +39,8 @@ import {
     LEFT_FOR_REVIEW_TITLE,
     makeFixLabel,
     NO_RESULT_TEXT,
+    NOT_PASSED_DOCUMENTS_TITLE,
+    SAME_DOCUMENTS_TEXT,
     NO_RESULT_TITLE,
     NOT_PASSED_TITLE,
     PANEL_SCROLL_MARGIN_PX,
@@ -52,6 +54,8 @@ import {
 import { claimLiveCheckStyles } from './styles';
 import {
     getContributorCount,
+    getShownFixes,
+    hadDocuments,
     makeFixLink,
     prefersReducedMotion,
 } from './utils';
@@ -227,6 +231,8 @@ const ClaimLiveCheck = ({
 
     if (status === NOT_PASSED) {
         const canCheckAgain = checksLeft > 0;
+        const claimHadDocuments = hadDocuments(fixes);
+        const shownFixes = getShownFixes(fixes);
         return (
             <div
                 className={classes.panelNotPassed}
@@ -234,16 +240,23 @@ const ClaimLiveCheck = ({
                 role="status"
             >
                 <Typography component="h2" className={classes.title}>
-                    {NOT_PASSED_TITLE}
+                    {claimHadDocuments
+                        ? NOT_PASSED_DOCUMENTS_TITLE
+                        : NOT_PASSED_TITLE}
                 </Typography>
                 <Typography className={classes.label}>
-                    {makeFixLabel(fixes.length)}
+                    {makeFixLabel(shownFixes.length, claimHadDocuments)}
                 </Typography>
                 <ul className={classes.fixes}>
-                    {fixes.map(fix => (
+                    {shownFixes.map(fix => (
                         <li key={fix}>{CLAIM_LIVE_CHECK_FIXES[fix].text}</li>
                     ))}
                 </ul>
+                {claimHadDocuments && (
+                    <Typography className={classes.helper}>
+                        {SAME_DOCUMENTS_TEXT}
+                    </Typography>
+                )}
                 <Typography className={classes.label}>
                     {CHOOSE_ONE_LABEL}
                 </Typography>

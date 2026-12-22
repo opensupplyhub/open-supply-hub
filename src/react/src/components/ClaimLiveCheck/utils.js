@@ -5,7 +5,9 @@ import {
     CHECK_AGAIN_QUERY_PARAM,
     CLAIM_LIVE_CHECK_FIXES,
     FACT_LABEL_LOCATION,
+    FIXES_COVERING_NO_DOCUMENTS,
     FIX_QUERY_PARAM,
+    NO_DOCUMENTS_FIX,
 } from './constants';
 
 export const prefersReducedMotion = () =>
@@ -86,6 +88,17 @@ export const parseFixParams = search => {
         checkAgain: params.get(CHECK_AGAIN_QUERY_PARAM) === '1',
     };
 };
+
+// Whether the checked claim had documents. When it had none, the
+// review asks for a first upload and nothing is called "different".
+export const hadDocuments = fixes => !fixes.includes(NO_DOCUMENTS_FIX);
+
+// The fixes to show as lines: the ask for a first document is left out
+// when another line already asks for a document that covers it.
+export const getShownFixes = fixes =>
+    fixes.some(fix => FIXES_COVERING_NO_DOCUMENTS.includes(fix))
+        ? fixes.filter(fix => fix !== NO_DOCUMENTS_FIX)
+        : fixes;
 
 // The fixes grouped by the field they are about, as
 // { field: [fix, ...] }, in the order the fields first appear.
