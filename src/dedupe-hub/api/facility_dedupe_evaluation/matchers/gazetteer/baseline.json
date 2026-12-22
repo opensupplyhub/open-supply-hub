@@ -1,0 +1,9 @@
+{
+  "fields": [
+    {"field": "country", "type": "Exact"},
+    {"field": "name", "type": "String"},
+    {"field": "address", "type": "String"}
+  ],
+  "thresholds": "production",
+  "random_state": 0
+}
