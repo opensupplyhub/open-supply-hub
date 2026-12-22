@@ -81,6 +81,9 @@ def collect_leaf_paths(
     dict, or whose `properties` is missing/empty/not a dict, is treated
     as a leaf, so a malformed `json_schema` gracefully falls back to a
     single partner-field column instead of crashing the whole download.
+
+    Properties explicitly marked `active: false` are skipped entirely,
+    along with anything nested under them. See `_is_inactive_property`.
     '''
     if not isinstance(schema, dict):
         return [prefix] if prefix else []
@@ -91,12 +94,31 @@ def collect_leaf_paths(
 
     paths: List[Tuple[str, ...]] = []
     for key, sub_schema in properties.items():
+        if _is_inactive_property(sub_schema):
+            continue
         next_prefix = (*prefix, key)
         if _has_nested_properties(sub_schema):
             paths.extend(collect_leaf_paths(sub_schema, next_prefix))
         else:
             paths.append(next_prefix)
     return paths
+
+
+def _is_inactive_property(sub_schema: Any) -> bool:
+    '''
+    A Spotlight partner field records each property's own `active` flag
+    inside the schema (OSDEV-3788). Only an explicit `False` hides a
+    property, so schemas that do not carry the key (every field
+    predating Spotlight self-serve) are unchanged.
+
+    This covers the download columns only. `get_partner_fields` in the
+    index details serializer and `__get_partner_field_value` in the v1
+    production-locations view serve the stored value and the whole
+    `json_schema` without consulting these flags, so an inactive
+    property still reaches the API and the location page. Filtering
+    those two paths is still open; see the PR for OSDEV-3788.
+    '''
+    return isinstance(sub_schema, dict) and sub_schema.get('active') is False
 
 
 def _has_nested_properties(sub_schema: Any) -> bool:
