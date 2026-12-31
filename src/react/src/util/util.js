@@ -475,6 +475,7 @@ export const createQueryStringFromSearchFilters = (
         nativeLanguageName = '',
         lists = [],
         combineContributors = '',
+        claimStatus = '',
         boundary = {},
         sortAlgorithm = {},
         claimStatuses = [],
@@ -516,6 +517,8 @@ export const createQueryStringFromSearchFilters = (
         ),
         native_language_name: nativeLanguageName,
         combine_contributors: combineContributors,
+        // Same name and value as the v1 API's claim_status filter.
+        claim_status: claimStatus,
         boundary: isEmpty(boundary) ? '' : JSON.stringify(boundary),
         sort_by: isEmpty(sortAlgorithm) ? '' : sortAlgorithm.value,
         embed: !withEmbed ? '' : '1',
@@ -601,6 +604,7 @@ export const createFiltersFromQueryString = qs => {
         number_of_workers: numberOfWorkers = [],
         native_language_name: nativeLanguageName = '',
         combine_contributors: combineContributors = '',
+        claim_status: claimStatus = '',
         boundary = '',
         sort_by: sortBy = '',
         partner_contributor: rawPartnerContributors = [],
@@ -652,6 +656,9 @@ export const createFiltersFromQueryString = qs => {
         numberOfWorkers: createSelectOptionsFromParams(numberOfWorkers),
         nativeLanguageName,
         combineContributors,
+        // The toggle only turns "claimed only" on; `unclaimed` stays an
+        // API-only value and is ignored in links.
+        claimStatus: claimStatus === 'claimed' ? 'claimed' : '',
         boundary: isEmpty(boundary) ? null : JSON.parse(boundary),
         sortAlgorithm: getAlgorithm(sortBy),
         partnerContributors: normaliseStringArray(

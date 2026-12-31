@@ -4,7 +4,6 @@ import { connect } from 'react-redux';
 import { withRouter } from 'react-router';
 import { Link } from 'react-router-dom';
 import CircularProgress from '@material-ui/core/CircularProgress';
-import LinearProgress from '@material-ui/core/LinearProgress';
 import Typography from '@material-ui/core/Typography';
 import Button from '@material-ui/core/Button';
 import List from '@material-ui/core/List';
@@ -16,9 +15,7 @@ import Checkbox from '@material-ui/core/Checkbox';
 import { withStyles } from '@material-ui/core/styles';
 import get from 'lodash/get';
 import InfiniteAnyHeight from 'react-infinite-any-height';
-import noop from 'lodash/noop';
 
-import CopySearch from './CopySearch';
 import FeatureFlag from './FeatureFlag';
 import ShowOnly from './ShowOnly';
 
@@ -51,10 +48,8 @@ import COLOURS from '../util/COLOURS';
 
 import { filterSidebarStyles } from '../util/styles';
 import BadgeClaimed from './BadgeClaimed';
-import CopyLinkIcon from './CopyLinkIcon';
 import { useResultListHeight } from '../util/useHeightSubtract';
-import DownloadButtonWithFlags from './DownloadButtonWithFlags';
-import LoginRequiredDialog from './LoginRequiredDialog';
+import ClaimedFacilitiesToggle from './ClaimedFacilitiesToggle';
 
 const makeFacilitiesTabStyles = theme => ({
     noResultsTextStyles: Object.freeze({
@@ -106,17 +101,6 @@ const makeFacilitiesTabStyles = theme => ({
         padding: '0.25rem 1.25rem',
         backgroundColor: COLOURS.WHITE,
     }),
-    regularButtonsContainer: {
-        width: 'fit-content',
-        alignItems: 'center',
-    },
-    listHeaderButtonStyles: Object.freeze({
-        height: '45px',
-        margin: '5px 0',
-    }),
-    downloadLabelStyles: Object.freeze({
-        margin: '5px 0',
-    }),
     closureRibbon: Object.freeze({
         marginTop: '5px',
         display: 'inline-block',
@@ -129,19 +113,6 @@ const makeFacilitiesTabStyles = theme => ({
         borderRadius: '4px',
         border: '1px solid rgb(134, 65, 15)',
     }),
-    copyLinkButton: {
-        margin: '5px 16px 5px 0',
-        height: '45px',
-        fontSize: '16px',
-        fontWeight: '900',
-        lineHeight: '20px',
-    },
-    copyLinkButtonContent: {
-        display: 'flex',
-        alignItems: 'center',
-        textTransform: 'none',
-        whiteSpace: 'nowrap',
-    },
     mergeButton: {
         margin: '5px 0',
         padding: '11.5px 16px',
@@ -181,7 +152,6 @@ function FilterSidebarFacilitiesTab({
     data,
     error,
     downloadingCSV,
-    downloadData,
     returnToSearchTab,
     openMergeModal,
     fetchNextPage,
@@ -199,12 +169,7 @@ function FilterSidebarFacilitiesTab({
     updateTargetOSID,
     fetchTargetFacility,
     classes,
-    isSameContributor,
 }) {
-    const [loginRequiredDialogIsOpen, setLoginRequiredDialogIsOpen] = useState(
-        false,
-    );
-
     const [hasScrolled, setHasScrolled] = useState(false);
     const scrollElements = Array.from(
         document.getElementsByClassName('infinite-scroll'),
@@ -305,6 +270,11 @@ function FilterSidebarFacilitiesTab({
                 style={filterSidebarStyles.controlPanelContentStyles}
             >
                 <div className="control-panel__body">
+                    {/* The result count line, which holds the toggle, is
+                        hidden when nothing matches: keep it reachable. */}
+                    <ShowOnly when={!embed}>
+                        <ClaimedFacilitiesToggle band />
+                    </ShowOnly>
                     <Typography
                         variant="body1"
                         className={classes.noResultsTextStyles}
@@ -319,52 +289,16 @@ function FilterSidebarFacilitiesTab({
 
     const facilitiesCount = get(data, 'count', null);
 
-    const progress = facilitiesCount
-        ? (get(downloadData, 'results.rows', []).length * 100) / facilitiesCount
-        : 0;
-
+    // Download and Copy Link sit on the "Facilities" title line and the
+    // claimed toggle on the result count line (FilterSidebarHeader), so
+    // this row is only needed for the moderators' Merge button.
     const listHeaderInsetComponent = (
-        <Grid
-            container
-            className={`${classes.listHeaderStyles} results-height-subtract`}
-        >
-            <Grid container item className={classes.regularButtonsContainer}>
-                {downloadingCSV ? (
-                    <div className={classes.listHeaderButtonStyles}>
-                        <div className={classes.downloadLabelStyles}>
-                            Downloading...
-                        </div>
-                        <LinearProgress
-                            variant="determinate"
-                            value={progress}
-                        />
-                    </div>
-                ) : (
-                    <DownloadButtonWithFlags
-                        embed={!!embed}
-                        facilitiesCount={facilitiesCount}
-                        isSameContributor={!!isSameContributor}
-                        userAllowedRecords={user.allowed_records_number}
-                        setLoginRequiredDialogIsOpen={
-                            setLoginRequiredDialogIsOpen
-                        }
-                        anonymisedOnly={get(data, 'anonymised_only', false)}
-                    />
-                )}
-                <CopySearch>
-                    <Button
-                        variant="outlined"
-                        onClick={noop}
-                        className={classes.copyLinkButton}
-                    >
-                        <div className={classes.copyLinkButtonContent}>
-                            <CopyLinkIcon />
-                            Copy Link
-                        </div>
-                    </Button>
-                </CopySearch>
-            </Grid>
-            <ShowOnly when={!embed && !user.isAnon && user.is_moderation_mode}>
+        <ShowOnly when={!embed && !user.isAnon && user.is_moderation_mode}>
+            <Grid
+                container
+                justify="flex-end"
+                className={`${classes.listHeaderStyles} results-height-subtract`}
+            >
                 <Grid item>
                     <Button
                         className={classes.mergeButton}
@@ -374,8 +308,8 @@ function FilterSidebarFacilitiesTab({
                         Merge
                     </Button>
                 </Grid>
-            </ShowOnly>
-        </Grid>
+            </Grid>
+        </ShowOnly>
     );
 
     const loadingElement = facilities.length !== facilitiesCount && (
@@ -397,7 +331,9 @@ function FilterSidebarFacilitiesTab({
         <>
             {listHeaderInsetComponent}
             <div style={filterSidebarStyles.controlPanelContentStyles}>
-                <List component="div">
+                {/* No top padding: the header's claimed toggle band sits
+                    right on the first result's divider. */}
+                <List component="div" disablePadding>
                     <InfiniteAnyHeight
                         className="infinite-scroll"
                         handleScroll={e => handleScroll(e.scrollTop)}
@@ -565,10 +501,6 @@ function FilterSidebarFacilitiesTab({
                     />
                 </List>
             </div>
-            <LoginRequiredDialog
-                open={loginRequiredDialogIsOpen}
-                onClose={() => setLoginRequiredDialogIsOpen(false)}
-            />
         </>
     );
 }
@@ -579,7 +511,6 @@ FilterSidebarFacilitiesTab.defaultProps = {
     },
     data: null,
     error: null,
-    isSameContributor: false,
 };
 
 FilterSidebarFacilitiesTab.propTypes = {
@@ -598,7 +529,6 @@ FilterSidebarFacilitiesTab.propTypes = {
     updateToMergeOSID: func.isRequired,
     fetchToMergeFacility: func.isRequired,
     updateTargetOSID: func.isRequired,
-    isSameContributor: bool,
     fetchTargetFacility: func.isRequired,
 };
 
@@ -619,15 +549,11 @@ function mapStateToProps({
         scrollTop,
     },
     logDownload: { fetching: downloadingCSV },
-    facilitiesDownload: {
-        facilities: { data: downloadData },
-    },
     embeddedMap: { embed },
 }) {
     return {
         user,
         data,
-        downloadData,
         error,
         fetching,
         filterText,
@@ -638,7 +564,6 @@ function mapStateToProps({
         facilityToMergeOSID,
         scrollTop,
         embed: !!embed,
-        isSameContributor: get(data, 'is_same_contributor', false),
     };
 }
 

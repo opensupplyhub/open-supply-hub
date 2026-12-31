@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { arrayOf, string, bool, shape, number, object } from 'prop-types';
 import { connect } from 'react-redux';
 import includes from 'lodash/includes';
@@ -24,6 +24,7 @@ import {
 } from '../util/constants';
 import { convertFeatureFlagsObjectToListOfActiveFlags } from '../util/util';
 import getTooltipForFacilitiesDownload from '../util/getTooltipForFacilitiesDownload';
+import { makeHeaderIconTooltipStyles } from '../util/styles';
 
 const downloadFacilitiesStyles = theme =>
     Object.freeze({
@@ -37,6 +38,27 @@ const downloadFacilitiesStyles = theme =>
             fontWeight: 900,
             lineHeight: '20px',
             '&:hover': {
+                backgroundColor: theme.palette.action.dark,
+            },
+        }),
+        // Icon-only variant for the results header (OSDEV-2877).
+        compactTooltip: makeHeaderIconTooltipStyles(theme),
+        compactTooltipTitle: Object.freeze({
+            display: 'block',
+            fontWeight: 800,
+        }),
+        // Square icon button, the same size as Copy Link beside it; the
+        // brand yellow keeps Download easy to spot.
+        compactButtonStyles: Object.freeze({
+            width: '40px',
+            height: '40px',
+            minWidth: '40px',
+            margin: 0,
+            padding: 0,
+            border: 'none',
+            backgroundColor: theme.palette.action.main,
+            '&:hover': {
+                border: 'none',
                 backgroundColor: theme.palette.action.dark,
             },
         }),
@@ -74,8 +96,12 @@ const DownloadFacilitiesButton = ({
     facilitiesCount,
     isSameContributor,
     anonymisedOnly,
+    compact,
 }) => {
     const [anchorEl, setAnchorEl] = React.useState(null);
+    // The compact button's hover text opens below it, over the CSV / Excel
+    // menu, so it is shown only while that menu is closed.
+    const [compactTooltipHovered, setCompactTooltipHovered] = useState(false);
     const isPrivateInstance = includes(activeFeatureFlags, PRIVATE_INSTANCE);
 
     const actionContrastText = theme.palette.getContrastText(
@@ -150,13 +176,45 @@ const DownloadFacilitiesButton = ({
         ],
     );
 
+    const buttonLabel =
+        upgrade && !user.isAnon ? 'Purchase More Downloads' : 'Download';
+    const compactLabel =
+        upgrade && !user.isAnon
+            ? 'Purchase More Downloads'
+            : 'Download as CSV or Excel';
+
+    // The icon-only button shows its name on hover, above any limit or
+    // upgrade note the full-size button already shows there.
+    const compactTooltipTitle = (
+        <>
+            <span className={classes.compactTooltipTitle}>{compactLabel}</span>
+            {tooltipTitle || null}
+        </>
+    );
+
     return (
-        <Tooltip title={tooltipTitle} placement="left">
+        <Tooltip
+            title={compact ? compactTooltipTitle : tooltipTitle}
+            placement={compact ? 'bottom' : 'left'}
+            classes={compact ? { tooltip: classes.compactTooltip } : undefined}
+            {...(compact
+                ? {
+                      open: compactTooltipHovered && !anchorEl,
+                      onOpen: () => setCompactTooltipHovered(true),
+                      onClose: () => setCompactTooltipHovered(false),
+                  }
+                : {})}
+        >
             <div>
                 <Button
                     disabled={disabled}
-                    variant="outlined"
-                    className={classes.listHeaderButtonStyles}
+                    variant={compact ? 'text' : 'outlined'}
+                    className={
+                        compact
+                            ? classes.compactButtonStyles
+                            : classes.listHeaderButtonStyles
+                    }
+                    aria-label={compact ? compactLabel : undefined}
                     aria-owns={anchorEl ? 'download-menu' : undefined}
                     aria-haspopup="true"
                     onClick={handleClick}
@@ -169,12 +227,12 @@ const DownloadFacilitiesButton = ({
                                     : actionContrastText
                             }
                         />
-                        <span className={classes.buttonText}>
-                            {upgrade && !user.isAnon
-                                ? 'Purchase More Downloads'
-                                : 'Download'}
-                        </span>
-                        {upgrade ? (
+                        {compact ? null : (
+                            <span className={classes.buttonText}>
+                                {buttonLabel}
+                            </span>
+                        )}
+                        {upgrade || compact ? (
                             ''
                         ) : (
                             <ArrowDropDownIcon
@@ -198,6 +256,7 @@ const DownloadFacilitiesButton = ({
 };
 
 DownloadFacilitiesButton.defaultProps = {
+    compact: false,
     disabled: false,
     upgrade: false,
     userAllowedRecords: FREE_FACILITIES_DOWNLOAD_LIMIT,
@@ -209,6 +268,7 @@ DownloadFacilitiesButton.defaultProps = {
 };
 
 DownloadFacilitiesButton.propTypes = {
+    compact: bool,
     disabled: bool,
     upgrade: bool,
     anonymisedOnly: bool,

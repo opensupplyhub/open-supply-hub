@@ -102,6 +102,22 @@ export const confirmRejectMatchRowStyles = Object.freeze({
     }),
 });
 
+// One look for the hover text of the icon-only buttons in the results
+// header (Download, Copy Link), so both read the same size and font.
+export const makeHeaderIconTooltipStyles = theme =>
+    Object.freeze({
+        fontFamily: theme.typography.fontFamily,
+        fontSize: '0.875rem',
+        lineHeight: 1.4,
+        padding: '8px 12px',
+        maxWidth: '320px',
+        '& p': {
+            margin: '4px 0 0',
+            fontSize: 'inherit',
+            fontFamily: 'inherit',
+        },
+    });
+
 export const filterSidebarStyles = Object.freeze({
     controlPanelContentStyles: Object.freeze({
         height: 'inherit',
@@ -1895,5 +1911,22 @@ export const filterSidebarHeaderStyles = theme =>
         }),
         numberResults: Object.freeze({
             fontWeight: 800,
+        }),
+        // On a narrow results column the icons drop below the title
+        // instead of squeezing it or running off the edge.
+        titleLine: Object.freeze({
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px 12px',
+        }),
+        // The claimed toggle band runs the full width of the header, flush
+        // with its bottom edge.
+        headerWithActions: Object.freeze({
+            paddingBottom: '0 !important',
+        }),
+        toggleBand: Object.freeze({
+            margin: '8px -24px 0',
         }),
     });

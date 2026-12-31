@@ -50,6 +50,11 @@ export const updateNativeLanguageNameFilter = createAction(
 export const updateCombineContributorsFilterOption = createAction(
     'UPDATE_COMBINE_CONTRIBUTORS_FILTER_OPTION',
 );
+// The search page's "Show only claimed facilities" toggle (OSDEV-2877),
+// not the claims dashboard's status filter above.
+export const updateSearchClaimStatusFilter = createAction(
+    'UPDATE_SEARCH_CLAIM_STATUS_FILTER',
+);
 export const updateDataSourceFilter = createAction('UPDATE_DATA_SOURCE_FILTER');
 export const updateModerationStatusFilter = createAction(
     'UPDATE_MODERATION_STATUS_FILTER',

@@ -8,6 +8,8 @@ import FacilityIcon from './FacilityIcon';
 import ResultsSortDropdown from './ResultsSortDropdown';
 import ShowOnly from './ShowOnly';
 import DownloadLimitInfo from './DownloadLimitInfo';
+import ResultsHeaderActions from './ResultsHeaderActions';
+import ClaimedFacilitiesToggle from './ClaimedFacilitiesToggle';
 import FeatureFlag from './FeatureFlag';
 import { filterSidebarHeaderStyles } from '../util/styles';
 import { PRIVATE_INSTANCE } from '../util/constants';
@@ -21,11 +23,24 @@ const FilterSidebarHeader = ({
     user,
     isSameContributor,
     hasAppliedFilters,
+    vectorTileFlagIsActive,
 }) => (
-    <div className={`${classes.header} results-height-subtract`}>
-        <h1 className={classes.headerText}>
-            <FacilityIcon /> Facilities
-        </h1>
+    <div
+        className={`${classes.header} ${
+            vectorTileFlagIsActive && !embed ? classes.headerWithActions : ''
+        } results-height-subtract`}
+    >
+        {/* With vector tiles on, the results list (FilterSidebarFacilitiesTab)
+            has no header row of its own: Download and Copy Link sit on the
+            title line and the claimed toggle in a band under the count. */}
+        <div className={classes.titleLine}>
+            <h1 className={classes.headerText}>
+                <FacilityIcon /> Facilities
+            </h1>
+            <ShowOnly when={vectorTileFlagIsActive}>
+                <ResultsHeaderActions />
+            </ShowOnly>
+        </div>
         <Grid container justify="space-between">
             <Grid item className={multiLine ? classes.numberResults : ''}>
                 {facilitiesCount} results
@@ -36,6 +51,9 @@ const FilterSidebarHeader = ({
                 </Grid>
             </ShowOnly>
         </Grid>
+        <ShowOnly when={vectorTileFlagIsActive && !embed}>
+            <ClaimedFacilitiesToggle band className={classes.toggleBand} />
+        </ShowOnly>
         <ShowOnly
             when={
                 !embed &&
@@ -57,6 +75,7 @@ const FilterSidebarHeader = ({
 
 FilterSidebarHeader.defaultProps = {
     hasAppliedFilters: false,
+    vectorTileFlagIsActive: false,
 };
 
 FilterSidebarHeader.propTypes = {
@@ -67,6 +86,7 @@ FilterSidebarHeader.propTypes = {
     user: userPropType.isRequired,
     isSameContributor: bool.isRequired,
     hasAppliedFilters: bool,
+    vectorTileFlagIsActive: bool,
 };
 
 const mapStateToProps = ({
@@ -77,7 +97,9 @@ const mapStateToProps = ({
     auth: {
         user: { user },
     },
+    featureFlags,
 }) => ({
+    vectorTileFlagIsActive: get(featureFlags, 'flags.vector_tile', false),
     embed,
     facilitiesCount: get(facilities, 'count', null),
     user,
