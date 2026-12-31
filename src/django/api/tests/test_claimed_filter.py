@@ -1,19 +1,27 @@
 from django.contrib.gis.geos import Point
 from django.http import QueryDict
 from django.test import TestCase
+from django.urls import reverse
 from rest_framework import status
 
 from api.models import Contributor, User
 from api.models.facility.claimed_filter import apply_claimed_filter
 from api.models.facility.facility_index import FacilityIndex
-from api.tests.facility_api_test_case_base import FacilityAPITestCaseBase
 from api.serializers.facility.facility_query_params_serializer import (
     FacilityQueryParamsSerializer,
 )
+from api.tests.facility_api_test_case_base import FacilityAPITestCaseBase
 
 
-class ClaimedFilterTest(TestCase):
-    """Tests for the `claimed` facilities search filter."""
+class ClaimStatusFilterTest(TestCase):
+    """
+    `claim_status` narrows the search index by approved claims.
+
+    The name and values match the v1 production-locations API's
+    `claim_status`, so API users and the search page use one vocabulary
+    for "is this location claimed?" across both APIs. An unclaimed
+    location stores an empty `approved_claim_ids`. See OSDEV-2877.
+    """
 
     def setUp(self):
         self.user = User.objects.create(email='test@example.com')
@@ -51,58 +59,62 @@ class ClaimedFilterTest(TestCase):
         )
         return set(queryset.values_list('id', flat=True))
 
-    def test_claimed_true_keeps_only_claimed_facilities(self):
-        self.assertEqual(self._filtered_ids('claimed=true'),
+    def test_claimed_keeps_only_claimed_facilities(self):
+        self.assertEqual(self._filtered_ids('claim_status=claimed'),
                          {self.claimed.id})
 
-    def test_claimed_false_keeps_only_unclaimed_facilities(self):
-        self.assertEqual(self._filtered_ids('claimed=false'),
+    def test_unclaimed_keeps_only_unclaimed_facilities(self):
+        self.assertEqual(self._filtered_ids('claim_status=unclaimed'),
                          {self.unclaimed.id})
 
-    def test_numeric_and_mixed_case_values_are_accepted(self):
-        self.assertEqual(self._filtered_ids('claimed=1'), {self.claimed.id})
-        self.assertEqual(self._filtered_ids('claimed=TRUE'),
-                         {self.claimed.id})
-        self.assertEqual(self._filtered_ids('claimed=0'),
-                         {self.unclaimed.id})
+    def test_both_values_apply_no_filter(self):
+        self.assertEqual(
+            self._filtered_ids('claim_status=claimed&claim_status=unclaimed'),
+            {self.claimed.id, self.unclaimed.id},
+        )
 
-    def test_every_spelling_the_serializer_accepts_is_applied(self):
-        for value in ('yes', 'on', 't', 'y'):
-            self.assertEqual(self._filtered_ids(f'claimed={value}'),
-                             {self.claimed.id}, value)
-        for value in ('no', 'off', 'f', 'n'):
-            self.assertEqual(self._filtered_ids(f'claimed={value}'),
-                             {self.unclaimed.id}, value)
-
-    def test_absent_param_leaves_queryset_unfiltered(self):
+    def test_absent_param_applies_no_filter(self):
         self.assertEqual(self._filtered_ids(''),
                          {self.claimed.id, self.unclaimed.id})
 
 
-class ClaimedQueryParamValidationTest(TestCase):
-    def test_absent_claimed_is_not_read_as_false(self):
-        serializer = FacilityQueryParamsSerializer(data=QueryDict(''))
-        self.assertTrue(serializer.is_valid())
-        self.assertIsNone(serializer.validated_data.get('claimed'))
+class ClaimStatusQueryParamValidationTest(TestCase):
+    """
+    The serializer accepts the values this endpoint supports and rejects
+    the rest, including v1's `pending`, which needs the claims table and
+    is not supported on /api/facilities/ yet (OSDEV-2877).
+    """
 
-    def test_invalid_claimed_value_is_rejected(self):
+    def _errors(self, query_string):
         serializer = FacilityQueryParamsSerializer(
-            data=QueryDict('claimed=maybe'))
-        self.assertFalse(serializer.is_valid())
-        self.assertIn('claimed', serializer.errors)
+            data=QueryDict(query_string))
+        serializer.is_valid()
+        return serializer.errors
+
+    def test_supported_values_are_accepted(self):
+        for query in ('', 'claim_status=claimed', 'claim_status=unclaimed',
+                      'claim_status=claimed&claim_status=unclaimed'):
+            self.assertNotIn('claim_status', self._errors(query), query)
+
+    def test_unsupported_values_are_rejected(self):
+        for query in ('claim_status=pending', 'claim_status=maybe',
+                      'claim_status=true'):
+            self.assertIn('claim_status', self._errors(query), query)
 
 
-class ClaimedFilterFacilitiesEndpointTest(FacilityAPITestCaseBase):
-    """`claimed` on the old /api/facilities/ endpoint the search page uses."""
-
-    facilities_url = '/api/facilities/'
+class ClaimStatusFacilitiesEndpointTest(FacilityAPITestCaseBase):
+    """
+    `claim_status` on GET /api/facilities/, the old API the search page
+    uses for its results, map tiles and downloads (OSDEV-2877).
+    """
 
     def setUp(self):
         super().setUp()
+        self.url = reverse('facility-list')
         self.client.login(email=self.user_email, password=self.user_password)
 
     def _ids(self, query):
-        response = self.client.get(self.facilities_url, query)
+        response = self.client.get(self.url, query)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         return [f['id'] for f in response.data['features']]
 
@@ -112,14 +124,18 @@ class ClaimedFilterFacilitiesEndpointTest(FacilityAPITestCaseBase):
 
     def test_unclaimed_facility_is_only_in_unclaimed_results(self):
         self.assertIn(self.facility.id, self._ids({}))
-        self.assertIn(self.facility.id, self._ids({'claimed': 'false'}))
-        self.assertNotIn(self.facility.id, self._ids({'claimed': 'true'}))
+        self.assertIn(self.facility.id,
+                      self._ids({'claim_status': 'unclaimed'}))
+        self.assertNotIn(self.facility.id,
+                         self._ids({'claim_status': 'claimed'}))
 
     def test_claimed_facility_is_only_in_claimed_results(self):
         self._mark_claimed()
-        self.assertIn(self.facility.id, self._ids({'claimed': 'true'}))
-        self.assertNotIn(self.facility.id, self._ids({'claimed': 'false'}))
+        self.assertIn(self.facility.id,
+                      self._ids({'claim_status': 'claimed'}))
+        self.assertNotIn(self.facility.id,
+                         self._ids({'claim_status': 'unclaimed'}))
 
-    def test_invalid_claimed_value_returns_400(self):
-        response = self.client.get(self.facilities_url, {'claimed': 'maybe'})
+    def test_unsupported_value_returns_400(self):
+        response = self.client.get(self.url, {'claim_status': 'pending'})
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)

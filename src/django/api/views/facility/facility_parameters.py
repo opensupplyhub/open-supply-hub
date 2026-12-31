@@ -203,13 +203,16 @@ facilities_list_parameters = [
         ),
     ),
     Parameter(
-        'claimed',
+        'claim_status',
         IN_QUERY,
-        type=TYPE_BOOLEAN,
+        type=TYPE_STRING,
+        enum=['claimed', 'unclaimed'],
         required=False,
         description=(
-            'If true, return only facilities with an approved claim. '
-            'If false, return only facilities without one.'
+            'Filter by claim status, as in the v1 production-locations API: '
+            '`claimed` returns only facilities with an approved claim, '
+            '`unclaimed` only those without one. Repeat the parameter to '
+            'pass both, which applies no filter.'
         ),
     ),
     Parameter(

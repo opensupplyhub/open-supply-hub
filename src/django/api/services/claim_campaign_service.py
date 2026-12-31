@@ -7,7 +7,7 @@ from django.utils import timezone
 from django.db.models import Exists, OuterRef, Q
 from waffle import get_waffle_flag_model, switch_is_active
 
-from api.constants import FacilityClaimStatuses
+from api.constants import FacilitiesQueryParams, FacilityClaimStatuses
 from api.models.facility.claim_campaign import CAMPAIGN_CODE_REGEX
 from api.models import (
     ClaimCampaign,
@@ -42,6 +42,15 @@ NON_FILTER_SEARCH_PARAMS = frozenset({
     'embed',
     'detail',
     'combine_contributors',
+})
+
+# Filters that still narrow the results but are too broad to count as a
+# search on their own: `claim_status=unclaimed` matches nearly every
+# facility, so alone it would let a brand pull the whole index into the
+# candidate search that the at-least-one-filter rule is there to prevent
+# (OSDEV-2877).
+BROAD_FILTER_SEARCH_PARAMS = frozenset({
+    FacilitiesQueryParams.CLAIM_STATUS,
 })
 
 # The only Facility fields a supplier row needs. Loading just these (with
@@ -260,6 +269,7 @@ def has_search_filter(query_params):
         value.strip()
         for key in query_params.keys()
         if key not in NON_FILTER_SEARCH_PARAMS
+        and key not in BROAD_FILTER_SEARCH_PARAMS
         for value in query_params.getlist(key)
     )
 
