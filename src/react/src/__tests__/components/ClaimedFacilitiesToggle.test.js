@@ -75,6 +75,30 @@ describe('ClaimedFacilitiesToggle', () => {
         ]);
     });
 
+    it('in a band, says what is shown when on', () => {
+        const store = makeStore('true');
+        const { getByText } = render(
+            <Provider store={store}>
+                <MemoryRouter>
+                    <ClaimedFacilitiesToggle band />
+                </MemoryRouter>
+            </Provider>,
+        );
+        expect(getByText('Showing only claimed facilities')).toBeInTheDocument();
+    });
+
+    it('in a band, offers the filter when off', () => {
+        const store = makeStore('');
+        const { getByText } = render(
+            <Provider store={store}>
+                <MemoryRouter>
+                    <ClaimedFacilitiesToggle band />
+                </MemoryRouter>
+            </Provider>,
+        );
+        expect(getByText('Show only claimed facilities')).toBeInTheDocument();
+    });
+
     it('is disabled while results are loading', () => {
         const { getByTestId } = renderToggle(makeStore('', true));
         expect(getByTestId('claimed-facilities-toggle').disabled).toBe(true);

@@ -48,10 +48,10 @@ const styles = theme =>
                 color: COLOURS.GREEN_TEXT,
             },
         }),
-        // Material UI 3 colours a color="primary" switch in `colorPrimary`
-        // (the knob) and the `bar` after it (the track), so the greens are
-        // set there to win over the theme's purple.
-        colorPrimary: Object.freeze({
+        // The band's switch uses color="default", so the theme's purple
+        // never applies; checked, its knob (`switchBase`) and track (`bar`,
+        // Material UI 3's name for it) take the claimed badge's greens.
+        switchBase: Object.freeze({
             '&$checked': {
                 color: COLOURS.GREEN_TEXT,
                 '& + $bar': {
@@ -81,11 +81,11 @@ function ClaimedFacilitiesToggle({
             classes={{ root: classes.root, label: classes.label }}
             control={
                 <Switch
-                    color="primary"
+                    color={band ? 'default' : 'primary'}
                     classes={
                         band
                             ? {
-                                  colorPrimary: classes.colorPrimary,
+                                  switchBase: classes.switchBase,
                                   checked: classes.checked,
                                   bar: classes.bar,
                               }
@@ -98,12 +98,22 @@ function ClaimedFacilitiesToggle({
                 />
             }
             label={
-                <>
-                    {band && claimedOnly ? (
-                        <BadgeClaimed color={COLOURS.GREEN_TEXT} />
-                    ) : null}
-                    {label}
-                </>
+                band ? (
+                    <>
+                        <BadgeClaimed
+                            color={
+                                claimedOnly
+                                    ? COLOURS.GREEN_TEXT
+                                    : COLOURS.DARK_GREY
+                            }
+                        />
+                        {claimedOnly
+                            ? 'Showing only claimed facilities'
+                            : label}
+                    </>
+                ) : (
+                    label
+                )
             }
         />
     );
