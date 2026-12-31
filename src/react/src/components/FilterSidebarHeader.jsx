@@ -8,6 +8,8 @@ import FacilityIcon from './FacilityIcon';
 import ResultsSortDropdown from './ResultsSortDropdown';
 import ShowOnly from './ShowOnly';
 import DownloadLimitInfo from './DownloadLimitInfo';
+import ResultsHeaderActions from './ResultsHeaderActions';
+import ClaimedFacilitiesToggle from './ClaimedFacilitiesToggle';
 import FeatureFlag from './FeatureFlag';
 import { filterSidebarHeaderStyles } from '../util/styles';
 import { PRIVATE_INSTANCE } from '../util/constants';
@@ -21,14 +23,37 @@ const FilterSidebarHeader = ({
     user,
     isSameContributor,
     hasAppliedFilters,
+    vectorTileFlagIsActive,
 }) => (
-    <div className={`${classes.header} results-height-subtract`}>
-        <h1 className={classes.headerText}>
-            <FacilityIcon /> Facilities
-        </h1>
-        <Grid container justify="space-between">
-            <Grid item className={multiLine ? classes.numberResults : ''}>
-                {facilitiesCount} results
+    <div
+        className={`${classes.header} ${
+            vectorTileFlagIsActive ? classes.headerWithActions : ''
+        } results-height-subtract`}
+    >
+        {/* With vector tiles on, the results list (FilterSidebarFacilitiesTab)
+            has no header row of its own: Download and Copy Link sit on the
+            title line and the claimed toggle on the count line. */}
+        <div className={classes.titleLine}>
+            <h1 className={classes.headerText}>
+                <FacilityIcon /> Facilities
+            </h1>
+            <ShowOnly when={vectorTileFlagIsActive}>
+                <ResultsHeaderActions />
+            </ShowOnly>
+        </div>
+        <Grid
+            container
+            justify="space-between"
+            alignItems="center"
+            className={classes.countRow}
+        >
+            <Grid item className={classes.countLine}>
+                <span className={multiLine ? classes.numberResults : ''}>
+                    {facilitiesCount} results
+                </span>
+                <ShowOnly when={vectorTileFlagIsActive && !embed}>
+                    <ClaimedFacilitiesToggle label="Claimed only" />
+                </ShowOnly>
             </Grid>
             <ShowOnly when={!embed}>
                 <Grid item>
@@ -57,6 +82,7 @@ const FilterSidebarHeader = ({
 
 FilterSidebarHeader.defaultProps = {
     hasAppliedFilters: false,
+    vectorTileFlagIsActive: false,
 };
 
 FilterSidebarHeader.propTypes = {
@@ -67,6 +93,7 @@ FilterSidebarHeader.propTypes = {
     user: userPropType.isRequired,
     isSameContributor: bool.isRequired,
     hasAppliedFilters: bool,
+    vectorTileFlagIsActive: bool,
 };
 
 const mapStateToProps = ({
@@ -77,7 +104,9 @@ const mapStateToProps = ({
     auth: {
         user: { user },
     },
+    featureFlags,
 }) => ({
+    vectorTileFlagIsActive: get(featureFlags, 'flags.vector_tile', false),
     embed,
     facilitiesCount: get(facilities, 'count', null),
     user,

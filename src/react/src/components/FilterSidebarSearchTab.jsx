@@ -5,7 +5,6 @@ import { withRouter } from 'react-router';
 import Button from '@material-ui/core/Button';
 import ReplayIcon from '@material-ui/icons/Replay';
 import CircularProgress from '@material-ui/core/CircularProgress';
-import Tooltip from '@material-ui/core/Tooltip';
 import { withStyles } from '@material-ui/core/styles';
 import get from 'lodash/get';
 
@@ -49,7 +48,6 @@ import { useFilterListHeight } from '../util/useHeightSubtract';
 
 import {
     FACILITIES_REQUEST_PAGE_SIZE,
-    EXTENDED_FIELDS_EXPLANATORY_TEXT,
     PRIVATE_INSTANCE,
 } from '../util/constants';
 
@@ -120,6 +118,7 @@ function FilterSidebarSearchTab({
     contributorTypes,
     countries,
     sectors,
+    claimed,
     parentCompany,
     facilityType,
     processingType,
@@ -131,7 +130,6 @@ function FilterSidebarSearchTab({
     vectorTileFlagIsActive,
     embed,
     classes,
-    embedExtendedFields,
     partnerContributors,
 }) {
     const filterListHeight = useFilterListHeight();
@@ -151,6 +149,7 @@ function FilterSidebarSearchTab({
         contributors,
         countries,
         sectors,
+        claimed,
         partnerContributors,
     ]);
 
@@ -246,25 +245,6 @@ function FilterSidebarSearchTab({
                 <div style={{ margin: '6px 0', display: 'flex' }}>
                     {searchResetButtonGroup()}
                 </div>
-                <ShowOnly when={!embed || embedExtendedFields.length}>
-                    <div className="form__field">
-                        <ShowOnly when={!embed}>
-                            <div className="form__info">
-                                Contributor type · Parent company · Facility
-                                type · Processing type · Product type · Number
-                                of workers{' '}
-                                <Tooltip
-                                    title={EXTENDED_FIELDS_EXPLANATORY_TEXT}
-                                    classes={{ tooltip: classes.tooltip }}
-                                >
-                                    <i
-                                        className={`${classes.icon} fas fa-fw fa-info-circle`}
-                                    />
-                                </Tooltip>
-                            </div>
-                        </ShowOnly>
-                    </div>
-                </ShowOnly>
             </div>
 
             <div
@@ -303,6 +283,7 @@ FilterSidebarSearchTab.propTypes = {
     fetchingOptions: bool.isRequired,
     vectorTileFlagIsActive: bool.isRequired,
     partnerContributors: array.isRequired,
+    claimed: string.isRequired,
 };
 
 function mapStateToProps({
@@ -316,6 +297,7 @@ function mapStateToProps({
         contributorTypes,
         countries,
         sectors,
+        claimed,
         parentCompany,
         facilityType,
         processingType,
@@ -329,7 +311,7 @@ function mapStateToProps({
         facilities: { fetching: fetchingFacilities },
     },
     featureFlags,
-    embeddedMap: { embed, config },
+    embeddedMap: { embed },
 }) {
     const vectorTileFlagIsActive = get(
         featureFlags,
@@ -344,6 +326,7 @@ function mapStateToProps({
         contributorTypes,
         countries,
         sectors,
+        claimed,
         parentCompany,
         facilityType,
         processingType,
@@ -354,7 +337,6 @@ function mapStateToProps({
         boundary,
         fetchingOptions: fetchingContributors || fetchingCountries,
         embed: !!embed,
-        embedExtendedFields: config.extended_fields,
         partnerContributors,
     };
 }

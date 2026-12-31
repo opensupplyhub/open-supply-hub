@@ -11,6 +11,7 @@ function DownloadButtonWithFlags({
     userAllowedRecords,
     setLoginRequiredDialogIsOpen,
     anonymisedOnly,
+    compact,
 }) {
     const count = facilitiesCount == null ? 0 : facilitiesCount;
 
@@ -33,6 +34,7 @@ function DownloadButtonWithFlags({
                     facilitiesCount={count}
                     isSameContributor={isSameContributor}
                     anonymisedOnly={anonymisedOnly}
+                    compact={compact}
                 />
             }
         >
@@ -43,6 +45,7 @@ function DownloadButtonWithFlags({
                 facilitiesCount={count}
                 isSameContributor={isSameContributor}
                 anonymisedOnly={anonymisedOnly}
+                compact={compact}
             />
         </FeatureFlag>
     );
@@ -55,9 +58,11 @@ DownloadButtonWithFlags.propTypes = {
     userAllowedRecords: number.isRequired,
     setLoginRequiredDialogIsOpen: func.isRequired,
     anonymisedOnly: bool,
+    compact: bool,
 };
 
 DownloadButtonWithFlags.defaultProps = {
+    compact: false,
     facilitiesCount: 0,
     isSameContributor: false,
     anonymisedOnly: false,

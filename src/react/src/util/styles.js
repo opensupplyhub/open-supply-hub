@@ -102,6 +102,22 @@ export const confirmRejectMatchRowStyles = Object.freeze({
     }),
 });
 
+// One look for the hover text of the icon-only buttons in the results
+// header (Download, Copy Link), so both read the same size and font.
+export const makeHeaderIconTooltipStyles = theme =>
+    Object.freeze({
+        fontFamily: theme.typography.fontFamily,
+        fontSize: '0.875rem',
+        lineHeight: 1.4,
+        padding: '8px 12px',
+        maxWidth: '320px',
+        '& p': {
+            margin: '4px 0 0',
+            fontSize: 'inherit',
+            fontFamily: 'inherit',
+        },
+    });
+
 export const filterSidebarStyles = Object.freeze({
     controlPanelContentStyles: Object.freeze({
         height: 'inherit',
@@ -1895,5 +1911,27 @@ export const filterSidebarHeaderStyles = theme =>
         }),
         numberResults: Object.freeze({
             fontWeight: 800,
+        }),
+        titleLine: Object.freeze({
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px',
+        }),
+        countLine: Object.freeze({
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: '4px 16px',
+        }),
+        countRow: Object.freeze({}),
+        // With the toggle on the count line: 8px above it here, and 8px
+        // below from the results list's own top padding, so the line sits
+        // evenly between the title and the first result.
+        headerWithActions: Object.freeze({
+            paddingBottom: '0 !important',
+            '& $countRow': {
+                marginTop: '8px',
+            },
         }),
     });

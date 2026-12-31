@@ -18,7 +18,11 @@ import SectorFilter from './Filters/SectorFilter';
 import DataPartnersFilter from './Filters/DataPartnersFilter/DataPartnersFilter';
 import TitledDrawer from './TitledDrawer';
 
-import { resetAllFilters, resetDrawerFilters } from '../actions/filters';
+import {
+    resetAllFilters,
+    resetDrawerFilters,
+    updateClaimedFilter,
+} from '../actions/filters';
 
 import { recordSearchTabResetButtonClick } from '../actions/ui';
 
@@ -438,8 +442,13 @@ export function mapDispatchToProps(dispatch, { history: { replace } }) {
                     filters,
                     embeddedMap: { embed },
                 } = getState();
+                // The homepage doesn't show the results page's "Claimed only"
+                // switch, so a search started here never keeps it on.
+                if (filters.claimed) {
+                    dispatch(updateClaimedFilter(''));
+                }
                 const queryString = createQueryStringFromSearchFilters(
-                    filters,
+                    { ...filters, claimed: '' },
                     embed,
                 );
                 const querySuffix = queryString ? `?${queryString}` : '';

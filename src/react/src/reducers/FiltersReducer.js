@@ -27,6 +27,7 @@ import {
     updateDataSourceFilter,
     updateModerationStatusFilter,
     setPartnerContributorFilter,
+    updateClaimedFilter,
 } from '../actions/filters';
 
 import {
@@ -65,6 +66,7 @@ const initialState = Object.freeze({
     moderationStatuses: Object.freeze([]),
     nativeLanguageName: '',
     combineContributors: '',
+    claimed: '',
     boundary: null,
     lists: Object.freeze([]),
     partnerContributors: Object.freeze([]),
@@ -150,6 +152,10 @@ export default createReducer(
         [updateCombineContributorsFilterOption]: (state, payload) =>
             update(state, {
                 combineContributors: { $set: payload },
+            }),
+        [updateClaimedFilter]: (state, payload) =>
+            update(state, {
+                claimed: { $set: payload },
             }),
         [updateBoundaryFilter]: (state, payload) =>
             update(state, {
