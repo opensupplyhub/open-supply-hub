@@ -118,7 +118,7 @@ function FilterSidebarSearchTab({
     contributorTypes,
     countries,
     sectors,
-    claimed,
+    claimStatus,
     parentCompany,
     facilityType,
     processingType,
@@ -149,7 +149,7 @@ function FilterSidebarSearchTab({
         contributors,
         countries,
         sectors,
-        claimed,
+        claimStatus,
         partnerContributors,
     ]);
 
@@ -283,7 +283,7 @@ FilterSidebarSearchTab.propTypes = {
     fetchingOptions: bool.isRequired,
     vectorTileFlagIsActive: bool.isRequired,
     partnerContributors: array.isRequired,
-    claimed: string.isRequired,
+    claimStatus: string.isRequired,
 };
 
 function mapStateToProps({
@@ -297,7 +297,7 @@ function mapStateToProps({
         contributorTypes,
         countries,
         sectors,
-        claimed,
+        claimStatus,
         parentCompany,
         facilityType,
         processingType,
@@ -326,7 +326,7 @@ function mapStateToProps({
         contributorTypes,
         countries,
         sectors,
-        claimed,
+        claimStatus,
         parentCompany,
         facilityType,
         processingType,

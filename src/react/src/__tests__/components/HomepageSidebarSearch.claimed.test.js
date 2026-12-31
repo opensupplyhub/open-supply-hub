@@ -2,14 +2,14 @@ import configureStore from 'redux-mock-store';
 import thunk from 'redux-thunk';
 
 import { mapDispatchToProps } from '../../components/HomepageSidebarSearch';
-import { updateClaimedFilter } from '../../actions/filters';
+import { updateSearchClaimStatusFilter } from '../../actions/filters';
 
 const mockStore = configureStore([thunk]);
 
 describe('HomepageSidebarSearch with the claimed filter on', () => {
-    it('starts a new search without claimed=true and turns the filter off', () => {
+    it('starts a new search without claim_status and turns the filter off', () => {
         const store = mockStore({
-            filters: { claimed: 'true', countries: [{ value: 'BD', label: 'BD' }] },
+            filters: { claimStatus: 'claimed', countries: [{ value: 'BD', label: 'BD' }] },
             embeddedMap: { embed: false },
         });
         const replace = jest.fn();
@@ -19,10 +19,10 @@ describe('HomepageSidebarSearch with the claimed filter on', () => {
 
         searchForFacilities();
 
-        expect(store.getActions()).toContainEqual(updateClaimedFilter(''));
+        expect(store.getActions()).toContainEqual(updateSearchClaimStatusFilter(''));
         expect(replace).toHaveBeenCalledTimes(1);
         const [url] = replace.mock.calls[0];
         expect(url).toContain('countries=BD');
-        expect(url).not.toContain('claimed');
+        expect(url).not.toContain('claim_status');
     });
 });

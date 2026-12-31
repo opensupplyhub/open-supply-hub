@@ -9,7 +9,7 @@ import noop from 'lodash/noop';
 import BadgeClaimed from './BadgeClaimed';
 import COLOURS from '../util/COLOURS';
 
-import { updateClaimedFilter } from '../actions/filters';
+import { updateSearchClaimStatusFilter } from '../actions/filters';
 import { fetchFacilities } from '../actions/facilities';
 import { FACILITIES_REQUEST_PAGE_SIZE } from '../util/constants';
 
@@ -63,7 +63,8 @@ const styles = theme =>
         bar: Object.freeze({}),
     });
 
-// Sends `claimed=true` to the old /api/facilities/ API when on, and drops
+// Sends `claim_status=claimed` to the old /api/facilities/ API when on
+// (the v1 API's name and value), and drops
 // the param when off, then reruns the current search. Unlike the Search
 // button, a single result does not open that facility's page: the user
 // stays on the list, next to the switch.
@@ -149,12 +150,12 @@ ClaimedFacilitiesToggle.propTypes = {
 };
 
 const mapStateToProps = ({
-    filters: { claimed },
+    filters: { claimStatus },
     facilities: {
         facilities: { fetching, isInfiniteLoading },
     },
 }) => ({
-    claimedOnly: claimed === 'true',
+    claimedOnly: claimStatus === 'claimed',
     // A next-page request still in flight would append the old search's
     // results to the new list.
     disabled: fetching || isInfiniteLoading,
@@ -162,7 +163,7 @@ const mapStateToProps = ({
 
 const mapDispatchToProps = dispatch => ({
     onToggle: checked => {
-        dispatch(updateClaimedFilter(checked ? 'true' : ''));
+        dispatch(updateSearchClaimStatusFilter(checked ? 'claimed' : ''));
         return dispatch(
             fetchFacilities({
                 pageSize: FACILITIES_REQUEST_PAGE_SIZE,

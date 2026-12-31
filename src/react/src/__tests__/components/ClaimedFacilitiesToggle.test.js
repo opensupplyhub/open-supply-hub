@@ -7,13 +7,13 @@ import thunk from 'redux-thunk';
 
 import ClaimedFacilitiesToggle from '../../components/ClaimedFacilitiesToggle';
 import * as facilitiesActions from '../../actions/facilities';
-import { updateClaimedFilter } from '../../actions/filters';
+import { updateSearchClaimStatusFilter } from '../../actions/filters';
 
 const mockStore = configureStore([thunk]);
 
-const makeStore = (claimed, fetching = false, isInfiniteLoading = false) =>
+const makeStore = (claimStatus, fetching = false, isInfiniteLoading = false) =>
     mockStore({
-        filters: { claimed },
+        filters: { claimStatus },
         facilities: { facilities: { fetching, isInfiniteLoading } },
     });
 
@@ -45,38 +45,38 @@ describe('ClaimedFacilitiesToggle', () => {
         expect(getByTestId('claimed-facilities-toggle').checked).toBe(false);
     });
 
-    it('is on when claimed=true is set', () => {
-        const { getByTestId } = renderToggle(makeStore('true'));
+    it('is on when claim_status=claimed is set', () => {
+        const { getByTestId } = renderToggle(makeStore('claimed'));
         expect(getByTestId('claimed-facilities-toggle').checked).toBe(true);
     });
 
-    it('turning it on sets claimed=true and reruns the search', () => {
+    it('turning it on sets claim_status=claimed and reruns the search', () => {
         const store = makeStore('');
         const { getByTestId } = renderToggle(store);
 
         fireEvent.click(getByTestId('claimed-facilities-toggle'));
 
         expect(store.getActions()).toEqual([
-            updateClaimedFilter('true'),
+            updateSearchClaimStatusFilter('claimed'),
             { type: 'FETCH_FACILITIES_STUB' },
         ]);
         expect(fetchSpy).toHaveBeenCalledTimes(1);
     });
 
     it('turning it off clears the claimed filter and reruns the search', () => {
-        const store = makeStore('true');
+        const store = makeStore('claimed');
         const { getByTestId } = renderToggle(store);
 
         fireEvent.click(getByTestId('claimed-facilities-toggle'));
 
         expect(store.getActions()).toEqual([
-            updateClaimedFilter(''),
+            updateSearchClaimStatusFilter(''),
             { type: 'FETCH_FACILITIES_STUB' },
         ]);
     });
 
     it('in a band, says what is shown when on', () => {
-        const store = makeStore('true');
+        const store = makeStore('claimed');
         const { getByText } = render(
             <Provider store={store}>
                 <MemoryRouter>

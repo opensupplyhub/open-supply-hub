@@ -21,7 +21,7 @@ import TitledDrawer from './TitledDrawer';
 import {
     resetAllFilters,
     resetDrawerFilters,
-    updateClaimedFilter,
+    updateSearchClaimStatusFilter,
 } from '../actions/filters';
 
 import { recordSearchTabResetButtonClick } from '../actions/ui';
@@ -444,11 +444,11 @@ export function mapDispatchToProps(dispatch, { history: { replace } }) {
                 } = getState();
                 // The homepage doesn't show the results page's "Claimed only"
                 // switch, so a search started here never keeps it on.
-                if (filters.claimed) {
-                    dispatch(updateClaimedFilter(''));
+                if (filters.claimStatus) {
+                    dispatch(updateSearchClaimStatusFilter(''));
                 }
                 const queryString = createQueryStringFromSearchFilters(
-                    { ...filters, claimed: '' },
+                    { ...filters, claimStatus: '' },
                     embed,
                 );
                 const querySuffix = queryString ? `?${queryString}` : '';
