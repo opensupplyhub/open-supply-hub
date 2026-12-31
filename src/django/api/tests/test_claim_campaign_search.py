@@ -108,6 +108,24 @@ class ClaimCampaignSearchTest(ClaimCampaignRosterBaseTest):
         response = self.search("sort_by=name_asc")
         self.assertEqual(400, response.status_code)
 
+    def test_claim_status_alone_is_not_a_search(self):
+        # claim_status=unclaimed matches nearly every facility, so on its
+        # own it must not count as the required filter (OSDEV-2877).
+        for query in ("claim_status=unclaimed", "claim_status=claimed"):
+            self.assertEqual(400, self.search(query).status_code, query)
+
+    def test_claim_status_narrows_a_real_search(self):
+        unclaimed = self.search("countries=VN&claim_status=unclaimed")
+        self.assertEqual(200, unclaimed.status_code)
+        self.assertEqual(
+            [self.not_mine.id],
+            [s["os_id"] for s in unclaimed.json()["suppliers"]],
+        )
+
+        claimed = self.search("countries=VN&claim_status=claimed")
+        self.assertEqual(200, claimed.status_code)
+        self.assertEqual(0, claimed.json()["count"])
+
     @override_flag(SELF_SERVE, active=False)
     def test_search_is_hidden_without_the_flag(self):
         self.assertEqual(404, self.search("countries=VN").status_code)

@@ -1,11 +1,14 @@
 from rest_framework.serializers import (
     BooleanField,
     CharField,
+    ChoiceField,
     IntegerField,
     ListField,
     Serializer,
     ValidationError,
 )
+
+from api.constants import FacilityClaimStatusFilterValues
 
 
 DETAIL_PROVENANCE_DATA_REQUIRES_DETAIL = (
@@ -41,6 +44,12 @@ class FacilityQueryParamsSerializer(Serializer):
     number_of_public_contributors = BooleanField(default=False, required=False)
     sort_by = CharField(default=None, required=False)
     embed = IntegerField(default=0, required=False)
+    # Same name and values as the v1 API's `claim_status` (OSDEV-2877);
+    # v1's `pending` is not supported on this endpoint yet.
+    claim_status = ListField(
+        child=ChoiceField(choices=FacilityClaimStatusFilterValues.ALL),
+        required=False,
+    )
 
     def validate(self, attrs):
         if attrs.get('detail_provenance_data') and not attrs.get('detail'):
