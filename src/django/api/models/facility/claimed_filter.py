@@ -1,39 +1,32 @@
-from rest_framework.fields import BooleanField
-
-from api.constants import FacilitiesQueryParams
-
-# The same spellings FacilityQueryParamsSerializer.claimed (a DRF
-# BooleanField) accepts, so a value that passes validation is never
-# silently ignored here.
-CLAIMED_TRUE_VALUES = frozenset(
-    str(v).lower() for v in BooleanField.TRUE_VALUES
-)
-CLAIMED_FALSE_VALUES = frozenset(
-    str(v).lower() for v in BooleanField.FALSE_VALUES
+from api.constants import (
+    FacilitiesQueryParams,
+    FacilityClaimStatusFilterValues,
 )
 
 
 def apply_claimed_filter(facilities_queryset, params):
     """
-    Narrow a FacilityIndex queryset by the `claimed` query param.
+    Narrow a FacilityIndex queryset by the `claim_status` query param.
 
-    `claimed=true` keeps facilities with at least one approved claim;
-    `claimed=false` keeps those with none. Any other value, or no value,
-    leaves the queryset unchanged: FacilityQueryParamsSerializer rejects
-    bad values on the endpoints that validate their params. `yes`/`no`,
-    `on`/`off` and the other DRF boolean spellings work too.
+    `claim_status=claimed` keeps facilities with at least one approved
+    claim; `claim_status=unclaimed` keeps those with none. Both, neither or
+    no value leaves the queryset unchanged, as does an unknown value:
+    FacilityQueryParamsSerializer rejects those on the endpoints that
+    validate their params. The name and values match the v1
+    production-locations API's `claim_status` (OSDEV-2877).
 
     An unclaimed facility stores an empty `approved_claim_ids` array (the
     column is NOT NULL).
     """
-    raw_value = params.get(FacilitiesQueryParams.CLAIMED, None)
-    if raw_value is None:
-        return facilities_queryset
+    values = {
+        str(value).strip().lower()
+        for value in params.getlist(FacilitiesQueryParams.CLAIM_STATUS)
+    }
+    wants_claimed = FacilityClaimStatusFilterValues.CLAIMED in values
+    wants_unclaimed = FacilityClaimStatusFilterValues.UNCLAIMED in values
 
-    value = str(raw_value).strip().lower()
-
-    if value in CLAIMED_TRUE_VALUES:
+    if wants_claimed and not wants_unclaimed:
         return facilities_queryset.exclude(approved_claim_ids=[])
-    if value in CLAIMED_FALSE_VALUES:
+    if wants_unclaimed and not wants_claimed:
         return facilities_queryset.filter(approved_claim_ids=[])
     return facilities_queryset

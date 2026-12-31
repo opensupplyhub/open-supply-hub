@@ -45,7 +45,16 @@ class FacilitiesQueryParams:
     NATIVE_LANGUAGE_NAME = 'native_language_name'
     SECTOR = 'sectors'
     PARTNER_CONTRIBUTOR = 'partner_contributor'
+    CLAIM_STATUS = 'claim_status'
+
+
+class FacilityClaimStatusFilterValues:
+    # Values of the `claim_status` search param on /api/facilities/. Same
+    # name and values as the v1 production-locations API's `claim_status`
+    # (OSDEV-2877); v1's `pending` is not supported here yet.
     CLAIMED = 'claimed'
+    UNCLAIMED = 'unclaimed'
+    ALL = (CLAIMED, UNCLAIMED)
 
 
 class FacilityListQueryParams:
