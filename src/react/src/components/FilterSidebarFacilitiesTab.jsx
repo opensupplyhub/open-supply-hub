@@ -273,9 +273,7 @@ function FilterSidebarFacilitiesTab({
                     {/* The result count line, which holds the toggle, is
                         hidden when nothing matches: keep it reachable. */}
                     <ShowOnly when={!embed}>
-                        <div className={classes.listHeaderStyles}>
-                            <ClaimedFacilitiesToggle />
-                        </div>
+                        <ClaimedFacilitiesToggle band />
                     </ShowOnly>
                     <Typography
                         variant="body1"
@@ -333,7 +331,9 @@ function FilterSidebarFacilitiesTab({
         <>
             {listHeaderInsetComponent}
             <div style={filterSidebarStyles.controlPanelContentStyles}>
-                <List component="div">
+                {/* No top padding: the header's claimed toggle band sits
+                    right on the first result's divider. */}
+                <List component="div" disablePadding>
                     <InfiniteAnyHeight
                         className="infinite-scroll"
                         handleScroll={e => handleScroll(e.scrollTop)}

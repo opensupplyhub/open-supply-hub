@@ -6,25 +6,61 @@ import Switch from '@material-ui/core/Switch';
 import { withStyles } from '@material-ui/core/styles';
 import noop from 'lodash/noop';
 
+import BadgeClaimed from './BadgeClaimed';
+import COLOURS from '../util/COLOURS';
+
 import { updateClaimedFilter } from '../actions/filters';
 import { fetchFacilities } from '../actions/facilities';
 import { FACILITIES_REQUEST_PAGE_SIZE } from '../util/constants';
 
 const styles = theme =>
     Object.freeze({
-        // FormControlLabel keeps a 48px-tall box even around a small
-        // Switch; pin it to the switch's height so no gap opens up
-        // between the toggle and the results list.
+        // FormControlLabel keeps the Switch's 48px-tall box (its ripple
+        // area); pin it to 28px so no gap opens up around the toggle.
         root: Object.freeze({
             height: '28px',
             marginLeft: '-4px',
             marginRight: 0,
         }),
         label: Object.freeze({
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '4px',
             fontFamily: theme.typography.fontFamily,
             fontSize: '16px',
             fontWeight: theme.typography.fontWeightSemiBoldPlus,
         }),
+        // Band mode: a full-width strip, grey when off and in the claimed
+        // badge's greens when on, so the state reads at a glance.
+        band: Object.freeze({
+            display: 'flex',
+            alignItems: 'center',
+            minHeight: '40px',
+            padding: '0 24px',
+            boxSizing: 'border-box',
+        }),
+        bandOff: Object.freeze({
+            backgroundColor: 'rgba(13, 17, 40, 0.05)',
+        }),
+        bandOn: Object.freeze({
+            backgroundColor: COLOURS.GREEN,
+            '& $label': {
+                color: COLOURS.GREEN_TEXT,
+            },
+        }),
+        // Material UI 3 colours a color="primary" switch in `colorPrimary`
+        // (the knob) and the `bar` after it (the track), so the greens are
+        // set there to win over the theme's purple.
+        colorPrimary: Object.freeze({
+            '&$checked': {
+                color: COLOURS.GREEN_TEXT,
+                '& + $bar': {
+                    backgroundColor: COLOURS.DARK_GREEN,
+                },
+            },
+        }),
+        checked: Object.freeze({}),
+        bar: Object.freeze({}),
     });
 
 // Sends `claimed=true` to the old /api/facilities/ API when on, and drops
@@ -33,35 +69,70 @@ const styles = theme =>
 // stays on the list, next to the switch.
 function ClaimedFacilitiesToggle({
     label,
+    band,
+    className,
     claimedOnly,
     disabled,
     onToggle,
     classes,
 }) {
-    return (
+    const toggle = (
         <FormControlLabel
             classes={{ root: classes.root, label: classes.label }}
             control={
                 <Switch
-                    size="small"
                     color="primary"
+                    classes={
+                        band
+                            ? {
+                                  colorPrimary: classes.colorPrimary,
+                                  checked: classes.checked,
+                                  bar: classes.bar,
+                              }
+                            : undefined
+                    }
                     checked={claimedOnly}
                     onChange={e => onToggle(e.target.checked)}
                     disabled={disabled}
                     inputProps={{ 'data-testid': 'claimed-facilities-toggle' }}
                 />
             }
-            label={label}
+            label={
+                <>
+                    {band && claimedOnly ? (
+                        <BadgeClaimed color={COLOURS.GREEN_TEXT} />
+                    ) : null}
+                    {label}
+                </>
+            }
         />
+    );
+
+    if (!band) {
+        return toggle;
+    }
+
+    return (
+        <div
+            className={`${classes.band} ${
+                claimedOnly ? classes.bandOn : classes.bandOff
+            } ${className}`}
+        >
+            {toggle}
+        </div>
     );
 }
 
 ClaimedFacilitiesToggle.defaultProps = {
     label: 'Show only claimed facilities',
+    band: false,
+    className: '',
 };
 
 ClaimedFacilitiesToggle.propTypes = {
     label: string,
+    band: bool,
+    className: string,
     claimedOnly: bool.isRequired,
     disabled: bool.isRequired,
     onToggle: func.isRequired,

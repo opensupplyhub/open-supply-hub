@@ -27,12 +27,12 @@ const FilterSidebarHeader = ({
 }) => (
     <div
         className={`${classes.header} ${
-            vectorTileFlagIsActive ? classes.headerWithActions : ''
+            vectorTileFlagIsActive && !embed ? classes.headerWithActions : ''
         } results-height-subtract`}
     >
         {/* With vector tiles on, the results list (FilterSidebarFacilitiesTab)
             has no header row of its own: Download and Copy Link sit on the
-            title line and the claimed toggle on the count line. */}
+            title line and the claimed toggle in a band under the count. */}
         <div className={classes.titleLine}>
             <h1 className={classes.headerText}>
                 <FacilityIcon /> Facilities
@@ -41,19 +41,9 @@ const FilterSidebarHeader = ({
                 <ResultsHeaderActions />
             </ShowOnly>
         </div>
-        <Grid
-            container
-            justify="space-between"
-            alignItems="center"
-            className={classes.countRow}
-        >
-            <Grid item className={classes.countLine}>
-                <span className={multiLine ? classes.numberResults : ''}>
-                    {facilitiesCount} results
-                </span>
-                <ShowOnly when={vectorTileFlagIsActive && !embed}>
-                    <ClaimedFacilitiesToggle label="Claimed only" />
-                </ShowOnly>
+        <Grid container justify="space-between">
+            <Grid item className={multiLine ? classes.numberResults : ''}>
+                {facilitiesCount} results
             </Grid>
             <ShowOnly when={!embed}>
                 <Grid item>
@@ -61,6 +51,9 @@ const FilterSidebarHeader = ({
                 </Grid>
             </ShowOnly>
         </Grid>
+        <ShowOnly when={vectorTileFlagIsActive && !embed}>
+            <ClaimedFacilitiesToggle band className={classes.toggleBand} />
+        </ShowOnly>
         <ShowOnly
             when={
                 !embed &&

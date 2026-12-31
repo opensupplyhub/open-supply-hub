@@ -1912,26 +1912,21 @@ export const filterSidebarHeaderStyles = theme =>
         numberResults: Object.freeze({
             fontWeight: 800,
         }),
+        // On a narrow results column the icons drop below the title
+        // instead of squeezing it or running off the edge.
         titleLine: Object.freeze({
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '12px',
-        }),
-        countLine: Object.freeze({
             display: 'flex',
             flexWrap: 'wrap',
             alignItems: 'center',
-            gap: '4px 16px',
+            justifyContent: 'space-between',
+            gap: '8px 12px',
         }),
-        countRow: Object.freeze({}),
-        // With the toggle on the count line: 8px above it here, and 8px
-        // below from the results list's own top padding, so the line sits
-        // evenly between the title and the first result.
+        // The claimed toggle band runs the full width of the header, flush
+        // with its bottom edge.
         headerWithActions: Object.freeze({
             paddingBottom: '0 !important',
-            '& $countRow': {
-                marginTop: '8px',
-            },
+        }),
+        toggleBand: Object.freeze({
+            margin: '8px -24px 0',
         }),
     });
