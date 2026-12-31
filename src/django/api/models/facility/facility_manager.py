@@ -9,6 +9,7 @@ from api.helpers.helpers import (
     clean,
     format_custom_text,)
 from api.os_id import string_matches_os_id_format
+from api.models.facility.claimed_filter import apply_claimed_filter
 from api.models.facility.partner_contributor_filter import (
     apply_partner_contributors_filter,
 )
@@ -245,6 +246,8 @@ class FacilityManager(models.Manager):
             facilities_qs,
             partner_contributors,
         )
+
+        facilities_qs = apply_claimed_filter(facilities_qs, params)
 
         facility_ids = facilities_qs.values_list('id', flat=True)
 

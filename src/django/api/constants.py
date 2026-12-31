@@ -45,6 +45,7 @@ class FacilitiesQueryParams:
     NATIVE_LANGUAGE_NAME = 'native_language_name'
     SECTOR = 'sectors'
     PARTNER_CONTRIBUTOR = 'partner_contributor'
+    CLAIMED = 'claimed'
 
 
 class FacilityListQueryParams:

@@ -203,6 +203,16 @@ facilities_list_parameters = [
         ),
     ),
     Parameter(
+        'claimed',
+        IN_QUERY,
+        type=TYPE_BOOLEAN,
+        required=False,
+        description=(
+            'If true, return only facilities with an approved claim. '
+            'If false, return only facilities without one.'
+        ),
+    ),
+    Parameter(
         'native_language_name',
         IN_QUERY,
         type=TYPE_STRING,

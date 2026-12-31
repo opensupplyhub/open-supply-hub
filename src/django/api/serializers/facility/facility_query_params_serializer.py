@@ -41,6 +41,9 @@ class FacilityQueryParamsSerializer(Serializer):
     number_of_public_contributors = BooleanField(default=False, required=False)
     sort_by = CharField(default=None, required=False)
     embed = IntegerField(default=0, required=False)
+    # allow_null keeps an absent `claimed` as "no filter": a plain
+    # BooleanField reads a missing form value as False.
+    claimed = BooleanField(required=False, allow_null=True)
 
     def validate(self, attrs):
         if attrs.get('detail_provenance_data') and not attrs.get('detail'):

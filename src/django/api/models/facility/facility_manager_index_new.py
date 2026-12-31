@@ -13,6 +13,7 @@ from api.os_id import string_matches_os_id_format
 from api.models.facility.facility_name_search import (  # noqa: F401
     ImmutableUnaccentTransform,
 )
+from api.models.facility.claimed_filter import apply_claimed_filter
 from api.models.facility.partner_contributor_filter import (
     apply_partner_contributors_filter,
 )
@@ -407,5 +408,7 @@ class FacilityIndexNewManager(models.Manager):
             facilities_qs,
             partner_contributors,
         )
+
+        facilities_qs = apply_claimed_filter(facilities_qs, params)
 
         return facilities_qs
